@@ -1,0 +1,411 @@
+/* The board's two worlds: a SOL panel and a dollar (USDC) panel. Each world
+   sets its own accent through custom properties scoped by data-world on the
+   tab, the header strip and the positions section; the SOL values are the
+   brass the board always had (globals.css tokens), so nothing of the SOL look
+   moves. */
+
+[data-world="sol"] {
+  --world: var(--world-sol);
+  --world-hover: var(--world-sol-hover);
+  --world-on: var(--world-sol-on);
+  --world-soft: var(--world-sol-soft);
+  --world-line: var(--world-sol-line);
+}
+[data-world="usd"] {
+  --world: var(--world-usd);
+  --world-hover: var(--world-usd-hover);
+  --world-on: var(--world-usd-on);
+  --world-soft: var(--world-usd-soft);
+  --world-line: var(--world-usd-line);
+}
+
+/* The board's first row: the tabs on the left, "Resultado total" and
+   "Card geral" on the right (they wrap under the tabs when narrow). */
+.board-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin: 0 0 var(--s-3);
+}
+.board-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+/* Up to five tabs (world · type, and Manuais): they wrap to a second row
+   instead of scrolling the page sideways. */
+.world-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0;
+  max-width: 100%;
+}
+.world-tab {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--s-4);
+  border: 1px solid var(--rule);
+  border-bottom: 3px solid var(--rule);
+  border-radius: var(--r-ctl);
+  background: var(--deck);
+  color: var(--muted);
+  font-size: var(--fs-14);
+  font-weight: var(--w-bold);
+  white-space: nowrap;
+}
+.world-tab:hover {
+  color: var(--text);
+  border-bottom-color: var(--world-line);
+}
+.world-tab.active {
+  border-color: var(--world-line);
+  border-bottom-color: var(--world);
+  background: var(--world-soft);
+  color: var(--text);
+}
+.world-tab:focus-visible {
+  outline: 2px solid var(--world);
+  outline-offset: 2px;
+}
+.world-tab-count {
+  min-width: 24px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-bold);
+  text-align: center;
+}
+.world-tab.active .world-tab-count {
+  background: var(--world);
+  color: var(--world-on);
+}
+/* Positions out of their range in a closed tab: red (the open tab's cards
+   say it themselves). */
+.world-tab-outside {
+  padding: 1px 7px;
+  border: 1px solid var(--loss-line);
+  border-radius: 999px;
+  background: var(--loss-soft);
+  color: var(--loss);
+  font-size: var(--fs-12);
+  font-weight: var(--w-bold);
+}
+@media (max-width: 640px) {
+  .world-tabs {
+    gap: var(--s-1);
+  }
+  /* Two per row on a phone; a long label ("Dólar · Auto Grid dual") breaks
+     inside its tab rather than overflowing it. */
+  .world-tab {
+    flex: 1 1 calc(50% - var(--s-1));
+    padding: var(--s-1) var(--s-2);
+    font-size: var(--fs-13);
+    white-space: normal;
+    text-align: center;
+  }
+  .world-tab-count,
+  .world-tab-outside {
+    flex: none;
+  }
+}
+
+/* The open world's header strip, framed while both worlds have one. */
+.world-strip {
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-3) 0;
+  border: 1px solid var(--world-line);
+  border-top: 3px solid var(--world);
+  border-radius: var(--r-panel);
+  background: color-mix(in srgb, var(--world) 6%, transparent);
+}
+.world-strip > .instrument-strip {
+  margin-bottom: var(--s-3);
+}
+.world-strip-tag {
+  margin: 0 0 var(--s-2);
+  color: var(--world);
+  font-size: var(--fs-12);
+  font-weight: var(--w-bold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* The positions section takes its world's accent. SOL resolves to the same
+   brass as before; the dollar panel is where it differs. */
+.positions-panel[data-world] .filter-tabs button[aria-pressed="true"],
+.positions-panel[data-world] .segmented button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px 0 var(--world);
+}
+.positions-panel[data-world="usd"] th {
+  border-bottom: 2px solid var(--world-line);
+}
+.positions-panel[data-world="usd"] tr.position-row-clickable:hover > td,
+.positions-panel[data-world="usd"] tbody tr:hover td {
+  background: var(--world-soft);
+}
+.positions-panel[data-world="usd"] tr.is-expanded td,
+.positions-panel[data-world="usd"] .position-row-drawer > td {
+  background: var(--world-soft);
+}
+.positions-panel[data-world="usd"] .position-row-toggle[aria-expanded="true"] {
+  border-color: var(--world-line);
+}
+.positions-panel[data-world="usd"] .position-card:not(.out-range) {
+  border-top-color: var(--world);
+}
+.positions-panel[data-world="usd"] .count {
+  color: var(--world);
+}
+/* The "US$" chip of a dollar card is in the dollar world's color. */
+.quote-chip.quote-usd {
+  color: var(--world-usd);
+  border-color: var(--world-usd-line);
+  background: var(--world-usd-soft);
+}
+
+/* A dollar tab with nothing to sum: the frame keeps its title, this says
+   why it holds no card. */
+.world-strip-empty {
+  margin: 0 0 var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+/* The capital step's amount with its "Máx" (max-button.tsx). */
+.field-label > .amount-max {
+  align-self: stretch;
+  margin-top: 0;
+  color: inherit;
+  font-family: inherit;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  align-items: stretch;
+  min-width: 0;
+}
+.amount-max input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.amount-max .amount-max-note {
+  flex-basis: 100%;
+}
+/* The wallet's balance of that side's token, under its amount (opening and
+   add, every token side; the hidden mode masks it). */
+.field-label > .amount-balance {
+  margin-top: 2px;
+  color: var(--quiet);
+  font: var(--fs-12) / 1.4 var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The board's summary strip, compact (owner, 04/11): the same cards and
+   lines, with less padding, smaller figures and a tighter grid. Only the
+   board's world strips; Histórico and the watched wallet keep theirs. */
+.world-strip {
+  margin-bottom: var(--s-3);
+  padding: 6px var(--s-2) 0;
+}
+.world-strip-tag {
+  margin: 0 0 6px 2px;
+  font-size: 11px;
+}
+.world-strip > .instrument-strip {
+  margin-bottom: var(--s-2);
+}
+.world-strip .instrument-row {
+  gap: var(--s-2);
+}
+.world-strip .instrument {
+  gap: 2px;
+  padding: 8px 10px 9px;
+}
+.world-strip .instrument-head {
+  gap: 6px;
+}
+.world-strip .instrument-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+.world-strip .instrument-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.world-strip .instrument-label {
+  font-size: var(--fs-12);
+}
+.world-strip .instrument-value {
+  margin-top: 2px;
+  font-size: 18px;
+}
+.world-strip .instrument-sub {
+  font-size: var(--fs-12);
+  line-height: 1.35;
+}
+@media (max-width: 640px) {
+  .world-strip {
+    padding: 6px 6px 0;
+  }
+  .world-strip .instrument-row {
+    gap: 6px;
+  }
+  .world-strip .instrument {
+    padding: 7px 8px 8px;
+  }
+  .world-strip .instrument-value {
+    font-size: 16px;
+  }
+}
+
+/* "Resultado total +US$ X ▾" beside the tabs: the whole portfolio's PnL in
+   US$; a click opens open/closed, the per-type table and the closed lists
+   in a box under it. */
+.overall-pnl {
+  position: relative;
+  max-width: 100%;
+  font-size: var(--fs-13);
+}
+.overall-pnl > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--ctl-h-sm, 32px);
+  padding: 0 var(--s-2);
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+.overall-pnl > summary:hover {
+  background: var(--deck-2);
+}
+.overall-pnl-caret {
+  color: var(--quiet);
+  transition: transform 0.12s var(--ease);
+}
+.overall-pnl[open] .overall-pnl-caret {
+  transform: rotate(180deg);
+}
+.overall-pnl > summary::-webkit-details-marker {
+  display: none;
+}
+.overall-pnl > summary:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+.overall-pnl-label {
+  color: var(--muted);
+}
+.overall-pnl-figure {
+  white-space: nowrap;
+}
+.overall-pnl b,
+.overall-pnl-table td {
+  font-family: var(--font-num);
+}
+.overall-pnl b {
+  color: var(--text);
+  font-weight: var(--w-bold);
+}
+.overall-pnl .positive {
+  color: var(--gain);
+}
+.overall-pnl .negative {
+  color: var(--loss);
+}
+.overall-pnl small {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.overall-pnl-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: min(92vw, 640px);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-panel);
+  background: var(--deck-2);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  font-size: var(--fs-12);
+  overflow-x: auto;
+}
+.overall-pnl-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
+  margin: 0 0 var(--s-2);
+}
+.overall-pnl-closed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s-3);
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+.overall-pnl-table {
+  width: auto;
+  min-width: min(100%, 560px);
+  border-collapse: collapse;
+}
+.overall-pnl-table th,
+.overall-pnl-table td {
+  padding: 4px 8px;
+  background: transparent;
+  border-bottom: 1px solid var(--rule);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: top;
+}
+.overall-pnl-table thead th {
+  color: var(--quiet);
+  font-weight: var(--w-medium);
+}
+.overall-pnl-table th[scope="row"],
+.overall-pnl-table thead th:first-child {
+  text-align: left;
+}
+.overall-pnl-table th[scope="row"] {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+.overall-pnl-table th small,
+.overall-pnl-table td small {
+  display: block;
+  font-weight: var(--w-regular);
+}
+.overall-pnl-table tr.total th,
+.overall-pnl-table tr.total td {
+  border-bottom: 0;
+  font-weight: var(--w-bold);
+}
+.overall-pnl-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  .board-top-actions {
+    margin-left: 0;
+  }
+  .overall-pnl-pop {
+    right: auto;
+    left: 0;
+  }
+}

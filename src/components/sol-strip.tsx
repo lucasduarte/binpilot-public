@@ -1,0 +1,198 @@
+"use client";
+import { uiText } from "@/lib/i18n";
+import { CheckCircle, ChartLineUp, Coins, Stack } from "@phosphor-icons/react";
+import { cardAmount } from "@/lib/card-format";
+import { percentText } from "@/lib/portfolio-pnl-totals";
+import type { FeesCard, PlacedNowCard } from "@/lib/portfolio-pnl-totals";
+import type { PortfolioTotal } from "@/lib/dashboard";
+import type { ClosedPnlCard } from "@/lib/blue-chip-closed-pnl";
+import type { PerformanceSummary } from "@/lib/consolidated-pnl";
+import type { InRangeCard } from "@/lib/panel-summary";
+import { Instrument, InstrumentStrip } from "./terminal-presentation";
+import { ClosedCountLink } from "./closed-pnl-list-dialog";
+import {
+  InRangeInstrument,
+  PerformanceInstrument,
+} from "./performance-instrument";
+
+/** The strip of a SOL tab: Valor agora, PnL, Taxas a coletar and Na faixa
+ * (panel-summary.ts SUMMARY_CARDS) in SOL, with ≈ US$ beside; `more` adds
+ * PnL fechadas and APR de taxas. Every figure comes in already computed over
+ * the open tab's positions and closed records; the dollar tabs draw the same
+ * boxes (usd-strip.tsx). */
+export function SolStrip({
+  label,
+  hidden,
+  loaded,
+  more,
+  positionCount,
+  placedNow,
+  fees,
+  pnl,
+  pnlTotal,
+  pnlUsd,
+  pnlPercent,
+  closed,
+  closedCount,
+  onClosedList,
+  performance,
+  inRange,
+  pnlSplit,
+}: {
+  label: string;
+  hidden: boolean;
+  loaded: boolean;
+  /** PnL fechadas and APR de taxas (the board leaves them out: the closed
+   * results are in "Resultado total"). */
+  more: boolean;
+  /** SOL positions of the tab (privacy mode shows only this count). */
+  positionCount: number;
+  placedNow: PlacedNowCard;
+  fees: FeesCard;
+  /** dashboard.ts portfolioPnl(...).sol of the tab. */
+  pnl: PortfolioTotal;
+  pnlTotal: number;
+  /** The US$ beside the SOL PnL; `fromSol`: SOL PnL × the SOL price now. */
+  pnlUsd: { value: number | undefined; fromSol: boolean };
+  pnlPercent: number | undefined;
+  closed: ClosedPnlCard;
+  /** Closed rows the count link opens (0: not a link). */
+  closedCount: number;
+  onClosedList: () => void;
+  performance: PerformanceSummary;
+  inRange: InRangeCard;
+  /** The PnL in fees and liquidity, summed from the cards (position-
+   * capital.ts capitalSum): only when every position has it. */
+  pnlSplit?: { fees: number; liquidity: number };
+}) {
+  const veil = (value: string) => (hidden ? "••••••" : value);
+  return (
+    <InstrumentStrip label={label}>
+      <Instrument
+        label="Valor agora"
+        card="placed-now"
+        icon={<Stack size={17} weight="duotone" />}
+        accent="sky"
+        value={veil(placedNow.value)}
+        sub={
+          placedNow.lines.length ? (
+            <span
+              className="instrument-sub-lines"
+              title={hidden ? undefined : uiText(placedNow.title || undefined)}
+            >
+              {placedNow.veilLines && hidden ? (
+                <span>
+                  {uiText(positionCount)}{" "}
+                  {positionCount === 1 ? uiText("posição") : uiText("posições")}
+                </span>
+              ) : (
+                placedNow.lines.map((line) => (
+                  <span key={line}>{uiText(line)}</span>
+                ))
+              )}
+            </span>
+          ) : undefined
+        }
+      />
+      <Instrument
+        card="pnl"
+        icon={<ChartLineUp size={17} weight="duotone" />}
+        label={`PnL${!pnl.complete && loaded && positionCount ? " · parcial" : ""}`}
+        tone={
+          hidden || !pnl.value
+            ? undefined
+            : pnl.value < 0
+              ? "negative"
+              : "positive"
+        }
+        value={veil(
+          pnl.value === undefined ? "—" : cardAmount(pnl.value, "sol", true),
+        )}
+        sub={
+          loaded && positionCount ? (
+            <span
+              className="instrument-sub-lines"
+              title={
+                pnlUsd.fromSol
+                  ? uiText(
+                      "PnL em USD = PnL em SOL × preço atual do SOL. Inclui as taxas já coletadas.",
+                    )
+                  : uiText("Inclui as taxas já coletadas.")
+              }
+            >
+              <span>
+                {hidden
+                  ? uiText("valores ocultos")
+                  : uiText(
+                      `${pnlUsd.value === undefined ? "—" : cardAmount(pnlUsd.value, "usd", true)} · ${percentText(pnlPercent)}`,
+                    )}
+              </span>
+              {pnlSplit && (
+                <span className="instrument-pnl-split">
+                  {hidden
+                    ? uiText("valores ocultos")
+                    : uiText(
+                        `taxas ${cardAmount(pnlSplit.fees, "sol", true)} · liquidez ${cardAmount(pnlSplit.liquidity, "sol", true)}`,
+                      )}
+                </span>
+              )}
+              {pnl.covered < pnlTotal && (
+                <span>
+                  {uiText(pnl.covered)}/{uiText(pnlTotal)}{" "}
+                  {uiText("posições com PnL")}
+                </span>
+              )}
+            </span>
+          ) : (
+            "—"
+          )
+        }
+      />
+      <Instrument
+        label="Taxas a coletar"
+        card="fees"
+        icon={<Coins size={17} weight="duotone" />}
+        accent="brass"
+        value={veil(fees.value)}
+        sub={fees.usd ? veil(fees.usd) : undefined}
+      />
+      <InRangeInstrument card={inRange} presence={performance} />
+      {more && (
+        <>
+          <Instrument
+            label="PnL fechadas"
+            card="closed"
+            icon={<CheckCircle size={17} weight="duotone" />}
+            tone={hidden ? undefined : closed.tone}
+            value={veil(closed.value)}
+            sub={
+              <span
+                className="instrument-sub-lines"
+                title={hidden ? undefined : uiText(closed.title)}
+              >
+                {closed.amountLine && (
+                  <span>
+                    {hidden
+                      ? uiText("valores ocultos")
+                      : uiText(closed.amountLine)}
+                  </span>
+                )}
+                <ClosedCountLink
+                  text={closed.countLine}
+                  count={closedCount}
+                  onOpen={onClosedList}
+                />
+              </span>
+            }
+          />
+          <PerformanceInstrument
+            card="apr"
+            summary={performance}
+            hidden={hidden}
+            loaded={loaded}
+          />
+        </>
+      )}
+    </InstrumentStrip>
+  );
+}

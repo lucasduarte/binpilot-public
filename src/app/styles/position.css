@@ -1,0 +1,1951 @@
+/* Position card: header, metrics row, the hero bin histogram, toolbar. */
+
+.positions-panel {
+  border: 0;
+  background: transparent;
+}
+.positions-panel > .section-heading {
+  padding: var(--s-2) 0 var(--s-3);
+  min-height: 0;
+}
+.positions-panel > .portfolio-toolbar {
+  padding: 0 0 var(--s-3);
+}
+.positions-panel > .position-card-list {
+  padding: 0;
+}
+.positions-panel > .compact-empty,
+.positions-panel > .empty-state,
+.positions-panel > .table-scroll {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+}
+/* The table scrolls sideways when it is wider than the screen: the card that
+   opens under a row measures this visible width (100cqw), not the table's. */
+.positions-panel > .table-scroll {
+  container: positions-scroll / inline-size;
+}
+
+/* No coloured border: the status is said once, by the pill in the header. */
+.position-card {
+  container: position-card / inline-size;
+  min-width: 0;
+  padding: var(--s-4);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+/* The card inside the table's open row: no header, no shadow. */
+.position-card.is-embedded {
+  width: 100%;
+  box-shadow: none;
+}
+.position-card.is-embedded > .pool-card-controls {
+  margin-bottom: var(--s-2);
+}
+/* A block that failed to draw (panel-error-boundary.tsx): what failed,
+   which position, and a retry, in the block's own place. */
+.position-card.panel-error {
+  border-color: var(--warn-line);
+}
+.panel-error-drawer,
+.panel-error-block {
+  padding: var(--s-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-panel);
+  background: var(--warn-soft);
+}
+/* A part of a card or drawer: the exit buttons stay around it. */
+.panel-error-block {
+  margin: var(--s-2) 0;
+}
+.panel-error-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+.panel-error-body > svg {
+  flex: none;
+  color: var(--warn);
+}
+.panel-error-text {
+  display: grid;
+  flex: 1 1 220px;
+  gap: var(--s-1);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+.panel-error-text strong {
+  color: var(--text);
+  font-size: var(--fs-14);
+}
+.panel-error-text code {
+  font-size: var(--fs-12);
+}
+.panel-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+/* Cards de pools seguidos: espaço extra, para ver onde uma acaba e a outra
+ * começa. */
+.position-card + .position-card {
+  margin-top: var(--s-6, 28px);
+}
+.position-card-heading {
+  margin: calc(var(--s-4) * -1) calc(var(--s-4) * -1) 0;
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--rule-strong);
+  border-radius: calc(var(--r-panel) - 2px) calc(var(--r-panel) - 2px) 0 0;
+  background: var(--well);
+}
+.position-card-heading + * {
+  margin-top: var(--s-4);
+}
+.position-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.position-card-heading .token {
+  width: 28px;
+  height: 28px;
+}
+.position-card-heading .token.secondary {
+  margin-left: -9px;
+}
+.position-card h3 {
+  font-size: var(--fs-16);
+  line-height: 1.2;
+}
+.position-address,
+.position-card .pool-cell .text-button {
+  min-height: 20px;
+  margin-top: 1px;
+  font: var(--fs-12) var(--font-num);
+  color: var(--muted);
+}
+.pool-card-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+/* The status, once: "Abaixo da faixa · 5.8% ↓" (colour, words and arrow). */
+.range-pill.badge {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Token links + transfer-tax notes: one quiet line. */
+.position-token-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--s-3);
+  margin: 10px 0 0;
+}
+/* No tax to show (0% or SOL): no empty row. */
+.position-token-meta:empty {
+  display: none;
+}
+.pool-token-actions,
+.pool-token-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pool-token-actions {
+  gap: 6px var(--s-3);
+}
+.pool-token-action > span {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.pool-token-actions .button.small {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: var(--fs-12);
+}
+.pool-token-actions .button.small > svg {
+  width: 12px;
+  height: 12px;
+}
+.token-transfer-taxes {
+  display: grid;
+  gap: 6px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.token-transfer-taxes.compact {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.token-transfer-taxes > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.token-transfer-taxes .badge {
+  max-width: 100%;
+  min-height: 22px;
+  border-color: var(--rule);
+  white-space: normal;
+}
+.token-transfer-taxes .badge.amber {
+  border-color: var(--warn-line);
+}
+.token-transfer-taxes > small {
+  color: var(--muted);
+}
+/* On the card the three pieces (GMGN, Copiar CA, taxa do token) are one row
+   of chips with the same height, border, padding and type. */
+.position-token-meta,
+.position-token-meta .pool-token-actions,
+.position-token-meta .pool-token-action {
+  gap: 6px;
+}
+.position-token-meta
+  :is(
+    .gmgn-link,
+    .pool-token-actions .button.small,
+    .token-transfer-taxes .badge
+  ) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: var(--deck-2);
+  color: var(--muted);
+  font: var(--w-medium) var(--fs-12) / 1 var(--font-ui);
+  white-space: nowrap;
+}
+/* Visual pass D: on the card, a long symbol breaks the chip into two lines
+   instead of running past the card; one line keeps the 28px chip. */
+.position-token-meta .token-transfer-taxes.compact .badge {
+  height: auto;
+  padding-block: 5px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.position-token-meta :is(.gmgn-link, .pool-token-actions .button.small) {
+  transition:
+    border-color 0.12s var(--ease),
+    color 0.12s var(--ease);
+}
+.position-token-meta
+  :is(.gmgn-link, .pool-token-actions .button.small):is(
+    :hover,
+    :focus-visible
+  ) {
+  border-color: var(--brass-line);
+  background: var(--deck-2);
+  color: var(--brass);
+}
+.position-token-meta .pool-token-actions .button.small > svg,
+.position-token-meta .gmgn-link > svg {
+  width: 12px;
+  height: 12px;
+  color: currentColor;
+}
+.position-token-meta .token-transfer-taxes .badge .token {
+  width: 16px;
+  height: 16px;
+  font-size: 8px;
+}
+.position-token-meta .token-transfer-taxes .badge.amber {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+/* Metrics row: three readings separated by rules. */
+.position-card-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--rule);
+}
+.position-card-metrics > div {
+  min-width: 0;
+  padding: 0 var(--s-4);
+  border-left: 1px solid var(--rule);
+}
+.position-card-metrics > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.position-card-metrics small,
+.position-card-metrics dt {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.position-card-metrics strong,
+.position-card-metrics dd {
+  display: block;
+  margin: 2px 0;
+  font: var(--w-figure) var(--fs-20) / 1.25 var(--font-num);
+  letter-spacing: var(--track-hero);
+  overflow-wrap: anywhere;
+}
+.position-card-metrics > div > span,
+.position-pnl-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-2);
+  color: var(--muted);
+  font: var(--fs-12) / 1.5 var(--font-num);
+}
+/* "Valor agora" breakdown: pool + pending fees + collected fees + returned. */
+.position-capital-parts > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.position-capital-value {
+  white-space: nowrap;
+}
+/* "taxas +X · liquidez −Y" under the PnL. */
+.position-pnl-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-2);
+  color: var(--muted);
+  font: var(--fs-12) / 1.5 var(--font-num);
+}
+.position-pnl-split b {
+  color: var(--text);
+  font-weight: var(--w-num, 600);
+}
+.position-pnl-split b.positive {
+  color: var(--gain);
+}
+.position-pnl-split b.negative {
+  color: var(--loss);
+}
+/* "Taxas a coletar" with its "Coletar" beside the figure. */
+.position-fees-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--s-3);
+}
+.position-fees-value > strong {
+  margin: 2px 0;
+}
+.position-fee-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--muted);
+  font: var(--fs-12) / 1.5 var(--font-num);
+}
+/* Visual pass D: a long amount or symbol wraps inside its column instead
+   of running past the card (123,456,789,012 LONGTOKENNAME). */
+.position-fee-tokens .token-amount {
+  min-width: 0;
+}
+.position-fee-tokens .token {
+  width: 14px;
+  height: 14px;
+  font-size: 8px;
+}
+.position-token-separator {
+  color: var(--quiet);
+}
+.position-pnl-note {
+  margin: 0 0 var(--s-3);
+  padding: 6px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+/* --- The hero: per-bin liquidity histogram ------------------------------ */
+.position-liquidity-details {
+  margin-top: var(--s-1);
+}
+.position-liquidity-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-2);
+}
+.position-liquidity-heading h4 {
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+/* "Faixa $780.52 – $976.27 · 20.0% · 112 bins" and, on the right, "tudo
+   em ZEC" (out of the range) or the distances to the floor and the top. */
+.position-range-text {
+  color: var(--muted);
+  font: var(--fs-13) var(--font-num);
+  overflow-wrap: anywhere;
+  cursor: help;
+}
+.position-range-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.position-range-side:empty {
+  display: none;
+}
+.position-range-side i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.position-range-side i.bin-token {
+  background: var(--side-x);
+}
+.position-range-side i.bin-sol {
+  background: var(--side-y);
+}
+.position-details .position-bin-count {
+  font-family: var(--font-num);
+}
+
+.position-bin-chart {
+  padding: 26px 10px 6px;
+  border-radius: var(--r-ctl);
+  background: var(--well);
+}
+.position-bins {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 112px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.position-bin {
+  flex: 1 1 0;
+  min-width: 1px;
+  border-radius: 1px 1px 0 0;
+  background: var(--side-empty);
+  opacity: 0.92;
+  transition: opacity 0.12s var(--ease);
+}
+.position-bin.empty {
+  background: var(--rule);
+  opacity: 0.7;
+}
+.position-bin.bin-token {
+  background: var(--side-x);
+}
+.position-bin.bin-sol {
+  background: var(--side-y);
+}
+/* Mixed bins hold both sides: split sky over violet, so brass stays
+   reserved for the active-bin marker. */
+.position-bin.bin-mixed {
+  background: linear-gradient(
+    to bottom,
+    var(--side-x) 0 50%,
+    var(--side-y) 50% 100%
+  );
+}
+.position-bin.bin-unknown {
+  background: var(--quiet);
+}
+.position-bin.active {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px var(--brass),
+    0 0 0 1px var(--ink);
+}
+/* Inspection: the selected bar stays lit, the rest recede, and a readout
+   with its values sits inside the chart (no tooltip). */
+.position-bins {
+  cursor: crosshair;
+  touch-action: pan-y;
+  outline: none;
+}
+.position-bins:focus-visible {
+  box-shadow: 0 0 0 2px var(--brass-line);
+  border-radius: 2px;
+}
+.position-bins.is-inspecting .position-bin {
+  opacity: 0.4;
+}
+.position-bins.is-inspecting .position-bin.is-selected {
+  opacity: 1;
+  filter: brightness(1.25);
+}
+.position-bin-guide {
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  width: 0;
+  border-left: 1px dashed var(--text);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.position-bin-readout {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  min-width: 170px;
+  max-width: min(240px, 100%);
+  padding: 7px 9px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: color-mix(in srgb, var(--deck) 94%, transparent);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+  color: var(--text);
+  font: var(--fs-12) var(--font-num);
+  pointer-events: none;
+  animation: bin-readout-in 0.12s var(--ease);
+}
+@keyframes bin-readout-in {
+  from {
+    opacity: 0;
+  }
+}
+.position-bin-readout .readout-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.position-bin-readout .readout-head i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--quiet);
+}
+.position-bin-readout .readout-head i.bin-token {
+  background: var(--side-x);
+}
+.position-bin-readout .readout-head i.bin-sol {
+  background: var(--side-y);
+}
+.position-bin-readout .readout-head i.bin-mixed {
+  background: linear-gradient(
+    135deg,
+    var(--side-x) 0 50%,
+    var(--side-y) 50% 100%
+  );
+}
+.position-bin-readout .readout-head i.empty {
+  background: var(--rule);
+}
+.position-bin-readout .readout-tag {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: var(--brass);
+  color: var(--on-brass);
+  font-weight: var(--w-bold);
+  line-height: 16px;
+}
+.position-bin-readout .readout-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  line-height: 18px;
+}
+.position-bin-readout .readout-row > span {
+  color: var(--muted);
+}
+.position-bin-readout .readout-row > b {
+  font-weight: var(--w-num);
+  white-space: nowrap;
+}
+.position-bin-readout .readout-foot {
+  margin-top: 3px;
+  color: var(--quiet);
+}
+.position-bin-readout .readout-foot:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .position-bin-readout {
+    animation: none;
+  }
+}
+.position-bin-chart.is-outside .position-bin {
+  opacity: 0.55;
+}
+/* Active-bin marker: a brass hairline with the live price above it. */
+.position-price-marker {
+  position: absolute;
+  top: -20px;
+  bottom: -1px;
+  width: 0;
+  border-left: 1px solid var(--brass);
+  pointer-events: none;
+}
+.position-price-marker::after {
+  content: "";
+  position: absolute;
+  bottom: -3px;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  background: var(--brass);
+  transform: rotate(45deg);
+}
+.position-price-marker > span {
+  position: absolute;
+  top: -1px;
+  left: 4px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--brass);
+  color: var(--on-brass);
+  font: var(--w-bold) 11px / 16px var(--font-num);
+  white-space: nowrap;
+}
+.position-price-marker.flip > span {
+  left: auto;
+  right: 4px;
+}
+/* Next-rebalance triggers. Each is a solid line over the whole plot with a
+ * label box at its top, in the colour of what it means (fall = loss, rise =
+ * gain), like the live price tag. The labels sit in rows above the plot, under
+ * the price tag's: the chart grows by one row per label (trigger-rows-N). */
+.position-bin-chart.trigger-rows-1 {
+  padding-top: 46px;
+}
+.position-bin-chart.trigger-rows-2 {
+  padding-top: 66px;
+}
+.position-trigger,
+.position-trigger-last {
+  position: absolute;
+  bottom: 0;
+  pointer-events: none;
+}
+.position-trigger {
+  top: -41px;
+  width: 0;
+  border-left: 2px solid var(--loss);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.position-trigger.row-2 {
+  top: -61px;
+}
+.position-trigger.is-up {
+  border-left-color: var(--gain);
+}
+.position-trigger > span {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--loss);
+  color: var(--ink);
+  font: var(--w-bold) 11px / 17px var(--font-num);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.position-trigger.is-up > span {
+  right: auto;
+  left: 0;
+  background: var(--gain);
+}
+/* The last rebalance: a short quiet tick on the baseline; its words are in
+ * the tooltip (a wider hit area than the line it draws). */
+.position-trigger-last {
+  height: 16px;
+  width: 9px;
+  margin-left: -4px;
+  background: linear-gradient(
+    to right,
+    transparent 4px,
+    var(--muted) 4px,
+    var(--muted) 5px,
+    transparent 5px
+  );
+  pointer-events: auto;
+  cursor: help;
+}
+/* The opening: a fixed thin line at the bin the position was opened at, with
+ * its label at the bottom of the plot (the last-rebalance label is at the top,
+ * so the two never meet when they share a bin). */
+.position-opened {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid var(--info);
+  pointer-events: none;
+}
+.position-opened > span {
+  position: absolute;
+  bottom: 2px;
+  left: 3px;
+  z-index: 1;
+  max-width: 70vw;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--deck) 88%, transparent);
+  color: var(--info);
+  font: var(--w-bold) 11px / 14px var(--font-num);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.position-opened.flip > span {
+  left: auto;
+  right: 3px;
+}
+.position-price-marker {
+  z-index: 1;
+}
+.position-trigger-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font: var(--fs-12) / 1.5 var(--font-num);
+}
+.position-bin-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding-top: 6px;
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.position-bin-axis > span {
+  display: inline-flex;
+  gap: 6px;
+}
+/* The token at each end when the bars hold both (no legend). */
+.position-bin-axis .axis-token {
+  font-weight: var(--w-bold);
+}
+.position-bin-axis .axis-token.bin-token {
+  color: var(--side-x);
+}
+.position-bin-axis .axis-token.bin-sol {
+  color: var(--side-y);
+}
+.position-bin-axis.is-single {
+  justify-content: center;
+}
+
+/* "MC | US$": the scale of the range and the token's value (value-scale.tsx). */
+.value-scale-switch {
+  flex: none;
+}
+.value-scale-switch button {
+  min-height: 20px;
+  padding: 0 5px;
+  font: var(--w-medium) var(--fs-12) var(--font-num);
+}
+/* Composition & PnL math, inside "Detalhes". */
+.position-details {
+  margin: var(--s-3) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  line-height: 1.55;
+}
+.position-details > h4 {
+  margin: 0 0 var(--s-2);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.position-details p {
+  margin: 6px 0;
+}
+.position-details .position-capital-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-2);
+  margin-top: var(--s-2);
+}
+.pnl-accounting {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.pnl-accounting summary {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+.pnl-accounting p,
+.pnl-accounting li {
+  color: var(--muted);
+  font-size: var(--fs-13);
+  line-height: 1.6;
+}
+.pnl-accounting h4 {
+  margin-top: var(--s-4);
+}
+.pnl-accounting li {
+  margin-bottom: 6px;
+}
+.pnl-accounting a {
+  color: var(--brass);
+}
+.pnl-accounting .position-card-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  border-top: 0;
+}
+.pnl-accounting .position-card-metrics > div {
+  padding: 0 var(--s-3);
+}
+.pnl-accounting .position-card-metrics dd {
+  font-size: var(--fs-14);
+}
+
+/* The card's tabs (HawkFi review, package 2): Visão geral (the charts),
+   Automações and Detalhes, under the automation line. Every panel stays
+   mounted; the one not chosen is hidden. */
+.position-card-tabs {
+  flex-wrap: wrap;
+  margin-top: var(--s-3);
+}
+/* Visual pass B: the card's tabs read as tabs (a line with the
+   open one underlined, like the page tabs), not as one more box of options
+   beside MC | US$ and the zoom. */
+.segmented.position-card-tabs {
+  display: flex;
+  gap: var(--s-1);
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+}
+.segmented.position-card-tabs button {
+  min-height: 32px;
+  margin-bottom: -1px;
+  padding: 0 var(--s-2);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.segmented.position-card-tabs button.active {
+  border-bottom-color: var(--world, var(--brass));
+  background: none;
+  box-shadow: none;
+}
+.position-card-tabs button.is-attention,
+.position-tab-flag {
+  color: var(--warn);
+}
+.position-tab-flag {
+  font-weight: var(--w-bold);
+}
+.position-card-overview {
+  margin-top: var(--s-3);
+}
+.position-card-overview[hidden] {
+  display: none;
+}
+/* Automations: their state on one line, always there, above the tabs; the
+   Automações tab lists them, TP/SL first, one row each. */
+/* One row: what runs and the next rebalance, and the "?". */
+.position-automation-row {
+  margin-top: var(--s-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--deck-2);
+}
+.position-automation-line {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font: var(--fs-13) / 18px var(--font-num);
+}
+.position-help {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--rule-ctl);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font: var(--w-bold) var(--fs-12) / 1 var(--font-ui);
+  cursor: pointer;
+}
+.position-help:hover,
+.position-help[aria-expanded="true"] {
+  border-color: var(--brass-line);
+  color: var(--brass);
+}
+.position-automation-help {
+  margin: 0;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+.position-automation-help[hidden] {
+  display: none;
+}
+.follow-blocked {
+  color: var(--warn);
+}
+.position-automation-line.is-off {
+  color: var(--muted);
+}
+.position-automations-body {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.position-automations-body[hidden] {
+  display: none;
+}
+.position-automations-body > .exit-trigger-control {
+  margin: 0;
+}
+.position-automation-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-2);
+}
+.position-automation-settings:empty {
+  display: none;
+}
+.position-automation-settings > :only-child {
+  grid-column: 1 / -1;
+}
+.position-automation-settings > .range-follow-control {
+  margin: 0;
+  background: transparent;
+}
+.position-automation-options {
+  align-self: start;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+}
+.position-automation-options > summary {
+  min-height: 40px;
+  cursor: pointer;
+}
+.position-automation-options > summary:hover {
+  color: var(--brass);
+}
+.position-automation-options > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.position-automation-options > summary::before {
+  content: "▸";
+  color: var(--muted);
+  font-size: 11px;
+}
+.position-automation-options[open] > summary::before {
+  content: "▾";
+}
+.position-automation-options[open] {
+  padding-bottom: var(--s-3);
+}
+.position-automation-options > summary > span {
+  margin-left: 0;
+  color: var(--quiet);
+  font-weight: var(--w-regular);
+}
+/* Each row says whether it is on: a dot (green on, grey off) and its
+   summary, or "Desligado". */
+.automation-state::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--rule-ctl);
+  vertical-align: 1px;
+}
+.position-automation-options > summary > .automation-state.is-on {
+  color: var(--text);
+}
+.automation-state.is-on::before {
+  background: var(--gain);
+}
+.position-automation-options .range-follow-control {
+  margin: 0;
+  padding: var(--s-3) 0 0;
+  border: 0;
+}
+.automation-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.automation-title svg {
+  color: var(--muted);
+}
+.range-follow-control,
+.range-follow-opt-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin: var(--s-3) 0;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+  background: var(--deck);
+}
+.range-follow-control {
+  align-items: center;
+}
+.range-follow-control > div:first-child {
+  flex: 1 1 220px;
+}
+.range-follow-control > div:first-child > small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.range-follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-2);
+}
+.range-follow-actions label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+/* TP em escada: one row per step (level, percent, remove). */
+.tp-ladder-rows {
+  display: grid;
+  gap: var(--s-2);
+}
+.tp-ladder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-2);
+}
+.tp-ladder-row label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.tp-ladder-row input {
+  width: 9rem;
+}
+/* Troca de forma na borda: the two shapes and the "borda" in a row. */
+.edge-flip-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-2);
+}
+.edge-flip-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.edge-flip-fields input {
+  width: 6rem;
+}
+.range-follow-opt-in {
+  flex-wrap: nowrap;
+  cursor: pointer;
+}
+.range-follow-opt-in input {
+  margin-top: 2px;
+}
+.range-follow-opt-in small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.follow-limits {
+  width: 100%;
+  min-width: 0;
+  margin: var(--s-3) 0;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+}
+.follow-limits legend {
+  padding: 0 6px;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.follow-limits-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+.follow-limits-grid label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.follow-limits > small,
+.follow-limits-summary {
+  display: block;
+  margin-top: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+.follow-limits-summary {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+
+/* The card's buttons on one row; "…" at its end, its list under it. The card
+   rises over the next one while the list is open (each card is its own
+   stacking context, a container). */
+/* The card's last row: its buttons, under whichever tab is shown. */
+.position-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+.position-action-bar {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+.position-action-bar .position-utility-actions {
+  margin-left: 0;
+}
+.position-action-bar > .fast-reshape-preset {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  color: var(--quiet);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fast-reshape-preset > svg {
+  color: var(--brass);
+  vertical-align: -1px;
+}
+.fast-reshape-actions {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+}
+.fast-reshape-actions > .icon-action {
+  flex: none;
+}
+.position-action-bar .button.action-amber {
+  border-color: var(--brass-line);
+}
+.position-action-bar .button.action-amber:hover:not(:disabled) {
+  border-color: var(--brass);
+  background: var(--brass-soft);
+}
+.position-action-bar .button.action-exit {
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+.position-more {
+  position: relative;
+}
+.position-more > summary {
+  min-width: var(--ctl-h-sm);
+  padding: 0 var(--s-2);
+  list-style: none;
+  cursor: pointer;
+}
+.position-more > summary::-webkit-details-marker {
+  display: none;
+}
+.position-more-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  gap: 4px;
+  width: 210px;
+  padding: var(--s-2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-panel);
+  background: var(--deck-2);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.position-more-list > .button {
+  justify-content: flex-start;
+  width: 100%;
+}
+.position-card:has(.position-more[open]) {
+  position: relative;
+  z-index: 3;
+}
+
+/* "Detalhes": the Entrada, composition, bins, performance, the PnL math and
+   the token links. */
+.position-card-details {
+  margin-top: var(--s-2);
+}
+.position-card-details[hidden] {
+  display: none;
+}
+
+/* Foot: when the data was read, then PnL card, history and explorer. */
+.position-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.position-utility-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.position-utility-actions .button > svg {
+  color: var(--info);
+}
+
+/* The card's own width decides the layout (cards also live in narrower
+   screens such as watched wallets). */
+@container position-card (max-width: 959px) {
+  .position-action-bar > .fast-reshape-preset {
+    flex-basis: 100%;
+    order: 1;
+    text-align: left;
+  }
+}
+@container position-card (max-width: 639px) {
+  .position-automation-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container position-card (max-width: 499px) {
+  .position-action-bar .button,
+  .position-more > summary {
+    min-height: var(--ctl-h);
+  }
+  .position-utility-actions {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .position-card-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--s-3);
+  }
+  .position-card-metrics > div:nth-child(3) {
+    grid-column: 1 / -1;
+    padding: var(--s-3) 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+}
+@media (max-width: 640px) {
+  .position-card {
+    padding: var(--s-3);
+  }
+  /* Visual pass D (stress test): the heading's bleed follows the card's
+     padding, or it ran 4px past the card and hid its border. */
+  .position-card-heading {
+    margin: calc(var(--s-3) * -1) calc(var(--s-3) * -1) 0;
+    padding: var(--s-3);
+  }
+  .position-card-metrics strong {
+    font-size: var(--fs-16);
+  }
+  .position-bins {
+    height: 88px;
+  }
+  .position-bin-chart {
+    padding: 24px 6px 6px;
+  }
+  .position-range-side {
+    margin-left: 0;
+  }
+  .follow-limits-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Table view: compact rows. The action cell shows automation chips and two
+   buttons; full controls open in a drawer row under the position. */
+.positions-panel td.position-row-actions {
+  width: 1%;
+}
+/* The row's seals: one per automation (position-automation-line.ts), short
+   names, the rest in the tooltip; "Sem proteção" muted. */
+.position-row-summary {
+  flex-wrap: wrap;
+}
+.badge.automation-badge {
+  min-height: 20px;
+  padding: 0 6px;
+  font-size: var(--fs-12);
+}
+.badge.automation-badge.is-quiet {
+  color: var(--quiet);
+  border-color: var(--rule);
+  background: transparent;
+}
+.position-row-summary,
+.position-row-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.position-row-summary {
+  margin-bottom: 6px;
+}
+.positions-panel td .position-row-buttons .button + .button {
+  margin-left: 0;
+}
+.position-row-toggle[aria-expanded="true"] {
+  border-color: var(--brass-line);
+}
+.positions-panel tr.is-expanded td {
+  border-bottom-color: transparent;
+  background: color-mix(in srgb, var(--deck-2) 60%, transparent);
+}
+.position-row-drawer > td {
+  padding: 0 var(--s-4) var(--s-4);
+  white-space: normal;
+  background: color-mix(in srgb, var(--deck-2) 60%, transparent);
+}
+tbody tr.position-row-drawer:hover td {
+  background: color-mix(in srgb, var(--deck-2) 60%, transparent);
+}
+/* Which position the drawer is (it opens where another one's was), with its
+   buttons on the same line. They stay at the left: a table too wide for the
+   screen scrolls sideways, and they must not start out of view. */
+.position-row-drawer-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+  padding-top: var(--s-3);
+}
+/* As wide as what shows of the table, and held at its left edge while the
+   table scrolls sideways: the card never runs past the screen. */
+@container positions-scroll (min-width: 0) {
+  .position-row-drawer-body {
+    position: sticky;
+    left: var(--s-4);
+    box-sizing: border-box;
+    width: calc(100cqw - 2 * var(--s-4));
+    max-width: calc(100cqw - 2 * var(--s-4));
+  }
+}
+.position-row-drawer-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+.position-row-drawer-head small {
+  color: var(--muted);
+}
+.position-row-drawer-body > .position-card,
+.position-row-drawer-body > .panel-error-drawer {
+  flex-basis: 100%;
+}
+.positions-panel td .pool-token-actions {
+  margin-top: 4px;
+}
+/* The table's pool cell: meteora, gmgn and CA as one row of small chips of
+   the same height (the hit area stays 32px tall, a11y.css). */
+.pool-token-actions.compact,
+.pool-token-actions.compact .pool-token-action {
+  gap: 4px;
+}
+.pool-token-actions.compact .pool-token-action {
+  flex-wrap: nowrap;
+}
+.pool-token-actions.compact :is(.gmgn-link, .button.small) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font: var(--w-medium) 11px / 1 var(--font-num);
+  white-space: nowrap;
+}
+.pool-token-actions.compact
+  :is(.gmgn-link, .button.small):is(:hover, :focus-visible) {
+  border-color: var(--brass-line);
+  color: var(--brass);
+}
+.pool-token-actions.compact :is(.gmgn-link, .button.small) > svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* --- Performance: one compact row of readings, expandable split -------- */
+.position-performance {
+  margin: 0 0 var(--s-3);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.position-performance > summary {
+  display: grid;
+  grid-template-columns: auto repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-2) 0;
+  list-style: none;
+}
+.position-performance > summary::-webkit-details-marker {
+  display: none;
+}
+.performance-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.performance-title::before {
+  content: "▸";
+  color: var(--quiet);
+  font-size: 11px;
+}
+.position-performance[open] .performance-title::before {
+  content: "▾";
+}
+.position-performance > summary:hover .performance-title {
+  color: var(--text);
+}
+.performance-reading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.performance-reading small {
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.performance-reading b {
+  overflow: hidden;
+  font: var(--w-num) var(--fs-14) / 1.4 var(--font-num);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.performance-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-3) var(--s-5);
+  padding: var(--s-1) 0 var(--s-3);
+}
+.performance-body > .performance-note {
+  grid-column: 1 / -1;
+}
+.performance-split {
+  align-self: start;
+  font-size: var(--fs-13);
+}
+.performance-split caption {
+  padding-bottom: var(--s-1);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+  text-align: left;
+}
+.performance-split :is(th, td) {
+  height: auto;
+  padding: 5px 0 5px var(--s-3);
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  font-size: var(--fs-13);
+  font-weight: var(--w-regular);
+  text-align: right;
+}
+.performance-split tbody tr:hover td {
+  background: transparent;
+}
+.performance-split thead th {
+  padding-top: 0;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.performance-split th:first-child {
+  padding-left: 0;
+  color: var(--muted);
+  text-align: left;
+}
+.performance-split td {
+  font-family: var(--font-num);
+}
+.performance-split tr.is-sub :is(th, td) {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.performance-split tr.is-sub th {
+  padding-left: var(--s-3);
+}
+.performance-split tr.is-sub th::before {
+  content: "↳ ";
+  color: var(--rule-strong);
+}
+.performance-split tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.performance-split tfoot :is(th, td) {
+  border-top: 1px solid var(--rule-strong);
+  border-bottom: 0;
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+.performance-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--s-3) var(--s-4);
+  margin: 0;
+  padding-top: 22px;
+}
+.performance-facts dt {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.performance-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-3);
+  margin: 2px 0 0;
+  font: var(--fs-13) / 1.4 var(--font-num);
+}
+.performance-facts dd > span {
+  white-space: nowrap;
+}
+.performance-note {
+  margin: 0;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+@media (max-width: 1050px) {
+  .performance-body {
+    grid-template-columns: 1fr;
+  }
+  .performance-facts {
+    padding-top: 0;
+  }
+}
+@media (max-width: 640px) {
+  .position-performance > summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--s-2);
+  }
+  .performance-title {
+    grid-column: 1 / -1;
+  }
+}
+.position-age {
+  margin-left: 6px;
+  color: var(--quiet);
+  font: var(--fs-12) var(--font-num);
+}
+/* "≈ preço da pool" beside a card value: a source note, not a warning. */
+.position-pool-price {
+  color: var(--quiet);
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: help;
+}
+/* Auto Grid: its figures in the card, and the opening's fields. */
+.auto-grid-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px 14px;
+  margin: 8px 0;
+}
+.auto-grid-figures dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.auto-grid-figures dd {
+  margin: 0;
+  font-family: var(--font-num);
+}
+.auto-grid-note {
+  display: block;
+  color: var(--quiet);
+  font: var(--fs-12) var(--font-ui);
+}
+.auto-grid-fields {
+  margin-top: 8px;
+}
+.auto-grid-problem {
+  color: var(--warn);
+  font-size: var(--fs-12);
+}
+.auto-grid-end {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+/* The Auto Grid's control stacks: its title, its figures, its status and
+ * actions, each across the whole width (the follower's sits in one row). */
+.range-follow-control.auto-grid-control {
+  display: grid;
+  align-items: start;
+  gap: 6px;
+}
+.auto-grid-control > .range-follow-actions {
+  justify-content: flex-start;
+}
+
+/* The whole row of an open position opens its controls (like "Controles"). */
+.positions-panel tr.position-row-clickable {
+  cursor: pointer;
+}
+.positions-panel tr.position-row-clickable:hover > td {
+  background: color-mix(
+    in srgb,
+    var(--surface-2, currentColor) 6%,
+    transparent
+  );
+}
+/* "Idade" column: pool age first, position age discreet below. */
+.age-cell {
+  white-space: nowrap;
+}
+.age-cell small {
+  display: block;
+  margin: 0;
+}
+
+/* "Ativar Auto Grid" of a position without one: the button, and the reason
+ * in its place when the position cannot be one. */
+.auto-grid-activation {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin-top: 6px;
+}
+/* "Entrada" (position-entry-control.tsx). */
+.position-entry-control {
+  margin: var(--s-2) 0;
+}
+.position-entry-control > small {
+  display: block;
+  margin: var(--s-2) 0;
+  color: var(--quiet);
+}
+.position-entry-control .range-follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-2);
+}
+.position-entry-control input {
+  max-width: 10rem;
+}
+.position-entry-line {
+  display: block;
+  color: var(--brass);
+  font-size: var(--fs-12, 12px);
+}
+.exit-trigger-base {
+  display: block;
+  color: var(--quiet);
+}
+
+/* "Gráfico de preço" of the position card (position-price-chart.tsx):
+   candles in gain/loss, the range as a quiet brass band, TP/SL dashed,
+   the price now in the text ink. */
+.position-price-chart {
+  margin-top: 8px;
+  border-top: 1px solid var(--rule);
+  padding-top: 6px;
+}
+.position-price-chart > summary {
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.position-price-chart > summary span {
+  color: var(--quiet);
+  font-weight: normal;
+}
+.price-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 4px 0 6px;
+}
+.price-chart {
+  margin: 0;
+}
+.price-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+.price-chart-grid line {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+.price-chart-grid text,
+.price-chart-time,
+.price-chart-tag {
+  fill: var(--quiet);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.price-chart-range {
+  fill: var(--brass-soft);
+  stroke: var(--brass-line);
+  stroke-width: 1;
+}
+.price-chart-candle line {
+  stroke-width: 1;
+}
+.price-chart-candle.is-up line {
+  stroke: var(--gain);
+}
+.price-chart-candle.is-up rect {
+  fill: var(--gain);
+}
+.price-chart-candle.is-down line {
+  stroke: var(--loss);
+}
+.price-chart-candle.is-down rect {
+  fill: var(--loss);
+}
+.price-chart-candle.is-hover rect,
+.price-chart-candle.is-hover line {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.price-chart-line {
+  stroke-width: 1.5;
+}
+.price-chart-line.is-tp {
+  stroke: var(--gain);
+  stroke-dasharray: 5 4;
+}
+.price-chart-line.is-sl {
+  stroke: var(--loss);
+  stroke-dasharray: 5 4;
+}
+.price-chart-line.is-now {
+  stroke: var(--muted);
+  stroke-dasharray: 2 3;
+  stroke-width: 1;
+}
+.price-chart-tag {
+  fill: var(--text);
+}
+.price-chart-legend {
+  min-height: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.price-chart-key {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  margin: 0 4px 3px 0;
+  vertical-align: middle;
+  border-top: 2px dashed var(--muted);
+}
+.price-chart-key.is-range {
+  height: 8px;
+  border: 1px solid var(--brass-line);
+  background: var(--brass-soft);
+}
+.price-chart-key.is-tp {
+  border-top-color: var(--gain);
+}
+.price-chart-key.is-sl {
+  border-top-color: var(--loss);
+}
+.price-chart-note {
+  color: var(--quiet);
+  font-size: 12px;
+  margin: 6px 0;
+}
+/* The Nova posição's chart (opening-price-chart.tsx): the range's edges in
+   brass, the pool's liquidity per bin as bars from the right edge (the
+   quote below the price, the token above, in their side colors). */
+.price-chart-line.is-edge {
+  stroke: var(--brass);
+  stroke-width: 1;
+}
+.price-chart-tag.is-edge {
+  fill: var(--brass);
+}
+.price-chart-depth {
+  opacity: 0.45;
+}
+.price-chart-depth.is-quote {
+  fill: var(--side-y);
+}
+.price-chart-depth.is-token {
+  fill: var(--side-x);
+}
+.price-chart-key.is-depth {
+  height: 8px;
+  border: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--side-y) 60%, transparent) 50%,
+    color-mix(in srgb, var(--side-x) 60%, transparent) 50%
+  );
+}
+.opening-price-chart {
+  margin: 0 0 var(--s-2);
+}
+
+/* Zoom of the bin chart (bin-liquidity-chart.tsx): the plot widens to N
+ * screens in a strip that scrolls sideways. The strip clips, so the room
+ * above the bars (price tag, trigger rows) and below (the readout) moves
+ * from the chart's padding into the strip's. */
+.position-bin-chart.is-zoomed {
+  --bin-head: 26px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.position-bin-chart.is-zoomed.trigger-rows-1 {
+  --bin-head: 46px;
+}
+.position-bin-chart.is-zoomed.trigger-rows-2 {
+  --bin-head: 66px;
+}
+.position-bin-chart.is-zoomed.trigger-rows-3 {
+  --bin-head: 86px;
+}
+.position-bin-chart.is-zoomed.trigger-rows-4 {
+  --bin-head: 106px;
+}
+.position-bin-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--bin-head) 0 14px;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+}
+.position-bin-plot {
+  min-width: 100%;
+}
+.position-bin-chart.is-zoomed .position-bins {
+  touch-action: pan-x pan-y;
+}
+.position-bin-zoom {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 2px 0 0;
+  color: var(--quiet);
+  font: var(--fs-12) var(--font-ui);
+}
+.position-bin-chart.is-zoomed .position-bin-zoom {
+  padding-bottom: 6px;
+}
+.position-bin-zoom .segmented {
+  padding: 1px;
+}
+.position-bin-zoom .segmented button {
+  min-height: 20px;
+  padding: 0 7px;
+  font: var(--w-medium) 11px / 1 var(--font-num);
+}
+@media (max-width: 640px) {
+  .position-bin-chart.is-zoomed {
+    --bin-head: 24px;
+  }
+}
+
+/* Phone (HawkFi review, package 6): the card's actions stay at the foot of
+   the screen, above the bottom tabs, while the card is in view. In the
+   Tabela the card sits in a scroll box and they stay in place. */
+@media (max-width: 640px) {
+  .position-card > .position-card-actions {
+    position: sticky;
+    bottom: var(--tabbar-space);
+    z-index: 2;
+    margin-right: calc(-1 * var(--s-3));
+    margin-left: calc(-1 * var(--s-3));
+    padding: var(--s-3);
+    background: var(--deck);
+    box-shadow: 0 -8px 16px -12px rgba(0, 0, 0, 0.6);
+  }
+  /* The monitor tray's pills (40px + 8px) sit there too: above them. */
+  body:has(.floating-monitors > *) .position-card > .position-card-actions {
+    bottom: calc(var(--tabbar-space) + 52px);
+  }
+}

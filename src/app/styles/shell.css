@@ -1,0 +1,762 @@
+/* Shell: compact top bar, page frame, headings, footer. */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--rule);
+  background: var(--deck);
+}
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  max-width: var(--content-max);
+  height: var(--topbar-h);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  height: 36px;
+  padding-right: var(--s-1);
+  border-radius: var(--r-ctl);
+}
+.brand-mark {
+  display: block;
+}
+.brand-word {
+  color: var(--text);
+  font-size: var(--fs-16);
+  font-weight: var(--w-bold);
+  letter-spacing: -0.01em;
+}
+
+/* Inline tabs with a brass underline on the active page. They take the room
+   between the brand and the actions and never run under the actions: what
+   does not fit scrolls (the tiers below keep every tab in view at the common
+   widths). The 1px under them keeps the underline, drawn over the bar's
+   border, inside the scroll box. */
+.primary-nav {
+  display: flex;
+  flex: 1 1 0;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 2px;
+  min-width: 0;
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.primary-nav::-webkit-scrollbar {
+  display: none;
+}
+.nav-item {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition: color 0.12s var(--ease);
+}
+.nav-item > svg {
+  display: none;
+}
+.nav-item::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+}
+.nav-item:hover {
+  color: var(--text);
+}
+.nav-item.active {
+  color: var(--text);
+}
+.nav-item.active::after {
+  background: var(--brass);
+}
+.nav-item:focus-visible {
+  outline-offset: -4px;
+}
+.nav-item i,
+.page-tab i {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--r-ctl);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font: var(--w-bold) 11px / 1 var(--font-num);
+  font-style: normal;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+/* The bell: the count over the icon, the short list hanging under it. */
+.alerts-bell {
+  position: relative;
+}
+.alerts-bell > .icon-button {
+  position: relative;
+}
+.alerts-bell > .icon-button > i {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: var(--r-ctl);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font: var(--w-bold) 10px / 16px var(--font-num);
+  font-style: normal;
+  pointer-events: none;
+}
+.alerts-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  display: grid;
+  gap: var(--s-2);
+  width: min(360px, calc(100vw - 2 * var(--gutter)));
+  max-height: min(70vh, 520px);
+  padding: var(--s-3);
+  overflow-y: auto;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.alerts-popover-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--rule);
+}
+.alerts-popover-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.alerts-popover-row strong {
+  display: block;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.alerts-popover-row p {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+.alerts-popover-row small {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.alerts-popover-row > .button {
+  flex: none;
+}
+.alerts-popover-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.alerts-popover-actions .alerts-mark-read {
+  width: 28px;
+  height: 28px;
+}
+.alerts-popover-read-all {
+  justify-self: stretch;
+  justify-content: center;
+}
+.alerts-popover-all {
+  color: var(--brass);
+  font-size: var(--fs-13);
+  text-align: center;
+}
+/* Only when it needs attention (Devnet, public RPC): the network otherwise
+   lives in the engine chip's tooltip. */
+.network-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: var(--s-2);
+  color: var(--warn);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+/* Exibição: balances, SOL/US$ and width in one menu under its button. */
+.display-menu {
+  position: relative;
+}
+.display-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  display: grid;
+  gap: var(--s-2);
+  min-width: 260px;
+  padding: var(--s-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.display-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.display-row .button.small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--info);
+}
+.network-status.is-public .status-dot {
+  background: var(--warn);
+}
+.card-currency-switch {
+  flex: none;
+}
+.card-currency-switch button {
+  min-height: 24px;
+  padding: 0 6px;
+  font: var(--w-medium) var(--fs-12) var(--font-num);
+}
+.wallet-button {
+  gap: var(--s-2);
+  margin-left: var(--s-1);
+  padding: 0 10px;
+  max-width: 280px;
+}
+.wallet-button .wallet-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wallet-button.is-connected .wallet-label {
+  font-family: var(--font-num);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.wallet-button > svg:last-child {
+  color: var(--quiet);
+}
+
+/* Page frame */
+main {
+  max-width: var(--content-max);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0 var(--gutter) var(--s-6);
+}
+/* Reserve room under the footer for the monitor tray pills (40px + 16px). */
+body:has(.floating-monitors > *) main {
+  padding-bottom: calc(var(--s-6) + 56px);
+}
+main > .notice:first-child,
+main > .error-banner:first-child {
+  margin-top: var(--s-4);
+}
+.page-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-3) var(--s-5);
+  margin: var(--s-5) 0 var(--s-4);
+}
+.page-heading[hidden] {
+  display: none;
+}
+.page-heading > div:first-child {
+  min-width: 0;
+}
+.page-heading p {
+  margin-top: 2px;
+  font-size: var(--fs-13);
+}
+.page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+/* Sub-tabs of a group of the tab bar. */
+.page-tabs {
+  display: flex;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-4);
+  border-bottom: 1px solid var(--rule);
+}
+.page-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-bottom: -1px;
+  padding: 0 var(--s-3);
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+}
+.page-tab:hover {
+  color: var(--text);
+}
+.page-tab.active {
+  border-bottom-color: var(--brass);
+  color: var(--text);
+}
+.last-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: var(--s-2);
+  color: var(--quiet);
+  font-family: var(--font-num);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+.last-update .icon-button {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  margin-top: var(--s-6);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--rule);
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.app-footer > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* Responsive shell. The engine chip's detail gives way first (still in its
+   tooltip, engine-status.css), then the tabs move to a row of their own. */
+@media (max-width: 1270px) {
+  :root {
+    /* The two rows below (sticky offsets read it). */
+    --topbar-h: 91px;
+  }
+  .topbar-inner {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
+    padding-top: 6px;
+  }
+  .brand {
+    height: 44px;
+  }
+  .primary-nav {
+    order: 3;
+    flex: none;
+    width: calc(100% + 2 * var(--gutter));
+    margin: 0 calc(-1 * var(--gutter)) -1px;
+    padding: 0 calc(var(--gutter) - 8px) 1px;
+    border-top: 1px solid var(--rule);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 12px,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 12px,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
+  }
+  .nav-item {
+    height: 40px;
+  }
+}
+@media (max-width: 640px) {
+  /* The actions do not fit a row of their own: they share the brand's and
+     flow on to the next, right-aligned. */
+  .topbar-inner {
+    column-gap: var(--s-1);
+  }
+  .header-actions {
+    display: contents;
+  }
+  .topbar-refresh {
+    margin-left: auto;
+  }
+  /* A phone is narrower than the centered column: the switch does nothing. */
+  .display-width {
+    display: none;
+  }
+  /* The bell is not at the edge of the bar: its list takes the screen's
+     width, under the bar. */
+  .alerts-popover {
+    position: fixed;
+    top: auto;
+    right: var(--gutter);
+    left: var(--gutter);
+    width: auto;
+    margin-top: 6px;
+  }
+  .network-status {
+    margin-right: 0;
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .display-popover {
+    position: fixed;
+    top: auto;
+    right: var(--gutter);
+    left: var(--gutter);
+    min-width: 0;
+    margin-top: 6px;
+  }
+  .wallet-button {
+    max-width: 150px;
+  }
+  .page-heading {
+    margin-top: var(--s-4);
+    align-items: flex-start;
+  }
+  .page-heading h1 {
+    font-size: var(--fs-20);
+  }
+  .page-actions {
+    width: 100%;
+  }
+  .page-actions .button {
+    flex: 1 1 0;
+  }
+  .last-update {
+    order: 3;
+    margin: 0;
+    font-size: 0;
+  }
+  .page-actions .last-update .icon-button {
+    flex: none;
+    border: 1px solid var(--rule-strong);
+    min-width: var(--ctl-h);
+    min-height: var(--ctl-h);
+  }
+  .app-footer {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+/* Grey blocks while a list's first read runs (skeleton.tsx). */
+.skeleton-list {
+  display: grid;
+  gap: var(--s-2);
+}
+.skeleton-list.is-card {
+  gap: var(--s-4);
+}
+.skeleton-list.is-tile {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--s-3);
+}
+.skeleton {
+  display: block;
+  height: 44px;
+  border-radius: var(--r-ctl);
+  background:
+    linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.05) 50%,
+        transparent 100%
+      )
+      0 0 / 200% 100% no-repeat,
+    var(--deck);
+  border: 1px solid var(--rule);
+  animation: skeleton-sweep 1.4s ease-in-out infinite;
+}
+.skeleton-list.is-card .skeleton {
+  height: 220px;
+  border-radius: var(--r-panel);
+}
+.skeleton-list.is-tile .skeleton {
+  height: 168px;
+  border-radius: var(--r-panel);
+}
+@keyframes skeleton-sweep {
+  from {
+    background-position:
+      150% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      -50% 0,
+      0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* The header search (panel-search.tsx). */
+.panel-search {
+  position: relative;
+}
+.panel-search-button {
+  gap: var(--s-2);
+  padding: 0 8px 0 10px;
+  color: var(--muted);
+}
+.panel-search-button kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  color: var(--quiet);
+  font: var(--w-medium) 11px / 1 var(--font-num);
+}
+.panel-search-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  display: grid;
+  gap: var(--s-2);
+  width: min(440px, calc(100vw - 2 * var(--gutter)));
+  padding: var(--s-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.panel-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-2);
+}
+.panel-search-row input {
+  min-width: 0;
+}
+.panel-search-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: 1.45;
+}
+.panel-search-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.panel-search-list li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-2);
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+}
+.panel-search-list li.is-active {
+  background: var(--brass-soft);
+}
+.panel-search-list li > svg {
+  color: var(--quiet);
+}
+.panel-search-list span {
+  display: grid;
+  min-width: 0;
+}
+.panel-search-list strong,
+.panel-search-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-search-list strong {
+  font-weight: var(--w-medium);
+}
+.panel-search-list small {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.wallet-button .wallet-balance {
+  padding-left: var(--s-2);
+  border-left: 1px solid var(--rule-strong);
+  color: var(--muted);
+  font: var(--w-medium) var(--fs-12) var(--font-num);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .panel-search-label,
+  .panel-search-button kbd,
+  .wallet-button .wallet-balance {
+    display: none;
+  }
+  .panel-search-popover {
+    position: fixed;
+    top: auto;
+    right: var(--gutter);
+    left: var(--gutter);
+    width: auto;
+    margin-top: 6px;
+  }
+}
+
+/* Phone (HawkFi review, package 6): the five groups are tabs at the bottom
+   of the screen, each an icon over its name, where a thumb reaches them.
+   The top bar keeps the brand and the actions. Everything fixed at the
+   bottom (monitor tray, notices, the card's actions) sits above the tabs;
+   --tabbar-space is their height plus the phone's home-bar inset. */
+:root {
+  --tabbar-h: 0px;
+  --tabbar-space: 0px;
+}
+@media (max-width: 640px) {
+  :root {
+    --tabbar-h: 58px;
+    --tabbar-space: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
+  .primary-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 41;
+    order: 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    width: auto;
+    margin: 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    overflow: visible;
+    border-top: 1px solid var(--rule-strong);
+    background: var(--deck);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .nav-item {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    height: var(--tabbar-h);
+    padding: 0 2px;
+    font-size: 11px;
+  }
+  .nav-item > svg {
+    display: block;
+  }
+  .nav-item > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The active tab's line runs along the top edge, by the content. */
+  .nav-item::after {
+    top: -1px;
+    bottom: auto;
+    left: 25%;
+    right: 25%;
+    border-radius: 0 0 2px 2px;
+  }
+  /* A count (Smart's new moves) sits on the icon's shoulder. */
+  .nav-item i {
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 6px);
+  }
+  main,
+  body:has(.floating-monitors > *) main {
+    padding-bottom: calc(var(--s-6) + var(--tabbar-space));
+  }
+  body:has(.floating-monitors > *) main {
+    padding-bottom: calc(var(--s-6) + 56px + var(--tabbar-space));
+  }
+}
+
+.language-picker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  font-size: 13px;
+}
+.language-picker select {
+  width: auto;
+  min-width: 0;
+  min-height: 32px;
+  height: 34px;
+  padding: 0 6px;
+  background-image: none;
+  appearance: auto;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.language-picker.expanded {
+  display: flex;
+  gap: 8px;
+  font-size: 15px;
+  margin-bottom: 16px;
+}
+.language-picker.expanded select { margin-left: auto; }
+@media (max-width: 1200px) {
+  .header-actions .language-picker svg { display: none; }
+  .header-actions .language-picker select { padding: 0 2px; }
+}

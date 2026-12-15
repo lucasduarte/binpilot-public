@@ -1,0 +1,136 @@
+/* Global pause (kill switch), notification channels and auto-trip rules. */
+.automation-pause-banner strong {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+.automation-pause-control {
+  min-width: 0;
+  margin-bottom: var(--s-3);
+}
+.automation-pause-control.panel {
+  padding: var(--s-4);
+}
+/* Configurações only says the pause's state; its control is in Serviços. */
+.automation-pause-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin: var(--s-2) 0 var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.automation-pause-state > svg {
+  color: var(--brass);
+}
+.automation-pause-state strong {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+.automation-pause-control.is-active {
+  --tone: var(--warn);
+  border-color: color-mix(in srgb, var(--tone) 40%, var(--rule));
+  background: color-mix(in srgb, var(--tone) 5%, var(--deck));
+}
+.automation-pause-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.automation-pause-head > svg {
+  color: var(--brass);
+}
+.automation-pause-control.is-active .automation-pause-head > svg {
+  color: var(--warn);
+}
+.automation-pause-control > p {
+  margin: var(--s-2) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.automation-pause-control > p.automation-hint {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.automation-pause-control .service-actions {
+  margin-top: var(--s-3);
+}
+.automation-channel {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+}
+.automation-channel legend {
+  padding: 0 6px;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.automation-channel .field-label {
+  margin: 0;
+}
+.automation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+.automation-trip {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* Each auto-trip rule (toggle, fields, note) reads as its own group. */
+.automation-trip > .checkbox-label:not(:first-child) {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+.automation-trip > .button.full {
+  margin-top: var(--s-2);
+}
+.automation-trip > small {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+.automation-trip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2) var(--s-3);
+}
+.automation-trip-grid .field-label {
+  margin: 0;
+}
+/* Range-follow move guards inside the limits fieldset. */
+.follow-guards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+.follow-deferred {
+  color: var(--warn);
+}
+@media (max-width: 700px) {
+  .automation-trip-grid,
+  .follow-guards {
+    grid-template-columns: 1fr;
+  }
+  .automation-actions {
+    justify-content: stretch;
+  }
+  .automation-actions > .button {
+    flex: 1 1 auto;
+  }
+}

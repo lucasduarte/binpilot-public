@@ -1,0 +1,453 @@
+/* Simulador (simulator-page.tsx, simulator-charts.tsx): the form in one
+   compact card, three result tiles, the charts in the panel's chart ink
+   (strategy brass, LP parado blue, HODL dashed grey), the ranking table. */
+.simulator {
+  display: grid;
+  gap: var(--s-4);
+}
+.simulator[hidden] {
+  display: none;
+}
+.sim-intro,
+.sim-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.sim-note {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+.sim-form,
+.sim-result,
+.sim-ranked {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+}
+.sim-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-3) var(--s-4);
+}
+.sim-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.sim-field > span {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.sim-field input,
+.sim-field select {
+  min-height: 32px;
+}
+.sim-pool {
+  flex: 1 1 320px;
+}
+.sim-pool input {
+  width: 100%;
+  font-family: var(--font-num);
+}
+.sim-amount input {
+  width: 7rem;
+}
+.sim-pct input {
+  width: 5rem;
+}
+.sim-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sim-pick {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font: var(--w-medium) var(--fs-12) / 1 var(--font-ui);
+  cursor: pointer;
+}
+.sim-pick:is(:hover, :focus-visible),
+.sim-pick.active {
+  border-color: var(--brass-line);
+  color: var(--brass);
+}
+.sim-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+.sim-bins {
+  color: var(--quiet);
+  font: var(--fs-12) / 1 var(--font-num);
+}
+
+/* Result: the line of what ran, three tiles, the verdict. */
+.sim-summary,
+.sim-verdict {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.sim-summary strong {
+  color: var(--text);
+}
+.sim-verdict b {
+  font-family: var(--font-num);
+}
+.sim-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--s-3);
+}
+.sim-tile {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--rule-strong);
+  border-radius: var(--r-panel);
+  background: var(--deck-2);
+}
+.sim-tile.is-run {
+  border-top-color: var(--brass);
+}
+.sim-tile.is-idle {
+  border-top-color: var(--info);
+}
+.sim-tile h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.sim-tile > strong {
+  font: var(--w-semibold, 600) 20px / 1.2 var(--font-num);
+}
+.sim-tile > span {
+  font: var(--fs-12) / 1.2 var(--font-num);
+}
+.sim-tile dl {
+  display: grid;
+  gap: 2px;
+  margin: var(--s-2) 0 0;
+}
+.sim-tile dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: var(--fs-12);
+}
+.sim-tile dt {
+  color: var(--quiet);
+}
+.sim-tile dd {
+  margin: 0;
+  font-family: var(--font-num);
+}
+.sim-tile dd.muted {
+  color: var(--quiet);
+  font-family: var(--font-ui);
+}
+.simulator .gain {
+  color: var(--gain);
+}
+.simulator .loss {
+  color: var(--loss);
+}
+
+/* Charts. */
+.sim-chart {
+  margin: 0;
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--rule);
+}
+.sim-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+.sim-chart-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin-bottom: 4px;
+  font-size: var(--fs-13);
+}
+.sim-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.sim-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sim-key {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px solid var(--muted);
+}
+.sim-key.is-run {
+  border-top-color: var(--brass);
+}
+.sim-key.is-idle {
+  border-top-color: var(--info);
+}
+.sim-key.is-hodl {
+  border-top: 2px dashed var(--muted);
+}
+.sim-key.is-deposit {
+  border-top: 1px dashed var(--rule-ctl);
+}
+.sim-key.is-price {
+  border-top-color: var(--text);
+}
+.sim-key.is-band {
+  height: 10px;
+  border: 1px solid var(--brass-line);
+  background: var(--brass-soft);
+}
+.sim-key.is-rebalance {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--deck);
+  border-radius: 50%;
+  background: var(--brass);
+}
+.sim-key.is-token,
+.sim-key.is-quote {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--side-x);
+}
+.sim-key.is-quote {
+  background: var(--side-y);
+}
+.sim-grid line {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+.sim-grid text,
+.sim-time,
+.sim-tag {
+  fill: var(--quiet);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.sim-axis-label {
+  fill: var(--quiet);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--deck);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.sim-tag.is-run {
+  fill: var(--brass);
+}
+.sim-tag.is-idle {
+  fill: var(--info);
+}
+.sim-deposit {
+  stroke: var(--rule-ctl);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+.sim-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.sim-line.is-run {
+  stroke: var(--brass);
+}
+.sim-line.is-idle {
+  stroke: var(--info);
+}
+.sim-line.is-hodl {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.sim-hover line,
+.sim-cursor {
+  stroke: var(--rule-ctl);
+  stroke-width: 1;
+}
+.sim-cursor {
+  stroke-dasharray: 2 3;
+}
+.sim-hover circle {
+  stroke: var(--deck);
+  stroke-width: 2;
+  fill: var(--muted);
+}
+.sim-hover circle.is-run {
+  fill: var(--brass);
+}
+.sim-hover circle.is-idle {
+  fill: var(--info);
+}
+.sim-band {
+  fill: var(--brass-soft);
+  stroke: var(--brass-line);
+  stroke-width: 1;
+}
+.sim-price {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.sim-rebalance {
+  fill: var(--brass);
+  stroke: var(--deck);
+  stroke-width: 2;
+}
+.sim-bin.is-token {
+  fill: var(--side-x);
+}
+.sim-bin.is-quote {
+  fill: var(--side-y);
+}
+.sim-now {
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+.sim-chart-note {
+  margin: 2px 0 0;
+  color: var(--quiet);
+  font: var(--fs-12) / 1.4 var(--font-num);
+}
+.sim-replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-top: 4px;
+}
+.sim-replay input[type="range"] {
+  flex: 1 1 240px;
+  accent-color: var(--brass);
+}
+.sim-replay-time {
+  color: var(--quiet);
+  font: var(--fs-12) / 1.3 var(--font-num);
+}
+
+/* Otimizar. */
+.sim-ranked h3 {
+  margin: 0;
+  font-size: var(--fs-14);
+}
+.sim-ranked h3 small {
+  margin-left: var(--s-2);
+  color: var(--quiet);
+  font-weight: normal;
+  font-size: var(--fs-12);
+}
+.sim-ranked td {
+  font-family: var(--font-num);
+}
+.sim-ranked td small {
+  color: inherit;
+  opacity: 0.8;
+}
+.sim-ranked .sim-ranked-strategy {
+  font-family: var(--font-ui);
+  white-space: normal;
+  min-width: 260px;
+}
+
+/* "Abrir com esta": the result's and each ranked row's way to the Nova
+   posição (opening-bridge.ts). */
+.sim-open {
+  margin: 0 0 var(--s-3);
+}
+.sim-open .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sim-row-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+.simulator .saved-strategies {
+  margin-top: var(--s-2);
+}
+
+/* Package 5 (HawkFi review): on a wide screen, once there is a result, the
+   form at the left (it stays in view) and the result at the right. */
+.sim-columns,
+.sim-output {
+  display: grid;
+  gap: var(--s-4);
+  min-width: 0;
+}
+@media (min-width: 1180px) {
+  .sim-columns.has-output {
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .sim-columns.has-output > .sim-form {
+    position: sticky;
+    top: var(--s-4);
+    max-height: calc(100vh - 2 * var(--s-4));
+    overflow-y: auto;
+  }
+  .sim-columns.has-output .sim-actions {
+    margin-left: 0;
+  }
+}
+/* The tiles in the quote token or in % of the deposit. */
+.sim-units {
+  justify-self: start;
+}
+/* Composição no tempo: the quote below, the token on top, a 2 px seam in
+   the surface colour between them, a thin rule at each rebalance. */
+.sim-area.is-token {
+  fill: color-mix(in srgb, var(--side-x) 55%, transparent);
+}
+.sim-area.is-quote {
+  fill: color-mix(in srgb, var(--side-y) 55%, transparent);
+}
+.sim-seam {
+  fill: none;
+  stroke: var(--deck);
+  stroke-width: 2;
+}
+.sim-rebalance-rule {
+  stroke: var(--brass);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.8;
+}
+.sim-hover-rule {
+  stroke: var(--rule-ctl);
+  stroke-width: 1;
+}

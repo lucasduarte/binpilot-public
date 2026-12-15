@@ -1,0 +1,1124 @@
+"use client";
+import { uiText, uiLocale } from "@/lib/i18n";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { Coins, Copy } from "@phosphor-icons/react";
+import { PositionActions, PositionUtilityActions } from "./position-actions";
+import { automationLine } from "./position-automation-line";
+import { positionAges } from "../lib/age-format";
+import {
+  formatPriceRange,
+  formatRangeWidth,
+  positionPriceRange,
+  priceRangeTitle,
+} from "../lib/position-price-range";
+import { BinLiquidityChart } from "./bin-liquidity-chart";
+import { PositionPriceChart } from "./position-price-chart";
+import { TokenPair, TokenAmount, useDisplayPool } from "./token-avatar";
+import { PoolTokenActions } from "./pool-token-actions";
+import {
+  RangeFollowControl,
+  followBlockedReason,
+} from "./range-follow-control";
+import {
+  positionBars,
+  positionMetrics,
+  positionSplit,
+} from "@/lib/position-monitor";
+import { displayedPnlPercent } from "@/lib/position-pnl-display";
+import { pnlSplit, positionCapital } from "@/lib/position-capital";
+import { binLevel, levelText, signedPercent } from "@/lib/range-level";
+import { entryLine } from "@/lib/position-entry";
+import {
+  capitalAmount,
+  capitalParts,
+  capitalTitle,
+  pnlTitle,
+} from "./position-capital-view";
+import { SOL } from "@/lib/tokens";
+import type { AutoGridDualRule } from "@/lib/auto-grid-dual-policy";
+import { strategyLabels } from "@/lib/strategies";
+import type {
+  Position,
+  Action,
+  PositionExitRule,
+  RangeFollowRule,
+  Strategy,
+  FollowLimits,
+} from "@/lib/types";
+import { useCardCurrency } from "./card-currency";
+import { depegWarning } from "@/lib/portfolio-usd-totals";
+import { QuoteChip } from "./quote-chip";
+import { positionWorld, quoteSigned, rowCurrency } from "./usdc-ui";
+import { fmtQuoteAmount } from "@/lib/quote";
+import { cardAmount, cardNumber as number } from "@/lib/card-format";
+import { PnlAccounting } from "./pnl-accounting";
+import { TokenTransferTaxes } from "./token-transfer-tax";
+import { PositionPerformance } from "./position-performance";
+import { hasClaimable } from "@/lib/claim-sale";
+import { poolPriceNote } from "@/lib/pool-price";
+import {
+  marketCapToken,
+  poolMarketCap,
+  poolValueScale,
+  valueScaleLabel,
+  valueScaleText,
+  type PoolMarketCap,
+} from "@/lib/market-cap-scale";
+import { formatNumber } from "@/lib/display-format";
+import { autoGridTriggerMarkers } from "@/lib/auto-grid-policy";
+import { openingView, type OpeningMark } from "@/lib/position-opening";
+import { triggerExplanation, triggerLevel } from "@/lib/auto-grid-trigger-view";
+import { dualChartView, type DualChartRule } from "@/lib/auto-grid-dual-chart";
+import {
+  rangeDirectionArrow,
+  rangeDirectionTitle,
+  tokenRangeDirection,
+} from "@/lib/range-direction";
+import { pricedInDollars, tokenGauge } from "@/lib/token-side";
+import { useTokenMarketCap } from "./use-token-market-cap";
+import { useValueScale, ValueScaleSwitch } from "./value-scale";
+import { PanelBlock, PanelErrorBoundary } from "./panel-error-boundary";
+
+/** How deep the range is, top to bottom, in percent: what "−75%" asked in
+ * the opening (a price 75% below the top of the range). */
+export function rangeDepthPercent(bins: number, binStep: number) {
+  return (1 - (1 + binStep / 10000) ** -bins) * 100;
+}
+const depthLabel = (percent: number) =>
+  `${formatNumber(percent, { maximumFractionDigits: percent < 10 ? 1 : 0 })}%`;
+
+export function PositionCard({
+  position,
+  hidden,
+  network,
+  updatedAt,
+  onAction,
+  onCopy,
+  onShare,
+  onZapOut,
+  onClaimSell,
+  onNextFloor,
+  onFastReshape,
+  onConfigureFastReshape,
+  fastReshapeLabel,
+  fastReshapeDisabled,
+  now,
+  followRule,
+  followBusy,
+  onFollow,
+  readOnly = false,
+  manualSigning = false,
+  onEvents,
+  exitControl,
+  exitRule,
+  feesInRangeControl,
+  feesInRangeMinSol,
+  entryControl,
+  autoGridControl,
+  autoGridActivation,
+  dualControl,
+  dualRule,
+  opening,
+  gridRule,
+  showWorldChip = false,
+  sell = false,
+  exitArmed = false,
+  binsSettling = false,
+  embedded = false,
+}: {
+  position: Position;
+  hidden: boolean;
+  network: string;
+  updatedAt: string;
+  now: number;
+  onAction: (action: Action, reposition?: boolean) => void;
+  onCopy: () => void;
+  onShare: () => void;
+  onZapOut?: () => void;
+  onClaimSell?: () => void;
+  /** "Próximo andar" (next-floor-dialog.tsx), when it is offered. */
+  onNextFloor?: () => void;
+  onFastReshape?: () => void;
+  onConfigureFastReshape?: () => void;
+  fastReshapeLabel?: string;
+  fastReshapeDisabled?: boolean;
+  followRule?: RangeFollowRule;
+  followBusy?: boolean;
+  onFollow: (
+    command: "enable" | "pause",
+    strategy: Strategy,
+    limits?: FollowLimits,
+  ) => void;
+  readOnly?: boolean;
+  manualSigning?: boolean;
+  onEvents?: () => void;
+  exitControl?: ReactNode;
+  /** The TP/SL rule of the position, for the line of "Automações". */
+  exitRule?: PositionExitRule;
+  /** "Coletar taxas na faixa" (fees-in-range-control.tsx). */
+  feesInRangeControl?: ReactNode;
+  /** That rule is on, from this amount. */
+  feesInRangeMinSol?: string;
+  /** "Entrada" (position-entry-control.tsx): the money the owner says he
+   * put in; the PnL counts from it when set. */
+  entryControl?: ReactNode;
+  /** An Auto Grid owns this position (auto-grid-control.tsx): its control
+   * replaces the others, and only withdrawing is left (no Zap Out, sale
+   * after a claim, redistribution or move of the range). */
+  autoGridControl?: ReactNode;
+  /** "Ativar Auto Grid" for a position that has none (auto-grid-
+   * activation.tsx): beside the other automations, never with a grid or a
+   * dual on the position. */
+  autoGridActivation?: ReactNode;
+  /** An Auto Grid dual owns this position (auto-grid-dual-control.tsx): its
+   * control replaces the follower's, and the buttons that move or reshape
+   * the band by hand are not offered (the dual moves it). Withdrawing,
+   * collecting, closing and selling stay as they are. */
+  dualControl?: ReactNode;
+  /** The rule of that control: the card's automation line says how it is. */
+  dualRule?: Pick<AutoGridDualRule, "state"> &
+    Partial<DualChartRule> &
+    Partial<AutoGridDualRule>;
+  /** Where the bot opened this position (position-opening.ts): the chart
+   * draws a fixed "Abertura" marker and a line says how far the price is
+   * from it. Absent for a position the bot has no record of. */
+  opening?: OpeningMark;
+  /** The grid rule of this position: its next rebalance bins are drawn on
+   * the chart while it watches or moves. */
+  gridRule?: RangeFollowRule;
+  /** The panel lists both worlds: a SOL card also says "SOL" (a dollar-world
+   * card always says "US$"). Absent while there is no dollar position, so a
+   * SOL-only panel renders as it always did. */
+  showWorldChip?: boolean;
+  /** The dollar world's `sell` switch is on (usdc-flag.ts): the controls that
+   * sell the token of a dollar position are shown again, selling in USDC.
+   * Absent: off, as the dollar card always was. */
+  sell?: boolean;
+  /** The position has a TP/SL rule: a dollar card shows its control even with
+   * the `sell` switch off, so the owner can switch the rule off (an armed
+   * rule keeps protecting the position; arming a new one needs the switch). */
+  exitArmed?: boolean;
+  /** The bot just landed a rebalance or move of this position and the bins
+   * read does not show it yet (use-landed-move-refresh.ts): the chart hides
+   * the new trigger markers and says it is updating. */
+  binsSettling?: boolean;
+  /** Inside the table's open row (board-page.tsx): the row already names the
+   * pool, the address and the status, so the card's header is left out. */
+  embedded?: boolean;
+}) {
+  const pool = useDisplayPool(position.pool);
+  const p = { ...position, pool };
+  const [chosenScale] = useValueScale();
+  const valueScale = poolValueScale(p.pool, chosenScale);
+  const marketCap = poolMarketCap(
+    p.pool,
+    useTokenMarketCap(
+      marketCapToken(p.pool)?.mint,
+      valueScale === "usd" ? "usdPrice" : "marketCap",
+    ),
+    valueScale,
+  );
+  const [chosenCurrency] = useCardCurrency();
+  // The dollar world is always in US$: the SOL choice never converts it.
+  const dollar = positionWorld(p) === "USDC";
+  // The controls that SELL the token: hidden on a dollar card unless the
+  // `sell` switch is on (they sell in USDC then).
+  const sellHidden = dollar && !sell;
+  const currency = rowCurrency(p, chosenCurrency);
+  const m = positionMetrics(p),
+    bars = positionBars(p),
+    split = positionSplit(p);
+  // The marker in the token's price, like the range text (token-side.ts).
+  const gauge = tokenGauge(p, m);
+  // A part that failed to draw tries again on the next read (and the
+  // automations also when a rule changes).
+  const dataKey = cardDataKey(p, updatedAt);
+  const automationKey = `${dataKey}|${JSON.stringify([exitRule, followRule, gridRule, dualRule])}`;
+  const triggers = autoGridTriggerMarkers(
+    gridRule ?? {
+      minBin: 0,
+      maxBin: 0,
+    },
+    p.pool.binStep,
+  );
+  const openingShown = opening ? openingView(p, opening, now) : undefined;
+  // The Auto Grid dual's automatic rebalance on the chart: only when it is ON
+  // (auto-grid-dual-chart.ts returns nothing otherwise).
+  const dualMarks =
+    dualControl && dualRule && !triggers
+      ? dualChartView(dualRule, p.pool)
+      : undefined;
+  const triggersExplained = triggers
+    ? triggerExplanation(
+        triggers,
+        (bin) => triggerLevel(bin, p.pool, marketCap).text,
+      )
+    : undefined;
+  // The explanation is worded for the SOL grid; the dollar world's quote in
+  // the bids is USDC.
+  const triggersText = dollar
+    ? triggersExplained?.replace(
+        "o SOL fica em ordens",
+        "o USDC fica em ordens",
+      )
+    : triggersExplained;
+  const veil = (s: string) => (hidden ? "••••••" : s);
+  // In the token's price: an inverted pool (SOL is X) flips, like the
+  // Telegram card's "acima/abaixo".
+  const rangeSide = tokenRangeDirection(p);
+  const state =
+    rangeSide === "below"
+      ? "Abaixo da faixa"
+      : rangeSide === "above"
+        ? "Acima da faixa"
+        : "Na faixa";
+  const age = p.openedAt
+    ? Math.max(0, Math.floor((now - Date.parse(p.openedAt)) / 60000))
+    : undefined;
+  const held =
+    age === undefined
+      ? "—"
+      : age < 60
+        ? `${age} min`
+        : age < 1440
+          ? `${Math.floor(age / 60)}h ${age % 60}min`
+          : `${Math.floor(age / 1440)} ${age < 2880 ? "dia" : "dias"}`;
+  const poolAge = positionAges(p.pool.createdAt, undefined, now).pool;
+  const alternate = currency === "sol" ? "usd" : "sol";
+  const priceNote = poolPriceNote(p);
+  const pnl = p.pnl?.[currency];
+  // "Valor agora": the whole sum (pool + pending fees + fees already collected
+  // + what already went back to the wallet), so capital - placed = PnL.
+  const capital = positionCapital(p, currency);
+  const alternateCapital = dollar ? undefined : positionCapital(p, alternate);
+  const alternatePnl = p.pnl?.[alternate];
+  const percentage = displayedPnlPercent(p, currency);
+  const pnlPercent = percentage?.percent;
+  const compositionClass = (composition: BinComposition) =>
+    binClass(p.pool, composition);
+  const outside = !p.inRange;
+  const rangeWidth = p.maxBin - p.minBin + 1;
+  const pnlTone = (value?: number) =>
+    hidden || !value ? "" : value < 0 ? "negative" : "positive";
+  // The parts of "Valor agora" in "Detalhes": the pending fees are the tile
+  // next to it, one place each.
+  const capitalLine = capital
+    ? capitalParts(capital, dollar).filter((part) => part.key !== "pending")
+    : [];
+  // What the block of "Automações" holds, as it always decided: a grid
+  // replaces the others, a dual too (its TP/SL only when one is armed, to
+  // switch it off), and the TP/SL of a dollar card needs the `sell` switch
+  // unless a rule is armed.
+  const exitShown =
+    !autoGridControl &&
+    !((dualControl || sellHidden) && !exitArmed) &&
+    !!exitControl;
+  // The TP/SL levels the price chart draws: a rule that is on.
+  const chartLevels =
+    exitRule && !["completed", "disabled"].includes(exitRule.state)
+      ? exitRule.config?.levels
+      : undefined;
+  const followShown =
+    !autoGridControl && !dualControl && (!!followRule || p.pool.y.mint === SOL);
+  const feesShown =
+    !autoGridControl && !dualControl && !dollar && !!feesInRangeControl;
+  const activationShown =
+    !autoGridControl && !dualControl && !!autoGridActivation;
+  const automations = !readOnly && !manualSigning;
+  const automationsFilled =
+    !!autoGridControl ||
+    !!dualControl ||
+    exitShown ||
+    followShown ||
+    feesShown ||
+    activationShown;
+  const automation = automationLine({
+    exitRule: exitShown ? exitRule : undefined,
+    followRule: followShown ? followRule : undefined,
+    gridRule: autoGridControl ? gridRule : undefined,
+    dualRule: dualControl ? dualRule : undefined,
+    feesInRangeMinSol: feesShown ? feesInRangeMinSol : undefined,
+    dollar,
+  });
+  // The card's tabs (HawkFi review, package 2): Visão geral (the charts),
+  // Automações and Detalhes. Every panel stays mounted (an edit of a TP/SL
+  // or of the Entrada in progress stays when another tab is shown). It
+  // opens on Visão geral, but on Automações when a rule stopped or waits
+  // for the owner: its warning is never behind a click. The owner's own
+  // click wins.
+  const automationsTab = automations && automationsFilled;
+  const [tabChoice, setTabChoice] = useState<CardTab>();
+  const tab: CardTab =
+    tabChoice === "automations" && !automationsTab
+      ? "overview"
+      : (tabChoice ??
+        (automationsTab && automation.attention ? "automations" : "overview"));
+  const tabs = cardTabs(automationsTab);
+  const tabId = (id: CardTab) => `position-${id}-${p.address}`;
+  const automationsId = tabId("automations");
+  const detailsId = tabId("details");
+  // The "?" of the automation line: how the Auto Grid (or the dual)
+  // rebalances, in words.
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpId = `position-automation-help-${p.address}`;
+  const helpText = binsSettling ? undefined : (triggersText ?? dualMarks?.note);
+  // The next rebalance, nearest to the price now (range-level.ts): said on
+  // the automation line, as the chart labels it.
+  const nextTrigger = binsSettling
+    ? undefined
+    : [
+        triggers?.down?.bin ?? dualMarks?.down?.bin,
+        triggers?.up?.bin ?? dualMarks?.up?.bin,
+      ]
+        .flatMap((bin) => {
+          if (bin === undefined) return [];
+          const level = binLevel(p, bin, marketCap);
+          return level?.fromNow === undefined ? [] : [level];
+        })
+        .sort((a, b) => Math.abs(a.fromNow!) - Math.abs(b.fromNow!))[0];
+  const nextTriggerText = nextTrigger
+    ? ` · rebalanceia se o preço ${nextTrigger.fromNow! < 0 ? "cair" : "subir"} a ${nextTrigger.text} (${signedPercent(nextTrigger.fromNow!)})`
+    : "";
+  // The status pill: the side, how far, and what it costs in the tooltip.
+  const outsideText =
+    outside && gauge.outsidePercent !== undefined
+      ? ` · ${formatNumber(Math.abs(gauge.outsidePercent), { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+      : "";
+  const backTo =
+    outside && gauge.side
+      ? levelText(
+          p,
+          gauge.side === "below" ? gauge.lowEdge : gauge.highEdge,
+          marketCap,
+        )
+      : undefined;
+  const pillTitle = p.inRange
+    ? "Preço dentro da faixa: a posição rende taxas"
+    : `${rangeDirectionTitle(rangeSide) ?? state}${backTo ? ` · não rende taxas até o preço voltar a ${backTo}` : ""}`;
+  const pnlParts = pnlSplit(capital, p.entry?.status === "applied");
+  const signedAmount = (value: number) =>
+    dollar ? quoteSigned("USDC", value) : cardAmount(value, currency, true);
+  const canClaim = hasClaimable(p);
+  const utility = (
+    <PositionUtilityActions
+      onShare={onShare}
+      onEvents={onEvents}
+      explorerUrl={`https://solscan.io/account/${p.address}${network === "devnet" ? "?cluster=devnet" : ""}`}
+    />
+  );
+  const partial = (p.pnl?.reason || p.valuation?.message) && (
+    // Server explanation stays one hover away; the card shows the state.
+    <span
+      className="badge amber"
+      role="status"
+      title={uiText(p.pnl?.reason || p.valuation?.message)}
+    >
+      {uiText("PnL parcial")}
+    </span>
+  );
+  return (
+    <article
+      className={`position-card${embedded ? " is-embedded" : ""}`}
+      aria-label={uiText(`Posição ${p.pool.name} ${p.address}`)}
+    >
+      {embedded ? (
+        partial && <div className="pool-card-controls">{uiText(partial)}</div>
+      ) : (
+        <header className="position-card-heading">
+          <div className="pool-cell">
+            <TokenPair pool={p.pool} />
+            <div>
+              <h3>{p.pool.name}</h3>
+              <button
+                className="text-button position-address"
+                onClick={onCopy}
+                title={uiText(`Copiar endereço da posição: ${p.address}`)}
+              >
+                {p.address.slice(0, 5)}…{p.address.slice(-5)} <Copy size={12} />
+              </button>
+              {p.openedAt && (
+                <span className="position-age">{uiText(held)}</span>
+              )}
+              {poolAge && (
+                <span
+                  className="position-age"
+                  title={uiText("Há quanto tempo a pool foi criada")}
+                >
+                  {uiText("pool")} {uiText(poolAge)}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="pool-card-controls">
+            {uiText(partial)}
+            {/* The world chip only while the panel lists both worlds. */}
+            {showWorldChip && <QuoteChip quote={dollar ? "USDC" : "SOL"} />}
+            <span
+              className={`range-pill ${p.inRange ? "badge green" : "badge red"}`}
+              title={uiText(pillTitle)}
+            >
+              <span />
+              {uiText(state)}
+              {uiText(outsideText)}
+              {rangeSide && (
+                <b aria-hidden="true">
+                  {" "}
+                  {uiText(rangeDirectionArrow(rangeSide))}
+                </b>
+              )}
+            </span>
+          </div>
+        </header>
+      )}
+      <div className="position-token-meta">
+        <PanelBlock what="as taxas de transferência" resetKey={dataKey}>
+          <TokenTransferTaxes
+            tokens={[p.pool.x, p.pool.y]}
+            compact
+            zero={false}
+          />
+        </PanelBlock>
+      </div>
+      <div className="position-card-metrics position-primary-metrics">
+        <div>
+          <small>
+            {uiText("Valor agora")}
+            {priceNote && (
+              // Discreet: the value is right, only its price source changed.
+              <span className="position-pool-price" title={uiText(priceNote)}>
+                {" "}
+                {uiText("· ≈ preço da pool")}
+              </span>
+            )}
+          </small>
+          <strong
+            title={
+              capital
+                ? uiText(capitalTitle(capital, dollar, hidden))
+                : undefined
+            }
+          >
+            {uiText(
+              veil(
+                capital
+                  ? dollar
+                    ? capitalAmount(capital.total, "usd", true)
+                    : cardAmount(capital.total, currency)
+                  : "—",
+              ),
+            )}
+          </strong>
+          {p.entry && (
+            <span className="position-entry-line" role="status">
+              {uiText(veil(entryLine(p.entry)))}
+            </span>
+          )}
+          {/* With an "Entrada" applied the base is the entry, which the line
+              above says beside the calculated one: no "colocado" here. */}
+          <span hidden={dollar && p.entry?.status === "applied"}>
+            {uiText(
+              veil(
+                dollar
+                  ? `colocado ${fmtQuoteAmount("USDC", p.pnl?.depositsUsd ?? NaN)}`
+                  : [
+                      alternateCapital
+                        ? cardAmount(alternateCapital.total, alternate)
+                        : "—",
+                      capital?.placed !== undefined &&
+                      p.entry?.status !== "applied"
+                        ? `colocado ${currency === "usd" ? "≈ " : ""}${cardAmount(capital.placed, currency)}`
+                        : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+              ),
+            )}
+          </span>
+          {capital && !capital.complete && (
+            <span className="position-capital-parts">
+              <span>{uiText("(sem as já coletadas)")}</span>
+            </span>
+          )}
+        </div>
+        <div>
+          <small title={uiText(pnlTitle(p.pnl, dollar, hidden))}>
+            {p.entry?.status === "applied"
+              ? uiText("PnL sobre a Entrada")
+              : uiText("PnL")}
+          </small>
+          <strong className={pnlTone(pnl)}>
+            {uiText(
+              veil(
+                dollar
+                  ? quoteSigned("USDC", pnl)
+                  : cardAmount(pnl, currency, true),
+              ),
+            )}
+          </strong>
+          <span className="position-pnl-secondary">
+            {!dollar && (
+              <span className={pnlTone(alternatePnl)}>
+                {uiText(veil(cardAmount(alternatePnl, alternate, true)))}
+              </span>
+            )}
+            <span className={pnlTone(pnlPercent)}>
+              {uiText(
+                veil(
+                  pnlPercent === undefined
+                    ? "—%"
+                    : `${pnlPercent > 0 ? "+" : ""}${number(pnlPercent)}% em ${dollar ? "US$" : percentage!.unit.toUpperCase()}`,
+                ),
+              )}
+            </span>
+          </span>
+          {pnlParts && (
+            // What the fees made and the rest (price, rebalances): the closed
+            // PnL card's own words.
+            <span
+              className="position-pnl-split"
+              title={uiText(
+                "Taxas = a coletar + já coletadas. Liquidez = o resto do PnL: preço e rebalanceamentos.",
+              )}
+            >
+              <span>
+                {uiText("taxas")}{" "}
+                <b className={pnlTone(pnlParts.fees)}>
+                  {uiText(veil(signedAmount(pnlParts.fees)))}
+                </b>
+              </span>
+              <span>
+                {uiText("liquidez")}{" "}
+                <b className={pnlTone(pnlParts.liquidity)}>
+                  {uiText(veil(signedAmount(pnlParts.liquidity)))}
+                </b>
+              </span>
+            </span>
+          )}
+        </div>
+        <div>
+          <small>{uiText("Taxas a coletar")}</small>
+          <div className="position-fees-value">
+            <strong>
+              {uiText(
+                veil(
+                  dollar
+                    ? fmtQuoteAmount("USDC", p.feesUsd ?? NaN)
+                    : cardAmount(
+                        currency === "sol" ? m.feesSol : p.feesUsd,
+                        currency,
+                      ),
+                ),
+              )}
+            </strong>
+            {canClaim && !readOnly && (
+              <button
+                type="button"
+                className="button small"
+                title={uiText("Coletar taxas e recompensas")}
+                onClick={() => onAction("claim")}
+              >
+                <Coins size={15} aria-hidden="true" /> {uiText("Coletar")}
+              </button>
+            )}
+          </div>
+          <div className="position-fee-tokens">
+            {hidden ? (
+              "••••••"
+            ) : p.feesOwnedByWallet === false ? (
+              uiText("Outro beneficiário")
+            ) : (
+              <>
+                <TokenAmount token={p.pool.x}>
+                  {number(Number(p.feeX))} {p.pool.x.symbol}
+                </TokenAmount>
+                <span className="position-token-separator">+</span>
+                <TokenAmount token={p.pool.y}>
+                  {number(Number(p.feeY))} {p.pool.y.symbol}
+                </TokenAmount>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+      {p.feesOwnedByWallet === false && (
+        <p className="position-pnl-note">
+          {uiText("Taxas do beneficiário")} {p.feeOwner?.slice(0, 6)}…
+        </p>
+      )}
+      {dollar && p.quoteDepeg && (
+        <p className="position-pnl-note amber-text" role="status">
+          {uiText(depegWarning(p.quoteDepeg))}
+        </p>
+      )}
+      {automations && (
+        <div className="position-automation-row">
+          <p
+            className={`position-automation-line${automation.unprotected ? " is-off" : ""}`}
+          >
+            {uiText(automation.text)}
+            {uiText(nextTriggerText)}
+          </p>
+          {helpText && (
+            <button
+              type="button"
+              className="position-help"
+              aria-expanded={helpOpen}
+              aria-controls={helpId}
+              aria-label={uiText("Como rebalanceia")}
+              title={uiText("Como rebalanceia")}
+              onClick={() => setHelpOpen(!helpOpen)}
+            >
+              ?
+            </button>
+          )}
+        </div>
+      )}
+      {automations && helpText && (
+        <p
+          className="position-automation-help"
+          id={helpId}
+          hidden={!helpOpen}
+          data-testid="automation-help"
+        >
+          {uiText(helpText)}
+        </p>
+      )}
+      <div
+        className="segmented position-card-tabs"
+        role="tablist"
+        aria-label={uiText(`Abas da posição ${p.pool.name}`)}
+      >
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            id={`${tabId(item.id)}-tab`}
+            aria-selected={tab === item.id}
+            aria-controls={tabId(item.id)}
+            className={`${tab === item.id ? "active" : ""}${item.id === "automations" && automation.attention ? " is-attention" : ""}`}
+            onClick={() => setTabChoice(item.id)}
+          >
+            {uiText(item.label)}
+            {item.id === "automations" && automation.attention && (
+              <span
+                className="position-tab-flag"
+                title={uiText("Uma automação pede atenção")}
+              >
+                {" "}
+                !
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      <div
+        className="position-card-overview"
+        id={tabId("overview")}
+        role="tabpanel"
+        aria-labelledby={`${tabId("overview")}-tab`}
+        hidden={tab !== "overview"}
+      >
+        <PanelBlock what="o gráfico da faixa" resetKey={dataKey}>
+          <section
+            className="position-liquidity-details"
+            aria-label={uiText("Liquidez e faixa")}
+          >
+            <PositionRangeHeading
+              position={p}
+              metrics={m}
+              marketCap={marketCap}
+              hidden={hidden}
+            />
+            <BinLiquidityChart
+              position={p}
+              bars={bars}
+              marker={gauge.marker}
+              outside={outside}
+              priceSide={outside ? gauge.side : undefined}
+              state={state}
+              hidden={hidden}
+              compositionClass={compositionClass}
+              marketCap={marketCap}
+              triggers={binsSettling ? undefined : triggers}
+              opening={openingShown}
+              dual={binsSettling ? undefined : dualMarks}
+            />
+            {binsSettling && (triggers || dualMarks) && (
+              <p
+                className="position-trigger-note"
+                role="status"
+                data-testid="bins-settling-note"
+              >
+                {uiText("Rebalanceamento concluído · atualizando bins…")}
+              </p>
+            )}
+          </section>
+        </PanelBlock>
+        <PanelBlock what="o gráfico de preço" resetKey={dataKey}>
+          <PositionPriceChart
+            position={p}
+            marketCap={marketCap}
+            levels={chartLevels}
+          />
+        </PanelBlock>
+      </div>
+      {automationsTab && (
+        /* Hidden, never unmounted: an edit in progress stays. One row per
+             automation, each with its own state and its own Salvar. */
+        <section
+          className="position-automations-body"
+          id={automationsId}
+          role="tabpanel"
+          aria-labelledby={`${automationsId}-tab`}
+          aria-label={uiText("Automações")}
+          hidden={tab !== "automations"}
+        >
+          {/* The TP/SL apart from the other automations: one that fails
+                never hides the protection. */}
+          {exitShown && (
+            <PanelBlock what="o TP/SL" resetKey={automationKey}>
+              {uiText(exitControl)}
+            </PanelBlock>
+          )}
+          <PanelBlock what="as automações" resetKey={automationKey}>
+            <div className="position-automation-settings">
+              {dualControl ? (
+                uiText(dualControl)
+              ) : autoGridControl ? (
+                uiText(autoGridControl)
+              ) : followRule ? (
+                <RangeFollowControl
+                  position={p}
+                  rule={followRule}
+                  busy={!!followBusy}
+                  onChange={onFollow}
+                />
+              ) : p.pool.y.mint === SOL ? (
+                <details className="position-automation-options">
+                  <summary>
+                    {uiText("Acompanhar faixa")}{" "}
+                    <span className="automation-state">
+                      {followBlockedReason(p)
+                        ? uiText("Indisponível")
+                        : uiText("Desligado")}
+                    </span>
+                  </summary>
+                  <RangeFollowControl
+                    position={p}
+                    busy={!!followBusy}
+                    onChange={onFollow}
+                  />
+                </details>
+              ) : null}
+              {activationShown && uiText(autoGridActivation)}
+              {feesShown && uiText(feesInRangeControl)}
+            </div>
+          </PanelBlock>
+        </section>
+      )}
+      <div
+        className="position-card-details"
+        id={detailsId}
+        role="tabpanel"
+        aria-labelledby={`${detailsId}-tab`}
+        aria-label={uiText("Detalhes")}
+        hidden={tab !== "details"}
+      >
+        <PanelBlock what="os detalhes" resetKey={dataKey}>
+          {entryControl && !readOnly && (
+            <PanelBlock what="a Entrada" resetKey={dataKey}>
+              {uiText(entryControl)}
+            </PanelBlock>
+          )}
+          <section
+            className="position-details"
+            aria-label={uiText("Composição e cálculo do PnL")}
+          >
+            <h4>{uiText("Composição e cálculo do PnL")}</h4>
+            <p>
+              {hidden ? (
+                "••••••"
+              ) : (
+                <>
+                  <TokenAmount token={p.pool.x}>
+                    {number(Number(p.amountX))} {p.pool.x.symbol}
+                  </TokenAmount>
+                  {" + "}
+                  <TokenAmount token={p.pool.y}>
+                    {number(Number(p.amountY))} {p.pool.y.symbol}
+                  </TokenAmount>
+                </>
+              )}
+            </p>
+            {split && (
+              <p>
+                {uiText("Divisão pelo preço da pool:")}{" "}
+                {uiText(
+                  veil(
+                    split
+                      .map(
+                        (side) => `${side.text} ${p.pool[side.token].symbol}`,
+                      )
+                      .join(" · "),
+                  ),
+                )}
+                .
+              </p>
+            )}
+            <p className="position-bin-count">
+              {uiText("Bins")} {uiText(p.minBin)} {uiText("a")}{" "}
+              {uiText(p.maxBin)} · {uiText(rangeWidth)}{" "}
+              {rangeWidth === 1 ? uiText("bin") : uiText("bins")}{" "}
+              {uiText("· faixa")}{" "}
+              {uiText(
+                depthLabel(rangeDepthPercent(rangeWidth, p.pool.binStep)),
+              )}{" "}
+              {uiText("· bin step")} {p.pool.binStep} {uiText("· bin ativo")}{" "}
+              {uiText(p.activeId)}
+            </p>
+            <p>
+              {uiText("Participação no bin ativo:")}{" "}
+              {uiText(
+                veil(
+                  m.activeShare === undefined
+                    ? "—"
+                    : `${number(m.activeShare)}%`,
+                ),
+              )}
+              .
+            </p>
+            {capitalLine.length > 0 && (
+              <p
+                className="position-capital-parts"
+                title={
+                  capital
+                    ? uiText(capitalTitle(capital, dollar, hidden))
+                    : undefined
+                }
+              >
+                <span>{uiText("Valor agora, além das taxas a coletar:")}</span>
+                {capitalLine.map((part) => (
+                  <span key={part.key}>
+                    {uiText(part.label)}{" "}
+                    <span className="position-capital-value">
+                      {uiText(veil(part.value))}
+                    </span>
+                  </span>
+                ))}
+              </p>
+            )}
+          </section>
+          <PositionPerformance
+            position={p}
+            currency={currency}
+            hidden={hidden}
+          />
+          <div className="position-details">
+            <PnlAccounting
+              accounting={p.accounting}
+              hidden={hidden}
+              symbols={[p.pool.x.symbol, p.pool.y.symbol]}
+              dollar={dollar}
+            />
+          </div>
+          <footer className="position-card-foot">
+            <span>
+              {p.strategy
+                ? uiText(
+                    `${strategyLabels[p.strategy]}${p.reshapeMode === "blocks" ? " por blocos" : ""}`,
+                  )
+                : uiText("Posição importada da carteira")}
+              {updatedAt
+                ? uiText(
+                    ` · Dados ${new Date(updatedAt).toLocaleTimeString(uiLocale())}`,
+                  )
+                : ""}
+            </span>
+            <PoolTokenActions
+              pool={p.pool}
+              network={network}
+              poolAddress={p.pool.address}
+            />
+          </footer>
+        </PanelBlock>
+      </div>
+      <div className="position-card-actions">
+        {readOnly ? (
+          uiText(utility)
+        ) : (
+          <PositionActions
+            dollar={dollar}
+            sell={sell}
+            onAction={onAction}
+            onZapOut={autoGridControl || sellHidden ? undefined : onZapOut}
+            onClaimSell={
+              autoGridControl || sellHidden ? undefined : onClaimSell
+            }
+            onNextFloor={
+              dollar || autoGridControl || dualControl ? undefined : onNextFloor
+            }
+            onFastReshape={
+              autoGridControl || dollar || dualControl
+                ? undefined
+                : onFastReshape
+            }
+            onConfigureFastReshape={onConfigureFastReshape}
+            fastReshapeLabel={fastReshapeLabel}
+            fastReshapeDisabled={fastReshapeDisabled}
+            canClaim={canClaim}
+            {...(dualControl ? { bandLocked: true } : {})}
+            canReshape={
+              !autoGridControl &&
+              (Number(p.amountX) > 0 || Number(p.amountY) > 0)
+            }
+            canMoveRange={
+              !autoGridControl &&
+              p.pool.y.mint === SOL &&
+              Number(p.amountX) === 0 &&
+              Number(p.amountY) > 0 &&
+              // Accrued fees/rewards no longer block a manual move: they are
+              // claimed to the wallet in the same transaction.
+              p.activeId > p.maxBin + 1
+            }
+            autoGrid={!!autoGridControl}
+            name={p.pool.name}
+            utility={utility}
+          />
+        )}
+      </div>
+    </article>
+  );
+}
+
+type BinComposition = "x" | "y" | "mixed" | "unknown";
+
+export type CardTab = "overview" | "automations" | "details";
+/** The card's tabs, in order: Automações only where the card has any to
+ * offer (never on a watched wallet or an external one). */
+export const cardTabs = (automations: boolean) =>
+  [
+    { id: "overview", label: "Visão geral" },
+    ...(automations ? [{ id: "automations", label: "Automações" }] : []),
+    { id: "details", label: "Detalhes" },
+  ] as { id: CardTab; label: string }[];
+/** The colour class of a bar by what it holds: SOL (or, in a pool with no
+ * SOL, its Y token) violet, the token sky, both split. */
+export function binClass(
+  pool: Pick<Position["pool"], "x" | "y">,
+  composition: BinComposition,
+) {
+  return composition === "x" || composition === "y"
+    ? pool[composition].mint === SOL ||
+      (pool.x.mint !== SOL && pool.y.mint !== SOL && composition === "y")
+      ? "bin-sol"
+      : "bin-token"
+    : `bin-${composition}`;
+}
+
+/** The title row of the card's chart ("Faixa"): the range in the card's
+ * scale (market cap or US$ price when known, else the token's price), its
+ * width and bins, and on the right "tudo em ZEC" out of the range or the
+ * distances to the floor and the top inside it, both from the price now in
+ * the token's direction (an inverted pool reads against its bins); the
+ * MC | US$ switch when the token has a market cap. The bins stay in the
+ * hover and in Detalhes. */
+export function PositionRangeHeading({
+  position: p,
+  metrics: m,
+  marketCap,
+  hidden = false,
+}: {
+  position: Position;
+  metrics: ReturnType<typeof positionMetrics>;
+  marketCap?: PoolMarketCap;
+  hidden?: boolean;
+}) {
+  const outside = !p.inRange;
+  const gauge = tokenGauge(p, m);
+  const priceRange = positionPriceRange(p);
+  const capLow = marketCap?.at(gauge.lowEdge);
+  const capHigh = marketCap?.at(gauge.highEdge);
+  const rangeText =
+    marketCap && capLow !== undefined && capHigh !== undefined
+      ? `${valueScaleLabel(marketCap.scale)} ${valueScaleText(Math.min(capLow, capHigh), marketCap.scale)} – ${valueScaleText(Math.max(capLow, capHigh), marketCap.scale)}`
+      : priceRange
+        ? formatPriceRange(priceRange)
+        : undefined;
+  const widthText = priceRange ? formatRangeWidth(p, priceRange) : "";
+  // One token only (out of the range): "tudo em ZEC · 6.09 ZEC".
+  const held =
+    Number(p.amountX) > 0 && !(Number(p.amountY) > 0)
+      ? "x"
+      : Number(p.amountY) > 0 && !(Number(p.amountX) > 0)
+        ? "y"
+        : undefined;
+  return (
+    <div className="position-liquidity-heading">
+      <h4>{uiText("Faixa")}</h4>
+      {rangeText && (
+        <span
+          className="position-range-text"
+          title={uiText(priceRangeTitle(p, priceRange))}
+        >
+          {uiText(rangeText)}
+          {widthText && uiText(` · ${widthText}`)}
+        </span>
+      )}
+      <span className="position-range-side">
+        {outside && held ? (
+          <>
+            <i className={binClass(p.pool, held)} aria-hidden="true" />
+            {uiText("tudo em")} {p.pool[held].symbol}
+            {!hidden &&
+              uiText(
+                ` · ${number(Number(held === "x" ? p.amountX : p.amountY))} ${p.pool[held].symbol}`,
+              )}
+          </>
+        ) : !outside &&
+          gauge.toLower !== undefined &&
+          gauge.toUpper !== undefined ? (
+          uiText(
+            `${signedPercent(-gauge.toLower)} até o piso · ${signedPercent(gauge.toUpper)} até o teto`,
+          )
+        ) : null}
+      </span>
+      {marketCapToken(p.pool) && !pricedInDollars(p.pool) && (
+        <ValueScaleSwitch />
+      )}
+    </div>
+  );
+}
+
+/** What a card draws from a position's read: a new value tries a part
+ * that failed to draw again (panel-error-boundary.tsx). */
+export const cardDataKey = (position: Position, updatedAt?: string) =>
+  [
+    updatedAt ?? "",
+    position.activeId,
+    position.minBin,
+    position.maxBin,
+    position.amountX,
+    position.amountY,
+    position.feeX,
+    position.feeY,
+    position.pool.price,
+  ].join(":");
+
+/** A position card in its own boundary (same props): one that fails to draw
+ * stays a card with its name, address and a retry, and the other cards, with
+ * their exit controls, keep working. */
+export function GuardedPositionCard(
+  props: ComponentProps<typeof PositionCard>,
+) {
+  return (
+    <PanelErrorBoundary
+      what="esta posição"
+      name={props.position.pool.name}
+      address={props.position.address}
+      resetKey={cardDataKey(props.position, props.updatedAt)}
+    >
+      <PositionCard {...props} />
+    </PanelErrorBoundary>
+  );
+}

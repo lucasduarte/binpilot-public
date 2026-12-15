@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" width="22" height="22">
+  <!-- Same glyph as BrandMark (terminal-presentation.tsx): five bins, the tallest is the active brass bin. -->
+  <rect x="1" y="12" width="3" height="8" rx="0.75" fill="#5AA9E6"/>
+  <rect x="5.5" y="7" width="3" height="13" rx="0.75" fill="#5AA9E6"/>
+  <rect x="10" y="2" width="3" height="18" rx="0.75" fill="#E2B04A"/>
+  <rect x="14.5" y="9" width="3" height="11" rx="0.75" fill="#A68BF5"/>
+  <rect x="19" y="14" width="2.5" height="6" rx="0.75" fill="#A68BF5"/>
+</svg>

@@ -1,0 +1,239 @@
+/* TP/SL: automatic exit control, fields and review. */
+.exit-trigger-control,
+.exit-trigger-fields,
+.exit-trigger-review {
+  min-width: 0;
+  margin: var(--s-3) 0;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+  background: var(--deck);
+}
+.exit-trigger-heading,
+.exit-trigger-actions,
+.exit-trigger-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.exit-trigger-heading {
+  justify-content: space-between;
+}
+.exit-trigger-heading > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+.exit-trigger-state,
+.exit-trigger-note,
+.exit-trigger-review small {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+.exit-trigger-state.active {
+  color: var(--info);
+}
+.exit-trigger-actions .text-button {
+  min-height: 32px;
+}
+.exit-trigger-summary {
+  gap: 4px var(--s-4);
+  margin-top: var(--s-2);
+  font: var(--fs-12) var(--font-num);
+}
+.exit-trigger-summary > span {
+  white-space: nowrap;
+}
+.exit-trigger-fields {
+  width: 100%;
+  margin-top: var(--s-3);
+}
+.exit-trigger-fields legend {
+  padding: 0 6px;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.exit-trigger-thresholds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.exit-trigger-threshold {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+}
+.exit-trigger-threshold.enabled {
+  border-color: var(--brass-line);
+}
+.exit-trigger-threshold > label:not(.exit-trigger-toggle),
+.exit-trigger-limits > label {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.exit-trigger-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 32px;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+  cursor: pointer;
+}
+.exit-trigger-limits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}
+.exit-trigger-limits > label {
+  display: grid;
+  gap: 4px;
+}
+.exit-trigger-note {
+  margin: var(--s-2) 0 0;
+}
+.exit-trigger-error {
+  margin: var(--s-2) 0 0;
+  color: var(--loss);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+/* Distance to the targets: two plain readings, no tiles. */
+.exit-distance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  margin-top: var(--s-3);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--rule);
+}
+.exit-distance > div {
+  display: grid;
+  gap: 2px;
+  min-width: 110px;
+}
+.exit-distance span {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.exit-distance strong {
+  font: var(--w-figure) var(--fs-16) / 1.3 var(--font-num);
+  letter-spacing: var(--track-figure);
+}
+.exit-distance-pnl.positive strong {
+  color: var(--gain);
+}
+.exit-distance-pnl.negative strong {
+  color: var(--loss);
+}
+.exit-distance-tp strong {
+  color: var(--gain);
+}
+.exit-distance-sl strong {
+  color: var(--loss);
+}
+.exit-distance > small {
+  flex-basis: 100%;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+.exit-trigger-review p {
+  margin: var(--s-2) 0;
+  font-size: var(--fs-13);
+  line-height: 1.55;
+}
+@media (max-width: 700px) {
+  .exit-trigger-limits {
+    grid-template-columns: 1fr;
+  }
+  .exit-trigger-heading {
+    align-items: flex-start;
+  }
+}
+@media (max-width: 420px) {
+  .exit-trigger-thresholds {
+    grid-template-columns: 1fr;
+  }
+}
+/* Additional exits (trailing, out of range, max age) and their live state. */
+.exit-advanced-toggle {
+  margin-bottom: var(--s-2);
+  font-size: var(--fs-13);
+}
+.exit-advanced-toggle:disabled {
+  cursor: default;
+  opacity: 1;
+  color: var(--muted);
+}
+.exit-advanced {
+  display: grid;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.exit-advanced .exit-trigger-threshold > small {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+.exit-advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2) var(--s-3);
+  align-items: end;
+}
+.exit-advanced-grid > label:not(.exit-trigger-toggle) {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.exit-advanced-check {
+  min-height: var(--ctl-h);
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+.exit-guards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  margin-top: var(--s-2);
+}
+.exit-guards > div {
+  display: grid;
+  gap: 2px;
+  min-width: 140px;
+}
+.exit-guards span {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.exit-guards strong {
+  font: var(--w-num) var(--fs-13) var(--font-num);
+  color: var(--text);
+}
+@media (max-width: 700px) {
+  .exit-advanced-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* How far a trigger is now, under its field (exit-trigger-distance.ts). */
+.exit-trigger-distance {
+  display: block;
+  margin-top: 3px;
+  color: var(--quiet);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.exit-trigger-distance.is-reached {
+  color: var(--warn);
+}

@@ -1,0 +1,82 @@
+/* Accessibility floor, loaded after all screen styles.
+   Hit targets: every interactive control is at least 32px tall. */
+.segmented,
+.filter-tabs {
+  padding: 1px;
+}
+.segmented button,
+.filter-tabs button,
+.pool-token-actions .button.small,
+.selected-token-pair .pool-token-actions .button.small,
+.scan-volume-window button,
+.scan-clear,
+.scan-meteora-link,
+.button.small.scan-sentiment-button,
+.transaction-dock-slippage-options button,
+.transaction-dock-card footer a,
+.transaction-dock-card footer button,
+.position-automation-options > summary {
+  min-height: 32px;
+}
+.toast button,
+.transaction-dock-card header .icon-button {
+  min-width: 32px;
+  min-height: 32px;
+  width: 32px;
+  height: 32px;
+}
+
+/* Compact inline controls keep their visual size but get an invisible
+   32px-tall hit area (24px-wide minimum) centred on them, such as the card's
+   28px token chips (GMGN, Copiar CA). */
+.text-button,
+.scan-address,
+.scan-quality-chip,
+.notice button:not(.button),
+.error-banner > button:not(.button),
+.pnl-accounting > summary,
+.exit-trigger-note > summary,
+.help-line > summary,
+.execution-diagnostics > summary,
+.execution-live-steps a,
+.position-token-meta .gmgn-link,
+.position-token-meta .pool-token-actions .button,
+.pool-token-actions.compact .gmgn-link,
+.pool-token-actions.compact .button {
+  position: relative;
+}
+.text-button::before,
+.scan-address::before,
+.scan-quality-chip::before,
+.notice button:not(.button)::before,
+.error-banner > button:not(.button)::before,
+.pnl-accounting > summary::before,
+.exit-trigger-note > summary::before,
+.help-line > summary::before,
+.execution-diagnostics > summary::before,
+.execution-live-steps a::before,
+.position-token-meta .gmgn-link::before,
+.position-token-meta .pool-token-actions .button::before,
+.pool-token-actions.compact .gmgn-link::before,
+.pool-token-actions.compact .button::before {
+  content: "";
+  position: absolute;
+  inset-block: min(0px, calc((100% - 32px) / 2));
+  inset-inline: min(0px, calc((100% - 32px) / 2));
+}
+.exit-advanced-toggle {
+  min-height: 32px;
+}
+
+/* Text for screen readers only (a chip's name, say). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

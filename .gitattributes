@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+# Windows Script Host launcher: keep CRLF on checkout.
+*.vbs text eol=crlf
+# POSIX launcher (systemd unit / WSL): LF on every checkout.
+*.sh text eol=lf

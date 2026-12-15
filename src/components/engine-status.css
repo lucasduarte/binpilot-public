@@ -1,0 +1,264 @@
+/* Engine status: top-bar chip, Serviços panel, Cofre settings, re-auth.
+   Tones: info (working), warn (needs attention), neutral (transitional).
+   Green/red stay reserved for gain/loss and range. */
+
+.engine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ctl-h-sm);
+  margin-right: var(--s-2);
+  padding: 0 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font: var(--w-medium) var(--fs-12) / 1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 120ms var(--ease),
+    background 120ms var(--ease);
+}
+.engine-chip:hover {
+  border-color: var(--brass-line);
+  background: var(--deck-2);
+}
+.engine-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.engine-chip-label {
+  color: var(--text);
+}
+.engine-chip-detail {
+  padding-left: 6px;
+  border-left: 1px solid var(--rule-strong);
+  color: var(--quiet);
+}
+.engine-chip.tone-info .status-dot {
+  background: var(--info);
+}
+.engine-chip.tone-warn {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+.engine-chip.tone-warn .status-dot {
+  background: var(--warn);
+}
+.engine-chip-short {
+  display: none;
+  color: var(--text);
+}
+.engine-chip.tone-warn .engine-chip-label,
+.engine-chip.tone-warn .engine-chip-detail,
+.engine-chip.tone-warn .engine-chip-short {
+  color: var(--warn);
+}
+.engine-chip.tone-neutral .status-dot {
+  background: var(--quiet);
+}
+/* Narrower: "Engine · detail" gives way to the tabs (see shell.css) and
+   one word says the state ("Ativo", "Sem sinal", "Cofre travado"); the
+   tooltip and the accessible name keep the detail. */
+@media (max-width: 1430px) {
+  .engine-chip-label,
+  .engine-chip-detail {
+    display: none;
+  }
+  .engine-chip-short {
+    display: inline;
+  }
+}
+@media (max-width: 640px) {
+  .engine-chip {
+    margin-right: 0;
+    padding: 0 8px;
+  }
+}
+
+/* Serviços → engine */
+.engine-panel {
+  margin-bottom: var(--s-4);
+  padding: var(--s-4);
+}
+.engine-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+/* Visual pass A: the facts side by side from the left, not spread over
+   halves of a wide card. */
+.engine-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 180px));
+  gap: var(--s-2) var(--s-5);
+  margin: var(--s-4) 0 var(--s-3);
+}
+.engine-facts dt {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.engine-facts dd {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+.engine-services {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: var(--s-3) 0 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+}
+.engine-services li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--s-2);
+  font-size: var(--fs-13);
+}
+.engine-services small {
+  color: var(--quiet);
+  font: var(--fs-12) var(--font-num);
+}
+.status-dot.is-warn {
+  background: var(--warn);
+}
+.engine-errors {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-4);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.engine-errors time {
+  color: var(--quiet);
+  font-family: var(--font-num);
+}
+.engine-locked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin: 0 0 var(--s-3);
+  padding: var(--s-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-panel);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+.engine-locked > svg {
+  color: var(--warn);
+}
+.engine-locked > span {
+  flex: 1 1 260px;
+}
+.engine-offline {
+  margin-top: var(--s-3);
+  font-size: var(--fs-13);
+}
+.engine-offline ol {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-5);
+  color: var(--muted);
+}
+.engine-offline li + li {
+  margin-top: 4px;
+}
+.engine-panel code,
+.engine-restart-hint code {
+  padding: 1px 5px;
+  border-radius: var(--r-ctl);
+  background: var(--well);
+  color: var(--brass);
+  font: var(--fs-12) var(--font-code);
+}
+.engine-restart-hint {
+  align-self: center;
+  font-size: var(--fs-12);
+}
+
+/* Serviços → Cofre */
+.vault-controls {
+  display: grid;
+  gap: var(--s-2);
+}
+.auto-unlock-risk {
+  display: flex;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-ctl);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+.auto-unlock-risk svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--warn);
+}
+.auto-unlock-confirm .service-actions {
+  margin-top: var(--s-2);
+}
+
+.reauth-backdrop {
+  /* Above the settings dialog that triggered it. */
+  z-index: 70;
+}
+.reauth-dialog {
+  width: min(440px, calc(100vw - 2 * var(--gutter)));
+}
+.reauth-dialog form {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}
+
+/* The RPC's latency as the bot lives it (rpc-latency-chip.tsx): quick in
+   the info tone, slow or failing in warning; never green/red. */
+.rpc-latency-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ctl-h-sm);
+  margin-right: var(--s-2);
+  padding: 0 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font: var(--w-medium) var(--fs-12) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rpc-latency-chip:hover {
+  border-color: var(--brass-line);
+  background: var(--deck-2);
+}
+.rpc-latency-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.rpc-latency-chip.is-ok .status-dot {
+  background: var(--info);
+}
+.rpc-latency-chip.is-slow .status-dot,
+.rpc-latency-chip.is-bad .status-dot {
+  background: var(--warn);
+}
+.rpc-latency-chip.is-bad {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+/* A crowded bar gives it up first: Sistema → Conexões keeps the figure. */
+@media (max-width: 900px) {
+  .rpc-latency-chip {
+    display: none;
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "@binpilot/bigint-buffer-js",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "description": "Unsigned BigInt/Buffer adapter without native bindings"
+}

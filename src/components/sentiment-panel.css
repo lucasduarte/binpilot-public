@@ -1,0 +1,522 @@
+.social-panel {
+  margin: var(--s-4) 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+}
+.social-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+}
+.social-heading-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.social-brand {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  color: var(--text);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+}
+.social-heading h2 {
+  margin: 0;
+  font-size: var(--fs-16);
+}
+.social-heading p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.social-period {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.social-token-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 0 var(--s-4) var(--s-3);
+  overflow-x: auto;
+}
+.social-token-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 0 10px;
+  min-height: 32px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  color: var(--muted);
+  background: var(--well);
+  cursor: pointer;
+  font-size: 13px;
+}
+.social-token-tabs button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--brass);
+  background: var(--deck-2);
+}
+.social-token-tabs button > span:last-child {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--deck-2);
+  border-radius: var(--r-ctl);
+  padding: 1px 6px;
+}
+.social-token-tabs .token {
+  width: 23px;
+  height: 23px;
+  font-size: 11px;
+}
+.social-report {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  border-top: 1px solid var(--rule);
+}
+.social-overview {
+  padding: var(--s-4);
+  background: var(--well);
+  border-right: 1px solid var(--rule);
+}
+.social-token {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.social-token .token {
+  width: 40px;
+  height: 40px;
+}
+.social-token h3 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.social-token span[title] {
+  color: var(--muted);
+  font-size: 12px;
+}
+.social-verdict {
+  margin: 28px 0 22px;
+  display: grid;
+  gap: 8px;
+}
+.social-caption {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.social-verdict strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 20px;
+  line-height: 1.25;
+}
+.social-verdict > span:last-child {
+  color: var(--muted);
+  font-size: 12px;
+}
+/* Sentiment is not PnL: sky for positive, warn for negative. */
+.social-tone-positive {
+  --tone: var(--info);
+}
+.social-tone-negative {
+  --tone: var(--warn);
+}
+.social-tone-neutral {
+  --tone: var(--muted);
+}
+.social-verdict strong,
+.social-tone {
+  color: var(--tone);
+}
+.social-distribution {
+  display: flex;
+  height: 9px;
+  gap: 3px;
+  overflow: hidden;
+  border-radius: var(--r-ctl);
+  background: var(--rule);
+}
+.social-segment {
+  min-width: 0;
+}
+.social-segment.positive {
+  background: var(--info);
+}
+.social-segment.negative {
+  background: var(--warn);
+}
+.social-segment.neutral {
+  background: var(--quiet);
+}
+.social-breakdown {
+  margin: 18px 0 22px;
+  display: grid;
+  gap: 12px;
+}
+.social-breakdown > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.social-breakdown dt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+}
+.social-breakdown i {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-ctl);
+  background: var(--tone);
+}
+.social-breakdown dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+.social-breakdown dd span {
+  display: inline-block;
+  min-width: 44px;
+  text-align: right;
+  color: var(--muted);
+  font-weight: 400;
+}
+.social-ca-summary {
+  display: flex;
+  gap: 9px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  color: var(--brass);
+}
+.social-ca-summary strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+}
+.social-ca-summary span {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+  color: var(--quiet);
+}
+.social-updated {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  margin-top: 22px;
+}
+.social-feed {
+  min-width: 0;
+  padding: var(--s-4);
+}
+.social-feed-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.social-feed-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: 14px;
+}
+.social-feed-heading h3 svg {
+  color: var(--brass);
+}
+.social-feed-heading > span {
+  color: var(--quiet);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.social-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.social-filter-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.social-filter-buttons button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 7px 9px;
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.social-filter-buttons button span {
+  color: var(--quiet);
+  font-size: 11px;
+}
+.social-filter-buttons button[aria-pressed="true"] {
+  border-color: var(--rule-strong);
+  background: var(--deck-2);
+  color: var(--tone, var(--text));
+}
+.social-exact-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.social-exact-filter input {
+  accent-color: var(--brass);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.social-posts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 12px;
+  max-height: 520px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+  padding-right: 5px;
+}
+.social-post {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--s-3);
+  background: var(--well);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+}
+.social-post header {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.social-author-avatar {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--deck-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+}
+.social-author {
+  min-width: 0;
+  flex: 1;
+}
+.social-author strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.social-author time {
+  display: block;
+  font-size: var(--fs-12);
+  color: var(--quiet);
+  margin-top: 1px;
+}
+.social-tone {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.social-post-text {
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text);
+  margin: 14px 0 18px;
+}
+.social-post-text.clipped {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.social-text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brass);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  margin: -7px 0 16px;
+}
+.social-post footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-top: 1px solid var(--rule);
+  padding: 12px 0 0;
+  margin-top: auto;
+}
+.social-post footer > span:first-child {
+  font-size: var(--fs-12);
+  letter-spacing: 0;
+}
+.social-match,
+.social-post footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--quiet);
+  text-decoration: none;
+}
+.social-match.exact {
+  color: var(--info);
+}
+.social-post footer a {
+  color: var(--brass);
+}
+.social-post footer a:hover {
+  text-decoration: underline;
+}
+.social-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--muted);
+}
+.social-empty > svg {
+  color: var(--brass);
+}
+.social-empty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.social-empty p {
+  margin: 0;
+  max-width: 40ch;
+  font-size: 13px;
+}
+.social-panel button:hover {
+  background-color: var(--deck-2);
+}
+.social-panel :is(button, a, input, summary):focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 3px;
+}
+.scan-sentiment-button {
+  gap: 8px;
+  border-color: var(--rule-strong);
+  background: transparent;
+  color: var(--text);
+}
+@media (max-width: 1150px) {
+  .social-report {
+    grid-template-columns: 255px minmax(0, 1fr);
+  }
+  .social-posts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .social-overview {
+    padding: 22px;
+  }
+}
+@media (max-width: 700px) {
+  .social-heading {
+    padding: 18px;
+    align-items: flex-start;
+  }
+  .social-heading h2 {
+    font-size: 16px;
+  }
+  .social-heading p {
+    font-size: 12px;
+  }
+  .social-period {
+    display: none;
+  }
+  .social-token-tabs {
+    padding: 0 18px 18px;
+  }
+  .social-report {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .social-overview {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+    padding: 20px;
+  }
+  .social-verdict {
+    margin: 20px 0 18px;
+  }
+  .social-breakdown {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .social-breakdown > div {
+    display: grid;
+    gap: 5px;
+  }
+  .social-breakdown dd span {
+    min-width: 36px;
+  }
+  .social-ca-summary {
+    padding-top: 15px;
+  }
+  .social-updated {
+    margin-top: 12px;
+  }
+  .social-feed {
+    padding: 20px 16px;
+  }
+  .social-posts {
+    max-height: 580px;
+  }
+}

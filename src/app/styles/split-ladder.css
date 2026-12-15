@@ -1,0 +1,95 @@
+/* The ladder ("escada"): one card per ladder with tabs, and its creation
+   form (split-ladder-card.tsx, split-ladder-opening.tsx). */
+.split-ladder-card,
+.split-ladder-opening {
+  display: grid;
+  gap: 12px;
+}
+.split-ladder-opening {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--deck);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.split-ladder-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.split-ladder-head > div {
+  display: grid;
+  gap: 2px;
+}
+.split-ladder-status {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.split-ladder-tabs {
+  justify-self: start;
+  flex-wrap: wrap;
+}
+.split-ladder-general {
+  display: grid;
+  gap: 10px;
+}
+.split-ladder-parts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.split-ladder-parts th,
+.split-ladder-parts td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+}
+.split-ladder-parts th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.split-ladder-parts .numeric,
+.split-ladder-figures .numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.split-ladder-figures {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+.split-ladder-figures dt {
+  color: var(--muted);
+}
+.split-ladder-figures dd {
+  margin: 0;
+}
+.split-ladder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.split-ladder-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.split-ladder-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.split-ladder-fields input,
+.split-ladder-fields select {
+  font: inherit;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--rule-ctl);
+  border-radius: 6px;
+  padding: 8px 10px;
+}

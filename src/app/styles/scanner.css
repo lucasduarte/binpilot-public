@@ -1,0 +1,1615 @@
+/* Pool scanner: dense, table-like pool cards with plain numeric readings. */
+
+.pool-scanner {
+  min-width: 0;
+}
+.scan-topline,
+.scan-live-controls,
+.scan-controls,
+.scan-results-bar,
+.scan-card-header,
+.scan-card-links,
+.scan-parameters {
+  display: flex;
+  align-items: center;
+}
+/* Visual pass A: the page heading above says "Scanner" (as
+   on every page); this row holds the categories and the refresh. */
+.scan-topline {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-2) var(--s-5);
+  margin: 0 0 var(--s-3);
+}
+.scan-topline > .scan-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.scan-topline > .scan-live-controls {
+  margin-left: auto;
+}
+.scan-live-controls {
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.scan-live {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: var(--ctl-h-sm);
+  padding: 0 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.scan-live.enabled {
+  color: var(--text);
+}
+.scan-live:hover {
+  background: var(--deck-2);
+}
+/* The switch: the native checkbox stays focusable but invisible; the track
+ * and its knob show on/off. */
+.scan-live input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+.scan-live-track {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--rule-strong);
+  transition: background 120ms;
+}
+.scan-live-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--deck);
+  transition: transform 120ms;
+}
+.scan-live.enabled .scan-live-track {
+  background: var(--brass);
+}
+.scan-live.enabled .scan-live-track::after {
+  transform: translateX(12px);
+}
+.scan-live:has(input:focus-visible) {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+/* Controls bar */
+.scan-controls {
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  padding: var(--s-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+}
+.scan-controls .scan-search {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.scan-sort {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-sort > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.scan-sort select {
+  width: auto;
+  min-width: 170px;
+}
+.scan-filter-button.selected {
+  border-color: var(--brass-line);
+  background: var(--brass-soft);
+}
+.scan-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--r-ctl);
+  background: var(--brass);
+  color: var(--on-brass);
+  font: var(--w-bold) 11px / 1 var(--font-num);
+}
+.scan-volume-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: var(--s-3);
+}
+.scan-volume-window > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-volume-window > span svg {
+  display: none;
+}
+.scan-volume-window button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.scan-volume-window button:hover {
+  color: var(--text);
+  border-color: var(--rule-strong);
+}
+.scan-volume-window button[aria-pressed="true"] {
+  border-color: var(--brass);
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+
+/* Tabs (Watchlist, Degen, categories): one row above the controls, as in
+   Fabriq's trending page. Scrolls sideways on a phone. */
+.scan-tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: var(--s-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.scan-tabs button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.scan-tabs button:hover {
+  color: var(--text);
+}
+.scan-tabs button[aria-selected="true"] {
+  background: var(--brass);
+  color: var(--on-brass);
+}
+.scan-tabs .scan-count {
+  margin-left: 2px;
+}
+.scan-tabs button[aria-selected="true"] .scan-count {
+  background: var(--on-brass);
+  color: var(--brass);
+}
+/* The watchlist ★ before a pool's tokens (table row and card). */
+.scan-star {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.scan-star:hover {
+  color: var(--text);
+}
+.scan-star.watched {
+  color: var(--brass);
+}
+
+/* Trend column: the pool's price over the last hours. */
+.scan-sparkline {
+  display: block;
+  color: var(--muted);
+}
+.scan-sparkline.up {
+  color: var(--gain);
+}
+.scan-sparkline.down {
+  color: var(--loss);
+}
+/* Volume with the token's buy/sell split under it. */
+.scan-volume-flow {
+  display: inline-grid;
+  justify-items: end;
+  gap: 4px;
+}
+.scan-flow-bar {
+  display: flex;
+  width: 48px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--loss);
+}
+.scan-flow-bar .buy {
+  height: 100%;
+  background: var(--gain);
+}
+
+/* Filters */
+.scan-filters {
+  display: grid;
+  gap: var(--s-4);
+  margin-top: var(--s-3);
+  padding: var(--s-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+}
+/* Mercado · Risco do token · Exibição: one titled grid each. */
+.scan-filter-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--s-3) var(--s-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.scan-filter-group + .scan-filter-group {
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--rule);
+}
+.scan-filter-group > legend {
+  float: left;
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-bottom: var(--s-1);
+  padding: 0;
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: var(--w-bold);
+}
+.scan-filter-group > legend + * {
+  clear: both;
+}
+.scan-filter-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-filters label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+/* A min–max pair (S3): two inputs in one cell, labelled by its legend. */
+.scan-filters .scan-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.scan-filters .scan-range legend {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.scan-filters .scan-range input {
+  min-width: 0;
+}
+.scan-filters .error-banner {
+  grid-column: 1 / -1;
+}
+.scan-filters .scan-sol-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--ctl-h);
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+.scan-results-bar {
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  min-height: 44px;
+  padding: var(--s-2) 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-results-bar > span[role="status"] {
+  font-family: var(--font-num);
+}
+.scan-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-12);
+}
+.scan-sort-chip {
+  border-color: var(--brass-line);
+  color: var(--brass);
+  font-family: var(--font-num);
+}
+/* Table columns: "Sem dados: …" and the Essencial / Completo preset. */
+.scan-columns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2) var(--s-3);
+  margin-left: auto;
+}
+.scan-columns-missing {
+  color: var(--quiet);
+}
+.scan-columns .segmented button {
+  font-size: var(--fs-12);
+}
+
+/* Pool cards */
+.scan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+.scan-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--s-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  background: var(--deck);
+  transition: border-color 0.12s var(--ease);
+}
+.scan-card:hover {
+  border-color: var(--rule-strong);
+}
+.scan-card-header {
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.scan-card .token-pair .token {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+}
+.scan-card .token-pair .token.secondary {
+  margin-left: -10px;
+}
+.scan-card-identity {
+  flex: 1;
+  min-width: 0;
+}
+.scan-card-identity h2 {
+  overflow: hidden;
+  font-size: var(--fs-16);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scan-address {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.scan-address:hover {
+  color: var(--brass);
+}
+.scan-copy-status {
+  color: var(--info);
+  font-family: var(--font-ui);
+}
+.scan-copy-status:empty {
+  display: none;
+}
+.scan-card-identity .scan-parameters {
+  flex-wrap: wrap;
+  gap: 4px var(--s-4);
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-parameters b {
+  margin-left: 4px;
+  color: var(--text);
+  font-family: var(--font-num);
+  font-weight: var(--w-medium);
+}
+.scan-parameters b.positive {
+  color: var(--text) !important;
+}
+/* Current (base + dynamic) fee: brass, it is what pays the LP right now. */
+.scan-parameters b.scan-fee-now {
+  color: var(--brass);
+}
+.scan-momentum.up,
+.scan-momentum.up b {
+  color: var(--gain);
+}
+.scan-momentum.down,
+.scan-momentum.down b {
+  color: var(--warn);
+}
+.scan-protocol {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  color: var(--muted);
+  font: var(--w-medium) 11px var(--font-num);
+}
+
+/* Metrics: plain numbers on a ruled row. */
+.scan-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.scan-metric {
+  min-width: 0;
+  padding: 0 var(--s-3);
+  border-left: 1px solid var(--rule);
+}
+.scan-metric:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.scan-metric dt {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scan-metric dd {
+  margin-top: 2px;
+  font: var(--w-figure) var(--fs-16) / 1.3 var(--font-num);
+  letter-spacing: var(--track-figure);
+  overflow-wrap: anywhere;
+}
+.scan-metric-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scan-market-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--s-5);
+  margin: 0 0 var(--s-3);
+}
+.scan-market-caps > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.scan-market-caps dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-market-caps dd {
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+
+/* Holder risk: one quiet row per market token. */
+.scan-token-risk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--s-4);
+  padding: 10px 0 0;
+}
+.scan-token-risk + .scan-token-risk {
+  padding-top: 6px;
+}
+.scan-token-risk > small:first-child {
+  min-width: 96px;
+  color: var(--quiet);
+  font-family: var(--font-num);
+}
+.scan-token-risk dl {
+  display: flex;
+  gap: var(--s-4);
+}
+.scan-token-risk dl > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.scan-token-risk dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-token-risk dd {
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+.scan-token-risk > small:not(:first-child),
+.scan-token-risk > p {
+  flex-basis: 100%;
+}
+/* Jupiter flow row: price, buy share and holder data of the token. */
+.scan-token-flow {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 2px var(--s-4);
+  margin: 0;
+}
+.scan-token-flow > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.scan-token-flow dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-token-flow dd {
+  margin: 0;
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+.scan-token-flow b {
+  font-weight: inherit;
+}
+.scan-token-flow b.up {
+  color: var(--gain);
+}
+.scan-token-flow b.down {
+  color: var(--loss);
+}
+.scan-sentiment-button {
+  margin-left: auto;
+}
+.button.small.scan-sentiment-button {
+  min-height: 28px;
+  font-size: var(--fs-12);
+}
+
+/* Footer */
+.scan-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-top: auto;
+  padding-top: var(--s-3);
+}
+.scan-card > .scan-token-risk:last-of-type + .scan-card-footer,
+.scan-card > p + .scan-card-footer {
+  margin-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+.scan-card-links {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.scan-card-links .pool-token-actions {
+  margin: 0;
+}
+.scan-meteora-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-meteora-link:hover {
+  color: var(--text);
+}
+.button.scan-open {
+  border-color: var(--brass-line);
+  color: var(--brass);
+}
+.button.scan-open > svg {
+  color: var(--brass);
+}
+.button.scan-open:hover:not(:disabled) {
+  border-color: var(--brass);
+  background: var(--brass-soft);
+}
+.scan-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+  padding: 56px var(--s-4);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--r-panel);
+  color: var(--muted);
+  text-align: center;
+}
+.scan-empty > svg {
+  color: var(--quiet);
+}
+.scan-empty h3 {
+  font-size: var(--fs-16);
+}
+.scan-empty p {
+  font-size: var(--fs-13);
+}
+.pool-scanner > .button.full {
+  margin-top: var(--s-4);
+}
+
+/* Pools the filters hid: collapsed under the results, each one with the
+   filters it failed. */
+.scan-hidden {
+  margin-top: var(--s-4);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+.scan-hidden-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.scan-hidden-toggle:hover {
+  background: var(--deck-2);
+  color: var(--text);
+}
+.scan-hidden-toggle svg {
+  transition: transform 0.12s var(--ease);
+}
+.scan-hidden-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.scan-hidden-body {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.scan-hidden-body > .scan-hidden-table {
+  justify-self: stretch;
+}
+.scan-hidden-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--quiet);
+  font: var(--fs-12) var(--font-num);
+}
+.scan-hidden-summary > button {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.scan-hidden-summary > button[aria-pressed="true"] {
+  border-color: var(--brass-line);
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+.scan-hidden-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  font: var(--fs-12) var(--font-num);
+}
+.scan-hidden-reasons > span {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  line-height: 17px;
+  /* A long reason (several suspect flags, two tokens) wraps instead of
+     widening the table or the page. */
+  white-space: normal;
+}
+/* Room for the chips while the metric columns keep one line. */
+.scan-hidden-table > table > tbody > tr > td:last-child {
+  min-width: 220px;
+}
+.scan-hidden-reasons > span.match {
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.scan-hidden-matches {
+  display: grid;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.scan-hidden-matches li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 8px;
+}
+.scan-hidden-matches strong {
+  color: var(--text);
+}
+
+/* Bin step indicator */
+.bin-step-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+  color: var(--text);
+}
+.bin-step-value {
+  min-width: 2.5ch;
+  font: var(--w-medium) var(--fs-12) var(--font-num);
+}
+.bin-step-track {
+  display: inline-flex;
+  width: 40px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--rule);
+}
+.bin-step-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--muted);
+}
+
+@media (max-width: 1250px) {
+  .scan-filter-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  .scan-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .scan-topline > .scan-tabs {
+    flex-basis: 100%;
+  }
+  .scan-sort {
+    flex: 1;
+  }
+  .scan-sort > span {
+    display: none;
+  }
+  .scan-sort select {
+    width: 100%;
+    min-width: 0;
+  }
+  .scan-card {
+    padding: var(--s-3);
+  }
+  .scan-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--s-2);
+  }
+  .scan-metric:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .scan-filter-group {
+    grid-template-columns: 1fr;
+  }
+  .scan-sentiment-button {
+    margin-left: 0;
+  }
+  .scan-card-footer .scan-open {
+    width: 100%;
+  }
+}
+
+/* Quality gate chip: warn for suspect data, neutral for cautions. */
+.scan-parameters .scan-quality-chip {
+  gap: 4px;
+  min-height: 20px;
+  padding: 0 6px;
+  font-size: var(--fs-12);
+}
+.scan-quality-chip:not(.warn):hover {
+  border-color: var(--quiet);
+  color: var(--text);
+}
+.scan-quality-chip.warn:hover {
+  border-color: var(--warn);
+}
+.scan-quality-more {
+  font-family: var(--font-num);
+  opacity: 0.8;
+}
+.scan-quality-list {
+  display: grid;
+  gap: 6px;
+  margin: calc(var(--s-1) * -1) 0 var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--rule-strong);
+  background: var(--well);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  list-style: none;
+}
+.scan-quality-list li.suspect {
+  color: var(--text);
+}
+.scan-quality-list li.suspect b {
+  color: var(--warn);
+}
+.scan-quality-list b {
+  margin-right: 4px;
+  font-weight: var(--w-medium);
+}
+.scan-quality-list:has(li.suspect) {
+  border-left-color: var(--warn);
+}
+.scan-flag-level {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.scan-quality-list li.suspect .scan-flag-level {
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+.scan-sentiment-summary b {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* On-demand liquidity depth (RPC read of the bins). */
+.scan-depth {
+  padding: 8px 0 0;
+  border-top: 1px solid var(--rule);
+}
+.scan-depth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-depth table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+.scan-depth th,
+.scan-depth td {
+  height: auto;
+  padding: 3px 0;
+  text-align: right;
+  font-weight: inherit;
+}
+.scan-depth thead th {
+  color: var(--muted);
+  font: var(--fs-12) var(--font-ui);
+}
+.scan-depth th:first-child {
+  text-align: left;
+  color: var(--muted);
+}
+.scan-depth small {
+  display: block;
+  margin-top: 4px;
+  color: var(--quiet);
+}
+/* Token amounts under each value (visible, not only in the tooltip). */
+.scan-depth td small {
+  margin-top: 0;
+  white-space: normal;
+}
+
+/* Dense table view: one row per pool, sortable headers. The rules target
+   the pool table itself, not the tables inside an expanded row. */
+.scan-table {
+  /* The expanded detail is sized to the visible width (cqw), not to the
+     scrolling table. */
+  container-type: inline-size;
+  /* A bounded scroller: the sticky header sticks to it (an unbounded
+     overflow box never scrolls vertically). */
+  max-height: max(360px, calc(100dvh - 220px));
+  /* The vertical bar keeps its own gutter: 100cqw (the expanded detail)
+     then excludes it instead of overflowing sideways by its width. */
+  scrollbar-gutter: stable;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+  background: var(--deck);
+}
+.scan-table > table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0 8px;
+  /* A long header breaks ("Taxas/TVL" / "24h") before the table needs a
+     horizontal scrollbar. */
+  white-space: normal;
+}
+/* Zap In / Abrir stay visible at the right edge while the columns scroll. */
+.scan-table > table > thead th.scan-row-actions,
+.scan-table > table > tbody > tr > td.scan-row-actions {
+  position: sticky;
+  right: 0;
+  box-shadow: inset 1px 0 0 var(--rule);
+}
+.scan-table > table > thead th.scan-row-actions {
+  z-index: 2;
+}
+.scan-table > table > tbody > tr > td.scan-row-actions {
+  z-index: 1;
+  background: var(--deck);
+}
+.scan-table > table > tbody > tr:hover > td.scan-row-actions {
+  background: color-mix(in srgb, var(--deck-2) 60%, var(--deck));
+}
+.scan-table > table > tbody > tr.expanded > td.scan-row-actions {
+  background: var(--deck-2);
+}
+/* Visual pass B: one bright button at a time. Every row's "Abrir posição"
+   is a quiet outline; the row under the pointer, in focus or open fills it
+   with the accent (the one primary action of what you are looking at). */
+.button.scan-row-open,
+.button.scan-row-open > svg {
+  color: var(--text);
+}
+.scan-table
+  > table
+  > tbody
+  > tr:is(:hover, :focus-within, .expanded)
+  .button.scan-row-open {
+  border-color: var(--brass);
+  background: var(--brass);
+  color: var(--on-brass);
+  font-weight: var(--w-bold);
+}
+.scan-table
+  > table
+  > tbody
+  > tr:is(:hover, :focus-within, .expanded)
+  .button.scan-row-open:hover {
+  border-color: var(--brass-hover);
+  background: var(--brass-hover);
+}
+.scan-table > table > thead th button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.scan-table > table > thead th button:hover,
+.scan-table > table > thead th[aria-sort] button {
+  color: var(--text);
+}
+.scan-table > table > tbody > tr > td {
+  height: 52px;
+  padding: 6px 8px;
+  font-family: var(--font-num);
+  font-weight: var(--w-num);
+}
+.scan-table > table > tbody > tr > td.expand,
+.scan-table > table > thead th.expand {
+  width: 1%;
+  padding-right: 0;
+  color: var(--quiet);
+}
+/* Expand control: only a chevron; the row itself is also clickable. */
+.scan-rank {
+  display: inline-flex;
+  align-items: center;
+}
+.scan-row {
+  cursor: pointer;
+}
+.scan-expand-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--muted);
+}
+.scan-expand-toggle:hover {
+  background: var(--deck-2);
+  color: var(--text);
+}
+.scan-expand-toggle svg {
+  transition: transform 0.12s var(--ease);
+}
+.scan-expand-toggle[aria-expanded="true"] {
+  color: var(--brass);
+}
+.scan-expand-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.scan-table > table > tbody > tr.expanded > td {
+  border-bottom-color: transparent;
+  background: var(--deck-2);
+}
+.scan-table > table > tbody > tr.expanded > td:first-child {
+  box-shadow: inset 2px 0 0 var(--brass);
+}
+.scan-row-pool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-ui);
+}
+.scan-row-pool strong {
+  display: block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+/* The chips wrap under the name when the columns need the width (no
+   horizontal scrollbar from 1366 px). */
+.scan-row-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin-top: 2px;
+  font: var(--fs-12) var(--font-num);
+}
+.scan-row-chips > span,
+.scan-row-chips > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--well);
+  color: var(--muted);
+  line-height: 17px;
+}
+/* Visual pass B: the pool's facts (gmgn, bin step, fees) read
+   as one line of text split by "·", not a box each. Only what can be
+   clicked or warns (risks, "+N pools", Surge) keeps a tinted chip. */
+.scan-row-chips > span:not(.scan-surge) {
+  padding: 0;
+  background: none;
+}
+/* The dot ends the item before it, so a wrapped line never starts with one. */
+.scan-row-chips
+  > :is(a, span:not(.scan-surge)):has(+ span:not(.scan-surge))::after {
+  content: "·";
+  margin-left: 4px;
+  color: var(--quiet);
+  text-decoration: none;
+}
+.scan-row-chips > .gmgn-link {
+  padding: 0;
+  border: 0;
+  line-height: 17px;
+}
+.scan-row-chips > .gmgn-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.scan-row-chips .now {
+  color: var(--brass);
+}
+/* "+N pools": the token's other pools in this list, under its lead row. */
+.scan-row-chips > button.pools {
+  border: 0;
+  background: var(--brass-soft);
+  color: var(--brass);
+  cursor: pointer;
+}
+.scan-pools-chip {
+  border: 0;
+  background: var(--brass-soft);
+  color: var(--brass);
+  cursor: pointer;
+}
+.scan-card.sibling {
+  border-style: dashed;
+}
+.scan-row.sibling > td {
+  background: var(--deck-2);
+}
+.scan-row.sibling .scan-row-pool {
+  padding-left: var(--s-4);
+}
+.scan-row-chips .flag {
+  color: var(--warn);
+}
+.scan-row-chips .flag.suspect {
+  background: var(--loss-soft);
+  color: var(--loss);
+}
+/* Only facts to weigh or checks not made: nothing to warn of. */
+.scan-row-chips .flag.quiet {
+  color: var(--muted);
+}
+/* The alert count expands the row (as does a click anywhere on it). */
+.scan-row-chips > button.flag {
+  border: 0;
+  font: inherit;
+}
+.scan-row-chips > button.flag:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.scan-score {
+  display: inline-block;
+  min-width: 34px;
+  padding: 1px 6px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 10px;
+  text-align: center;
+}
+.scan-score.high {
+  border-color: var(--gain-line);
+  background: var(--gain-soft);
+  color: var(--gain);
+}
+.scan-score.mid {
+  border-color: var(--brass-line);
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+.scan-score.low {
+  color: var(--muted);
+}
+.scan-phase {
+  font: var(--fs-12) var(--font-ui);
+}
+.scan-phase.new {
+  color: var(--info);
+}
+.scan-phase.heating {
+  color: var(--gain);
+}
+.scan-phase.steady {
+  color: var(--muted);
+}
+.scan-phase.cooling {
+  color: var(--warn);
+}
+.scan-table .up {
+  color: var(--gain);
+}
+.scan-table .down {
+  color: var(--loss);
+}
+.scan-open-actions {
+  display: flex;
+  gap: 6px;
+}
+.scan-zap-note {
+  color: var(--quiet);
+}
+.scan-row-actions {
+  white-space: nowrap;
+}
+/* With the monitor tray in the corner (docks.css folds the TP/SL pill to
+   its shield here), the column keeps room on its right: the shield sits
+   over that room and the table's scroll bar, never over "Abrir posição". */
+body:has(.floating-monitors > *)
+  .scan-table
+  > table
+  > :is(thead, tbody)
+  > tr
+  > :is(th, td).scan-row-actions {
+  padding-right: 32px;
+}
+
+/* Expanded row: the full pool detail, sized to the visible table width and
+   kept in view when the table scrolls sideways. */
+.scan-table > table > tbody > tr.scan-detail-row > td {
+  height: auto;
+  padding: 0;
+  background: var(--well);
+  font-family: var(--font-ui);
+  font-weight: var(--w-regular);
+  white-space: normal;
+}
+/* The pool table's row hover must not tint the tables inside the detail. */
+.scan-detail-row .scan-detail td {
+  background: transparent;
+}
+.scan-detail {
+  position: sticky;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Liquidez fills the gap the wide Riscos section leaves in two columns. */
+  grid-auto-flow: row dense;
+  align-items: start;
+  gap: var(--s-4) var(--s-5);
+  width: 100cqw;
+  padding: var(--s-4);
+  box-shadow: inset 2px 0 0 var(--brass);
+}
+.scan-detail > section {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.scan-detail-risks {
+  grid-column: span 2;
+}
+.scan-detail h3 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-bold);
+  letter-spacing: 0;
+}
+.scan-detail dl {
+  display: grid;
+  margin: 0;
+}
+.scan-detail dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 3px 0;
+}
+.scan-detail dt {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-detail dd {
+  min-width: 0;
+  margin: 0;
+  font: var(--w-num) var(--fs-13) var(--font-num);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+/* Long values (addresses) get their own line. */
+.scan-detail dl > div.scan-detail-wide {
+  display: grid;
+  gap: 2px;
+}
+.scan-detail-wide dd {
+  text-align: left;
+}
+.scan-detail .scan-address {
+  max-width: 100%;
+  color: var(--text);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.scan-detail .scan-fee-now {
+  color: var(--brass);
+}
+.scan-detail-source {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-detail-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+.scan-detail p {
+  font-size: var(--fs-13);
+}
+.scan-detail .button + .button,
+.scan-detail .button + * {
+  margin-left: 0;
+}
+.scan-detail table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+.scan-detail-activity th,
+.scan-detail-activity td {
+  height: auto;
+  padding: 3px 0 3px var(--s-2);
+  border-bottom: 1px solid var(--rule);
+  background: none;
+  text-align: right;
+}
+.scan-detail-activity th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.scan-detail-activity thead th {
+  color: var(--muted);
+  font: var(--fs-12) var(--font-ui);
+}
+.scan-detail-activity tbody th {
+  color: var(--muted);
+  font-weight: inherit;
+}
+.scan-detail-activity tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.scan-detail-activity tr.current > * {
+  color: var(--brass);
+}
+.scan-detail .scan-quality-list {
+  margin: 0;
+}
+.scan-detail-token-risk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--s-3);
+}
+.scan-detail-token-risk > dl {
+  flex: 1 1 220px;
+}
+.scan-detail-token-risk > small,
+.scan-detail-token-risk > p {
+  flex-basis: 100%;
+}
+.scan-detail .scan-depth {
+  padding-top: 0;
+  border-top: 0;
+}
+.scan-detail > footer {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2) var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+.scan-detail .token-transfer-taxes .badge {
+  white-space: normal;
+}
+@media (max-width: 1100px) {
+  .scan-detail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 768px) {
+  .scan-detail {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--s-3);
+  }
+  .scan-detail-risks {
+    grid-column: auto;
+  }
+  .scan-detail > footer .scan-open-actions,
+  .scan-detail > footer .scan-open {
+    flex: 1;
+  }
+}
+.zap-in-dialog .zap-in-pool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zap-in-dialog .zap-in-pool span {
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.zap-in-review {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+  background: var(--rule);
+  overflow: hidden;
+}
+.zap-in-review > div {
+  padding: 8px 10px;
+  background: var(--well);
+}
+.zap-in-review dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.zap-in-review dd {
+  margin: 2px 0 0;
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+.zap-in-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.zap-in-width {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.zap-in-width input {
+  width: 72px;
+}
+
+/* "Surge": the dynamic fee is at least half the base (pool-quality.ts). */
+.scan-surge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font: var(--w-medium) var(--fs-12) var(--font-ui);
+  line-height: 17px;
+}
+/* On-demand σ and edge (OHLCV read), under the depth. */
+.scan-edge dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 4px var(--s-3);
+  margin: 6px 0 0;
+}
+.scan-edge dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-edge dd {
+  margin: 0;
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+
+/* Numeric columns: right-aligned, header and cells. */
+.scan-table th.num,
+.scan-table td.num {
+  text-align: right;
+}
+.scan-table th.num > button {
+  margin-left: auto;
+}
+
+.scan-sparkline-pending {
+  color: var(--quiet);
+  letter-spacing: 0.2em;
+}
+
+.scan-tvl-new {
+  color: var(--info);
+}
+
+/* The volume against the stretch before it, under the value (HawkFi
+   review, package 4). */
+.scan-volume-change {
+  display: block;
+  color: var(--quiet);
+  font: var(--w-medium) var(--fs-12) / 1.2 var(--font-num);
+}
+.scan-volume-change.up {
+  color: var(--gain);
+}
+.scan-volume-change.down {
+  color: var(--loss);
+}
+.scan-metric dd .scan-volume-change {
+  margin-top: 2px;
+}
+/* A cut that is on, in the results bar: its × turns only it off. */
+.scan-filter-chip {
+  border-color: var(--rule-ctl);
+  font-family: var(--font-num);
+}
+.scan-filter-chip > svg {
+  color: var(--quiet);
+}
+/* − and + around a filter's field. */
+.scan-stepper {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  gap: 2px;
+  min-width: 0;
+}
+.scan-stepper > button {
+  min-height: var(--ctl-h);
+  padding: 0;
+  border: 1px solid var(--rule-ctl);
+  border-radius: var(--r-ctl);
+  background: var(--well);
+  color: var(--text);
+  font: var(--w-medium) var(--fs-14, 14px) / 1 var(--font-num);
+  cursor: pointer;
+}
+.scan-stepper > button:disabled {
+  color: var(--quiet);
+  cursor: default;
+  opacity: 0.5;
+}
+.scan-stepper > input {
+  min-width: 0;
+}
+/* A range has two steppers: it takes two columns of the grid. */
+.scan-filters .scan-range {
+  grid-column: span 2;
+}
+@media (max-width: 640px) {
+  .scan-filters .scan-range {
+    grid-column: auto;
+  }
+}

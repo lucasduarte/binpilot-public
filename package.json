@@ -1,0 +1,58 @@
+{
+  "name": "binpilot-public",
+  "version": "1.1.1",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "overrides": {
+    "jayson": "5.0.0",
+    "toml": "5.0.0",
+    "bigint-buffer": "$bigint-buffer"
+  },
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "postbuild": "tsx scripts/sanitize-build-traces.ts",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "engine": "node --env-file-if-exists=.env.local --import tsx scripts/engine.ts",
+    "engine:install": "node --env-file-if-exists=.env.local --import tsx scripts/engine-task.ts install",
+    "engine:uninstall": "node --env-file-if-exists=.env.local --import tsx scripts/engine-task.ts uninstall",
+    "engine:status": "node --env-file-if-exists=.env.local --import tsx scripts/engine-task.ts status",
+    "engine:stop": "node --env-file-if-exists=.env.local --import tsx scripts/engine-task.ts stop",
+    "logs": "node --env-file-if-exists=.env.local --no-warnings=ExperimentalWarning --import tsx scripts/logs.ts",
+    "logs:report": "node --env-file-if-exists=.env.local --no-warnings=ExperimentalWarning --import tsx scripts/log-report.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/instrument-sans": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@meteora-ag/dlmm": "1.9.14",
+    "@meteora-ag/zap-sdk": "1.3.2",
+    "@napi-rs/canvas": "1.0.9",
+    "@phosphor-icons/react": "^2.1.10",
+    "@solana/spl-token": "^0.4.14",
+    "@solana/web3.js": "^1.98.4",
+    "@wallet-standard/app": "^1.1.0",
+    "bigint-buffer": "file:vendor/bigint-buffer",
+    "bn.js": "^5.2.2",
+    "bs58": "^6.0.0",
+    "buffer": "^6.0.3",
+    "decimal.js": "^10.6.0",
+    "next": "16.3.8",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/bn.js": "^5.2.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "esbuild": "0.28.2",
+    "prettier": "3.6.2",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  },
+  "license": "UNLICENSED"
+}

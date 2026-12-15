@@ -1,0 +1,589 @@
+/* Secondary screens: watched wallets, services, diagnostics. */
+
+/* Watched wallets */
+.wallet-watch-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+.wallet-watch-sidebar {
+  position: sticky;
+  top: calc(var(--topbar-h) + var(--s-4));
+  padding: var(--s-4);
+}
+.section-header {
+  margin-bottom: var(--s-3);
+}
+.section-header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.section-header p {
+  margin-top: 2px;
+  font-size: var(--fs-13);
+}
+.wallet-watch-form,
+.wallet-watch-form label {
+  display: grid;
+  gap: 4px;
+}
+.wallet-watch-form {
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+}
+.wallet-watch-form label {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.wallet-watch-list {
+  display: grid;
+  gap: 2px;
+  margin: 0 calc(-1 * var(--s-2));
+}
+.wallet-watch-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  padding: 2px var(--s-1) 2px 0;
+  border-radius: var(--r-ctl);
+  box-shadow: inset 2px 0 0 transparent;
+}
+.wallet-watch-item:hover {
+  background: var(--deck-2);
+}
+.wallet-watch-item.selected {
+  background: var(--deck-2);
+  box-shadow: inset 2px 0 0 var(--brass);
+}
+.wallet-watch-select {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px var(--s-2);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.wallet-watch-select > svg {
+  color: var(--quiet);
+}
+.wallet-watch-select > span {
+  min-width: 0;
+}
+.wallet-watch-select strong {
+  display: block;
+  overflow: hidden;
+  font-size: var(--fs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wallet-watch-select small {
+  display: block;
+  font: var(--fs-12) var(--font-num);
+}
+.wallet-watch-item .icon-button {
+  min-width: 32px;
+  min-height: 32px;
+}
+/* "Remover X?" under the row it asks about. */
+.wallet-watch-item .confirm-remove {
+  flex-basis: 100%;
+  padding: 0 var(--s-2) var(--s-2);
+}
+.wallet-watch-content {
+  min-width: 0;
+}
+.wallet-watch-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-4);
+}
+.wallet-watch-heading > div {
+  min-width: 0;
+}
+.wallet-watch-heading h2 {
+  font-size: var(--fs-20);
+  overflow-wrap: anywhere;
+}
+/* The SOL balance, small beside the name (the strip below is the Painel's). */
+.watch-balance {
+  color: var(--muted);
+  font: var(--w-num) var(--fs-13) var(--font-num);
+  white-space: nowrap;
+}
+.watch-address {
+  margin-top: 2px;
+  font: var(--fs-12) var(--font-num);
+  word-break: break-all;
+}
+.wallet-watch-heading p {
+  margin-top: 4px;
+  font-size: var(--fs-12);
+}
+.wallet-watch-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-3);
+}
+.wallet-watch-tabs > .segmented {
+  order: -1;
+}
+.wallet-watch-tabs > :not(.segmented):first-child {
+  margin-left: auto;
+}
+.watch-position-search {
+  margin-bottom: var(--s-3);
+}
+.wallet-watch-content > .position-card-list {
+  padding: 0;
+}
+.wallet-watch-history,
+.watch-events {
+  padding: var(--s-4);
+}
+.wallet-history-pools {
+  display: grid;
+  gap: 2px;
+}
+.wallet-history-pool {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  text-align: left;
+}
+.wallet-history-pool:hover {
+  background: var(--deck-2);
+}
+.wallet-history-pool.selected {
+  background: var(--deck-2);
+  border-color: var(--brass-line);
+}
+.wallet-history-pool small {
+  display: block;
+  margin-top: 2px;
+}
+.wallet-history-pool > span:last-child {
+  font-family: var(--font-num);
+  text-align: right;
+}
+.wallet-history-pool .pool-cell {
+  min-width: 0;
+}
+.wallet-watch-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.wallet-closed-section {
+  margin-top: var(--s-5);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--rule);
+}
+
+.watch-events {
+  margin-top: var(--s-4);
+}
+@media (max-width: 1100px) {
+  .wallet-watch-layout {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  .wallet-history-pool {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .wallet-history-pool > span:last-child {
+    text-align: left;
+  }
+}
+@media (max-width: 760px) {
+  .wallet-watch-layout {
+    grid-template-columns: 1fr;
+  }
+  .wallet-watch-sidebar {
+    position: static;
+  }
+}
+
+/* Services */
+.services-panel {
+  min-width: 0;
+}
+.services-status {
+  padding: var(--s-4);
+}
+.services-status > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.services-status > div:first-child h2 {
+  font-size: var(--fs-16);
+}
+.services-status > p {
+  margin: var(--s-2) 0;
+  font-size: var(--fs-13);
+}
+.service-timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--s-4);
+  margin: 6px 0;
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.service-timing svg {
+  color: var(--quiet);
+}
+.service-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+.segmented.service-filter {
+  display: flex;
+  width: fit-content;
+  margin: var(--s-2) 0 var(--s-4);
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.services-panel > h2.heading-with-icon,
+.services-panel h2.heading-with-icon {
+  margin: var(--s-5) 0 var(--s-3);
+  font-size: var(--fs-16);
+}
+.services-list {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0 0 var(--s-4);
+}
+.service-card {
+  min-width: 0;
+  margin: 0;
+  padding: var(--s-4);
+}
+.service-card .section-heading {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+.service-card .pool-cell h3 {
+  font-size: var(--fs-16);
+}
+.service-card .pool-cell small {
+  font-family: var(--font-num);
+}
+/* Icon + one text run: the icon never wraps onto its own line. */
+.service-rule-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  font-size: var(--fs-13);
+}
+.service-rule-summary svg {
+  color: var(--quiet);
+}
+.service-message {
+  margin-top: var(--s-2);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+.service-editor {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+.service-empty {
+  padding: var(--s-4);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--r-panel);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.service-card .exit-trigger-control {
+  margin: var(--s-3) 0 0;
+}
+.service-card .review-details,
+.services-status .review-details {
+  background: transparent;
+}
+
+/* Connections, diagnostics */
+.connections-health {
+  margin: var(--s-3) 0;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+}
+.connections-health .section-heading {
+  min-height: 0;
+  padding: 0;
+}
+.health-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: var(--s-3) 0;
+}
+.health-grid > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.health-grid strong {
+  font-family: var(--font-num);
+  font-size: var(--fs-13);
+}
+.health-grid small,
+.connections-health > small {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.rpc-diagnostics {
+  margin: var(--s-3) 0;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+}
+.execution-diagnostics {
+  padding: var(--s-4);
+}
+.execution-diagnostics .section-heading {
+  min-height: 0;
+  padding: 0;
+}
+.execution-diagnostics .field-label > span {
+  align-self: flex-start;
+  margin-top: 0;
+  color: inherit;
+  font-family: var(--font-ui);
+}
+.execution-diagnostics p {
+  margin: var(--s-3) 0;
+  line-height: 1.55;
+}
+.execution-diagnostics .table-wrap {
+  overflow-x: auto;
+}
+.execution-diagnostics .table-wrap + .table-wrap {
+  margin-top: var(--s-3);
+}
+.transaction-timing {
+  margin-top: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.transaction-timing dl {
+  margin: var(--s-2) 0;
+}
+.transaction-timing dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin: 4px 0;
+}
+.transaction-timing dd {
+  font-family: var(--font-num);
+  white-space: nowrap;
+}
+.transaction-timing p {
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+  .health-grid {
+    grid-template-columns: 1fr;
+  }
+  .services-status,
+  .service-card,
+  .execution-diagnostics {
+    padding: var(--s-3);
+  }
+}
+
+/* Services filter: one row on phones, scrolls instead of wrapping. */
+@media (max-width: 640px) {
+  .segmented.service-filter {
+    display: flex;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .segmented.service-filter button {
+    flex: 1 0 auto;
+  }
+}
+/* Manual removal of a paused/ended rule: inline confirmation step. */
+.rule-remove {
+  display: inline-flex;
+}
+.rule-remove-confirm {
+  display: grid;
+  gap: var(--s-1);
+  width: 100%;
+  padding: var(--s-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-panel);
+  background: var(--warn-soft);
+  font-size: var(--fs-13);
+}
+.rule-remove-confirm > span {
+  font-weight: 600;
+}
+.rule-remove-confirm > small {
+  color: var(--muted);
+}
+.rule-remove-confirm .service-actions {
+  margin-top: var(--s-2);
+}
+/* Rules archived because their position closed (purged after 7 days). */
+.services-ended {
+  margin: 0 0 var(--s-4);
+}
+.services-ended-list {
+  display: grid;
+  gap: 0;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.services-ended-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--rule);
+}
+.services-ended-list .pool-cell {
+  min-width: 0;
+}
+.services-ended-list .pool-cell h3 {
+  font-size: var(--fs-14);
+}
+.services-ended-list .pool-cell small {
+  font-family: var(--font-num);
+}
+.services-ended-meta {
+  display: grid;
+  justify-items: end;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+.services-ended-meta small {
+  font-family: var(--font-num);
+  color: var(--quiet);
+}
+.services-ended-list .rule-remove-confirm {
+  grid-column: 1 / -1;
+}
+.services-ended-list > li:has(.rule-remove-confirm) .services-ended-meta {
+  display: none;
+}
+@media (max-width: 640px) {
+  .services-ended-list > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .services-ended-meta {
+    grid-column: 1;
+    justify-items: start;
+  }
+  .services-ended-list .rule-remove {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* RPC credits (rpc-credits.tsx): red banner on every page, Sistema card. */
+.notice.rpc-credits-banner {
+  border-color: var(--loss-line);
+  --tone: var(--loss);
+  background: var(--loss-soft);
+  color: var(--text);
+}
+.notice.rpc-credits-banner > svg,
+.notice.rpc-credits-banner strong {
+  color: var(--loss);
+}
+/* Visual pass A: a Sistema card like Engine and Cofre (.panel
+   .engine-panel: icon, title, the action on the right). */
+.rpc-credits-panel > p {
+  margin: var(--s-2) 0 0;
+}
+.rpc-credits-panel.alerting {
+  border-color: var(--loss-line);
+  background: var(--loss-soft);
+}
+.rpc-credits-head > .button {
+  margin-left: auto;
+}
+.rpc-credits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s-2) var(--s-4);
+  margin: var(--s-3) 0;
+}
+.rpc-credits-grid dt {
+  color: var(--muted, inherit);
+  font-size: var(--fs-13);
+}
+.rpc-credits-grid dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rpc-credits-grid dd.loss,
+.rpc-credits-alert {
+  color: var(--loss);
+  font-weight: var(--w-medium);
+}
+.rpc-credits-note {
+  margin: var(--s-1) 0;
+  font-size: var(--fs-13);
+}
+.rpc-credits-form {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  max-width: 480px;
+}
+.rpc-credits-form label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-13);
+}
+.rpc-credits-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
