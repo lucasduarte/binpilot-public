@@ -84,7 +84,7 @@ Open [Settings](http://127.0.0.1:3000/settings). Changing protected credentials 
 | Solana RPC | The public endpoint is available initially. For frequent use, configure a dedicated endpoint on the intended network and monitor its quota. |
 | Jupiter | Prices, quotes and supported swap routes. Availability depends on the API key, wallet mode and session. |
 | Solana Tracker | Additional scanner data, including holder concentration and bundles where available. |
-| TwitterAPI.io | On-demand searches for token mentions and sentiment. |
+| Blipbird X search | Optional on-demand searches for token mentions and sentiment. |
 | Telegram, Discord and webhook | Optional alerts. Telegram commands require separate pairing. |
 | Claude Code | Optional manual reshape analysis from Performance. Review what you share before using an authenticated local CLI. |
 
@@ -98,7 +98,8 @@ Create `.env.local` only if needed. Use one `NAME=value` per line and restart th
 | `SOLANA_RPC_URL` | Solana RPC endpoint. |
 | `JUPITER_API_KEY` | Jupiter API key. |
 | `SOLANA_TRACKER_API_KEY` | Solana Tracker key. |
-| `TWITTERAPI_IO_KEY` | TwitterAPI.io key. |
+| `BLIPBIRD_API_KEY` | Server-only key for paid X sentiment searches. Takes precedence over the saved TwitterAPI.io key. Restart after setting it. |
+| `TWITTERAPI_IO_KEY` | Legacy TwitterAPI.io key. That service has shut down. The Settings field still stores only this legacy credential. |
 | `TERMINAL_DATA_DIR` | SQLite, settings, engine control and logs. Defaults to `data/` in the project folder. |
 | `TERMINAL_VAULT_PATH` | Optional absolute path for the encrypted vault. |
 | `BINPILOT_STATE_DIR` | Separate directory for Linux automatic unlock state. |

@@ -41,6 +41,7 @@ const envSchema = z.object({
     .refine(httpUrl)
     .catch("https://api.jup.ag"),
   JUPITER_API_KEY: optionalText.catch(undefined),
+  BLIPBIRD_API_KEY: optionalText.catch(undefined),
   TWITTERAPI_IO_KEY: optionalText.catch(undefined),
   SOLANA_TRACKER_API_KEY: optionalText.catch(undefined),
   TERMINAL_DATA_DIR: optionalText.catch(undefined),

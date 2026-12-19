@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { createHash } from "node:crypto";
-import { runtimeSettings } from "./runtime-config";
+import { runtimeSettings, serverEnv } from "./runtime-config";
 import { JsonReadCache } from "./read-json";
 export interface SentimentPost {
   id: string;
@@ -152,16 +152,24 @@ export function analyzeTweets(
     posts,
   };
 }
+function sentimentReader() {
+  const blipbirdKey = serverEnv().BLIPBIRD_API_KEY;
+  return blipbirdKey ? { blipbirdKey } : runtimeSettings().twitterApiKey;
+}
+
 export async function readSentiment(
   mint: string,
   symbol: string,
-  key: string,
+  reader: string | { blipbirdKey: string },
   fetcher: typeof fetch = fetch,
 ) {
-  if (!key) throw new Error("Configure a chave twitterapi.io nos settings.");
+  const legacy = typeof reader === "string";
+  const key = legacy ? reader : reader.blipbirdKey;
+  if (!key) throw new Error("Configure BLIPBIRD_API_KEY no servidor.");
   const query = `("${mint}" OR ($${symbol} solana)) since_time:${Math.floor(Date.now() / 1000) - 86400} -filter:retweets`;
   const url = new URL(
-    "https://api.twitterapi.io/twitter/tweet/advanced_search",
+    "/twitter/tweet/advanced_search",
+    legacy ? "https://api.twitterapi.io" : "https://api.blipbird.com",
   );
   url.searchParams.set("query", query);
   url.searchParams.set("queryType", "Latest");
@@ -176,6 +184,8 @@ export async function readSentiment(
   } catch {
     throw new Error("Não foi possível consultar o Twitter. Tente novamente.");
   }
+  if (legacy && response.status === 410)
+    throw new Error("TwitterAPI.io foi encerrado. Configure BLIPBIRD_API_KEY no servidor.");
   if (!response.ok)
     throw new Error(
       response.status === 429
@@ -188,6 +198,8 @@ export async function readSentiment(
   } catch {
     throw new Error("Resposta do Twitter inválida.");
   }
+  if (data?.error || data?.status === "error" || data?.status === "failed")
+    throw new Error("Falha na busca de sentimento. Confira a chave e os créditos.");
   if (!data || !Array.isArray(data.tweets))
     throw new Error("Resposta do Twitter inválida.");
   return analyzeTweets(mint, symbol, data.tweets, query);
@@ -202,7 +214,7 @@ const cache = new JsonReadCache(async <T>(id: string) => {
     return (await readSentiment(
       mint,
       symbol,
-      runtimeSettings().twitterApiKey,
+      sentimentReader(),
     )) as T;
   } finally {
     active--;
@@ -213,7 +225,7 @@ export async function tokenSentiment(mint: string, symbol: string) {
   if (!/^[A-Za-z0-9_]{1,24}$/.test(symbol))
     throw new Error("Ticker inválido para busca. Use letras e números.");
   const id = createHash("sha256")
-    .update(runtimeSettings().twitterApiKey)
+    .update(JSON.stringify(sentimentReader()))
     .digest("hex");
   return cache.get<TokenSentiment>(`${id}:${mint}:${symbol}`, 300000);
 }
