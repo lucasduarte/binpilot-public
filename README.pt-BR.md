@@ -6,7 +6,7 @@
 
 Terminal local em português e inglês para acompanhar pools e gerenciar posições de liquidez da Meteora DLMM na Solana. O painel roda no navegador. O motor roda no seu computador e mantém as automações enquanto a aba estiver fechada.
 
-**Versão 1.2.1** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
+**Versão 1.2.2** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
 
 > [!WARNING]
 > A rede padrão é **Solana mainnet-beta**. Operações assinadas podem movimentar fundos reais. O simulador é uma tela separada. Comece explorando o scanner, confira os endereços dos tokens e use uma carteira dedicada antes de ativar qualquer estratégia. Não há garantia de execução, preço, retorno ou recuperação de fundos.

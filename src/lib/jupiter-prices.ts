@@ -6,6 +6,7 @@ import {
   jupiterFetch,
   jupiterOriginDeferrable,
 } from "./jupiter-budget";
+import { SAME_MOMENT_SLOTS, slotsIn } from "./slot-time";
 import type { JupiterOrigin, PnlPriceEvidence } from "./types";
 
 export type MarketPrices = Record<
@@ -24,9 +25,9 @@ const pending = new Map<string, Promise<PriceResult>>();
  * neither kept nor handed to a caller that is not deferred (the TP/SL
  * monitor may ask for the same mints). */
 const deferred = new WeakSet<PriceResult>();
-// Conservative slot ceiling (~150 s at the 200 ms target), independent of
-// the request's age in wall time and the tighter exit trigger checks.
-export const MAX_PRICE_AGE_SLOTS = 750;
+// Oldest price a value is shown with (about 5 min), independent of the
+// request's age in wall time and the tighter exit trigger checks.
+export const MAX_PRICE_AGE_SLOTS = slotsIn(5 * 60_000);
 
 // Jupiter blockId is a Solana slot. Compare it with the portfolio's actual RPC
 // snapshot, never with the request's wall-clock timestamp or an estimated slot.
@@ -43,7 +44,7 @@ export function verifiedMarketPrices(
     const status =
       age === undefined
         ? ("unverified" as const)
-        : age > MAX_PRICE_AGE_SLOTS || age < -150
+        : age > MAX_PRICE_AGE_SLOTS || age < -SAME_MOMENT_SLOTS
           ? ("stale" as const)
           : ("fresh" as const);
     if (status === "fresh") accepted[mint] = price;

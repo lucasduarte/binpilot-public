@@ -71,7 +71,7 @@ export function createExitSettle(service: ExitService) {
     // while a transaction of it that was already SENT may still land: bytes
     // signed and never sent, an expired or incomplete claim hold nothing.
     // Worst case: that transaction's blockhash expiring at finalized
-    // commitment (about 150 slots plus finality, ~75 s) plus this
+    // commitment (150 blocks, some 32 s, plus finality) plus this
     // monitor's next read (up to 10 s); a transaction that lands ends the
     // wait at the next read.
     // The deposit that reinvests what such a claim brought is judged the

@@ -64,6 +64,17 @@ import { COMPUTE_LIMIT_HINT } from "./compute-limit";
 import { logSwallowed } from "./diagnostic-log";
 export const exceededComputeMeter = (value: { logs?: string[] | null }) =>
   !!value.logs?.some((line) => line.includes("exceeded CUs meter"));
+/** The compute budget of a queued step, measured with the others before the
+ * first left, fell short in the simulation of its exact bytes. Nothing of it
+ * was sent: it is measured again on its own, once, neither a pause nor a
+ * renewal. A step measured on its own is refused as always. */
+export const budgetFellShort = (
+  step: Pick<TxStep, "status" | "submittedAt" | "error" | "metrics">,
+) =>
+  !!step.metrics?.measuredInQueue &&
+  step.status === "failed" &&
+  !step.submittedAt &&
+  /exceeded CUs meter|ComputationalBudgetExceeded/.test(step.error || "");
 
 // Swap legs (Jupiter routes, Meteora zap swaps) can take a different route
 // or tick path between simulation and execution, so they get a wider margin:
@@ -437,6 +448,7 @@ export async function optimizeStep(
     // simulation; an external measurement (bundle/atomic builder) cannot.
     simulationBlockhash: measured ? undefined : step.blockhash,
     optimizedAt: new Date().toISOString(),
+    measuredInQueue: undefined,
   };
 }
 
@@ -583,6 +595,7 @@ async function optimizeProtective(
     simulationSlot: sim.context.slot,
     simulationBlockhash: step.blockhash,
     optimizedAt: new Date().toISOString(),
+    measuredInQueue: undefined,
   };
   return true;
 }

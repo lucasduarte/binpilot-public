@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { SAME_MOMENT_SLOTS } from "./slot-time";
 import { SOL } from "./tokens";
 import { quoteOfPool, type Quote } from "./quote";
 import {
@@ -186,7 +187,7 @@ function receiptPrice(receipt: LedgerEvent, mint: string) {
     !Number.isSafeInteger(receipt.slot) ||
     !Number.isSafeInteger(price.blockId) ||
     price.blockId <= 0 ||
-    Math.abs(receipt.slot! - price.blockId) > 150 ||
+    Math.abs(receipt.slot! - price.blockId) > SAME_MOMENT_SLOTS ||
     !Number.isFinite(price.usd) ||
     price.usd <= 0
   )
@@ -209,9 +210,6 @@ type EpisodeBlock = {
  * in: the deposits): the last resort of a block's SOL figures, an estimate
  * (it averages the flow's whole life). */
 type FlowSolRates = { out?: Decimal; in?: Decimal };
-/** Two slots this far apart are not the same moment (receiptPrice). */
-const SAME_MOMENT_SLOTS = 150;
-
 /** Each block's SOL price: its own (its receipt, or SOL it moved alone), else
  * the one of the nearest block of the same episode that has one: an estimate
  * past SAME_MOMENT_SLOTS (a stop and a resume hours apart). */

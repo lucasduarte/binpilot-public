@@ -199,7 +199,7 @@ export function JitoTipFields({
       </label>
       <small>
         {uiText(
-          "Mais rápido; a cópia pelo RPC não tem a proteção MEV do Jito.",
+          "Mais rápido; a cópia pelo RPC não tem a proteção MEV do Jito. Desligado, uma operação de várias transações vai em um lote só do Jito, que espera a validade acabar se perder o leilão.",
         )}
       </small>
     </>

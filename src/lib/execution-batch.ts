@@ -182,6 +182,46 @@ async function renewedTip(op: Operation, remaining: TxStep[]) {
     return undefined;
   return next;
 }
+/** Compute units of the next dependent transactions, simulated in order in
+ * one bank, so that all of them are budgeted and signed together: each one
+ * then leaves as soon as its predecessor lands (after the simulation of its
+ * exact bytes), with nothing to rebuild or sign again. Undefined when it does
+ * not apply or the provider does not answer in time: only an improvement.
+ * - An exit of a TP/SL never waits for it, nor trades the priority its own
+ *   simulation proves (protective-priority.ts) for an ordinary budget. The
+ *   signatures of a reshape or a manual move are replaced only by proof.
+ * - With the RPC copy on, two transactions gain nothing from it. */
+export async function measureQueue(op: Operation, remaining: TxStep[]) {
+  const selected = remaining.slice(0, 5);
+  if (
+    op.input.action === "reshape" ||
+    op.input.exitRuleId ||
+    op.input.manualReposition ||
+    op.delivery?.transport !== "jito" ||
+    (op.details.v1Execution && selected[0].index === 0) ||
+    !op.details.optimizedExecution ||
+    op.details.parallelOpening ||
+    selected.length < (jitoRpcFanout(op) ? 3 : 2)
+  )
+    return undefined;
+  const floor = contextFloor(op);
+  const results = await simulateDeliveryBundle(
+    selected.map((step) => step.transaction),
+    { verifySignatures: false, minContextSlot: floor, timeoutMs: 2000 },
+  ).catch((error) => (logSwallowed("execution:measureQueue", error), null));
+  if (
+    !results?.every(
+      (entry) =>
+        Number.isSafeInteger(entry.unitsConsumed) && entry.unitsConsumed! > 0,
+    )
+  )
+    return undefined;
+  return selected.map((step, index) => ({
+    step,
+    unitsConsumed: results[index].unitsConsumed!,
+    slot: results[index].slot ?? floor,
+  }));
+}
 export function prepareOpeningBatch(
   ...args: Parameters<typeof prepareOpeningBatchMeasured>
 ) {
@@ -415,6 +455,9 @@ async function prepareOpeningBatchMeasured(
       tipCapped: tipRaise.capped,
     };
   }
+  const measuredQueue = options.deferChecksUntilSigned
+    ? measureQueue(op, remaining)
+    : undefined;
   // Only the in-process signer opts into deferral. Its submission always checks
   // fresh funding and simulates the exact signed bytes immediately before send.
   // Public preparation keeps the standalone unsigned preview simulation.
@@ -423,6 +466,7 @@ async function prepareOpeningBatchMeasured(
     op.details.optimizedExecution &&
     !(op.details.v1Execution && first.index === 0) &&
     (!first.metrics?.optimizedAt ||
+      first.metrics.measuredInQueue ||
       Date.now() - Date.parse(first.metrics.optimizedAt) > 15000)
   )
     await optimizeStep(op, first, c);
@@ -437,47 +481,28 @@ async function prepareOpeningBatchMeasured(
             .map((step) => optimizeStep(op, step, c)),
         );
     }
-    if (
-      op.input.action !== "reshape" &&
-      op.delivery?.transport === "jito" &&
-      !(op.details.v1Execution && first.index === 0) &&
-      op.details.optimizedExecution
-    ) {
-      const selected = remaining.slice(0, 5);
-      // Measure the dependent queue in one bank before local signing. Its final
-      // signed bytes are independently simulated in advanceJitoBundle.
-      const measurements =
-        selected.length > 1
-          ? await simulateDeliveryBundle(
-              selected.map((step) => step.transaction),
-              { verifySignatures: false, minContextSlot: contextFloor(op) },
-            ).catch(
-              (error) => (
-                logSwallowed("execution:prepareOpeningBatchMeasured", error),
-                null
-              ),
-            )
-          : null;
-      if (
-        measurements?.every(
-          (entry) =>
-            Number.isSafeInteger(entry.unitsConsumed) &&
-            entry.unitsConsumed! > 0,
-        )
-      )
-        // Independent per-step budgets (fee samples, local fee): no ordering.
-        await Promise.all(
-          selected.map(async (step, index) => {
-            await optimizeStep(op, step, c, {
-              unitsConsumed: measurements[index].unitsConsumed!,
-              slot: measurements[index].slot ?? contextFloor(op),
-            });
+    const measured = await measuredQueue;
+    if (measured)
+      // The first keeps the budget of its own simulation, made just above:
+      // it is sent without another one (recentlySimulated). The others are
+      // independent (fee samples, local fee): no ordering. One that cannot be
+      // budgeted here is refreshed after its predecessor lands, as always.
+      await Promise.all(
+        measured.map(async ({ step, unitsConsumed, slot }) => {
+          if (step === first && recentlySimulated(op, first)) return;
+          try {
+            await optimizeStep(op, step, c, { unitsConsumed, slot });
+            if (step !== first) step.metrics!.measuredInQueue = true;
             step.simulation = "passed";
-          }),
-        );
-    }
+          } catch (error) {
+            logSwallowed("execution:prepareOpeningBatchMeasured", error);
+          }
+        }),
+      );
   }
   if (!options.deferChecksUntilSigned) {
+    // A wallet approves these bytes as they are: no job re-signs them.
+    for (const step of remaining) delete step.metrics?.measuredInQueue;
     await assertDepositFunding(op, c);
     const pool =
       op.input.action === "reshape" &&
@@ -731,7 +756,13 @@ async function advanceOpeningBatchMeasured(
   }
   const before = structuredClone(op);
   const c = rpc();
+  // Budgeted with the queue or not, a successor leaves only by the hand of
+  // this operation's recovery job: a paused recovery or an engine restart
+  // must not go on by itself.
+  const withoutJob =
+    !!step.metrics?.measuredInQueue && !recoveryJobActive(op.id);
   if (
+    !withoutJob &&
     op.input.action !== "reshape" &&
     op.delivery?.transport === "jito" &&
     !(op.details.v1Execution && step.index === 0) &&
@@ -753,7 +784,7 @@ async function advanceOpeningBatchMeasured(
     op.details.optimizedExecution &&
     !op.input.exitRuleId &&
     (op.localExecution || op.recovery?.state === "running") &&
-    !step.metrics?.optimizedAt
+    (withoutJob || !step.metrics?.optimizedAt)
   ) {
     if (recoveryJobActive(op.id)) return op;
     unsentSuccessor = true;
@@ -1077,6 +1108,10 @@ async function advanceJitoBundle(
   if (
     first < 0 ||
     op.steps[first].status !== "signed" ||
+    // A bundle travels through Jito alone: one that loses its auction only
+    // ends with the blockhash. With "Enviar também pelo RPC" on, each
+    // transaction goes through both paths instead, one after another.
+    jitoRpcFanout(op) ||
     !runtimeSettings().bundleSimulationRpc
   )
     return null;
@@ -1085,7 +1120,12 @@ async function advanceJitoBundle(
     selected.length < 2 ||
     selected.some((s) => s.status !== "signed" || s.submittedAt) ||
     ((op.localExecution || op.recovery?.state === "running") &&
-      selected.some((s) => !s.metrics?.optimizedAt))
+      selected.some((s) => !s.metrics?.optimizedAt)) ||
+    // Signed a while ago and never sent, with no recovery job on it (paused,
+    // or the engine restarted): its successors do not leave with the first.
+    (selected.some((s) => s.metrics?.measuredInQueue) &&
+      !recoveryJobActive(op.id) &&
+      Date.now() - Date.parse(selected[0].metrics?.optimizedAt || "") > 15000)
   )
     return null;
   if (

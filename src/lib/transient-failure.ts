@@ -60,12 +60,12 @@ const HTTP_STATUS = /^(?:[a-z][a-z ]*: )?(408|429|50[0234]) /;
 /** A committed TP/SL exit that fails on these is never paused for it: the
  * same linked exit is tried again, ever more spaced (position-exit-policy
  * exitRetryDelayMs). A 429 waits seconds (rpc-scheduler rpcRetryDelay), a
- * blockhash lives 60 to 90 s and the proof that an attempt expired about two
- * minutes; past this window the provider is failing for long: the owner is
- * told it still is, and the pace drops to a minute. Ten minutes is also the
- * deadline of the automatic recovery of a signed operation, which bounds the
- * same failures of a protective exit there (operation-recovery
- * startRecovery). */
+ * blockhash lives some 32 s (150 blocks) and the proof that an attempt
+ * expired takes longer; past this window the provider is failing for long:
+ * the owner is told it still is, and the pace drops to a minute. Ten minutes
+ * is also the deadline of the automatic recovery of a signed operation,
+ * which bounds the same failures of a protective exit there
+ * (operation-recovery startRecovery). */
 export const TRANSIENT_WINDOW_MS = 10 * 60_000;
 export type TransientStreak = { count: number; since: number };
 export const nextTransientStreak = (

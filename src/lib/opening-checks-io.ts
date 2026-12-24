@@ -30,6 +30,7 @@ import {
   poolQualityFlags,
   riskyExtensionKinds,
 } from "./pool-quality";
+import { SAME_MOMENT_SLOTS } from "./slot-time";
 import { MAJOR_MINTS } from "./tokens";
 import type { TokenInsight } from "./token-market";
 import type {
@@ -143,7 +144,7 @@ const usable = (
   price.usd > 0 &&
   // Its age is told by the pool's own clock read: without it, unknown.
   slot !== undefined &&
-  slot - price.blockId >= -150 &&
+  slot - price.blockId >= -SAME_MOMENT_SLOTS &&
   slot - price.blockId <= POOL_PRICE_OPENING_MAX_AGE_SLOTS;
 export const openingMarketPrices = async (mints: string[]) =>
   (await jupiterPrices(mints, { origin: "opening" })).prices;

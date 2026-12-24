@@ -4798,7 +4798,7 @@
   "mais o que já foi coletado, menos o que foi aportado, nos preços da": "plus what was already claimed, minus what was deposited, at the prices",
   "Mais opções": "More options",
   "mais perto, centrado no preço agora": "closer, centered on the price now",
-  "Mais rápido; a cópia pelo RPC não tem a proteção MEV do Jito.": "Faster; the copy sent through the RPC does not have Jito's MEV protection.",
+  "Mais rápido; a cópia pelo RPC não tem a proteção MEV do Jito. Desligado, uma operação de várias transações vai em um lote só do Jito, que espera a validade acabar se perder o leilão.": "Faster; the copy sent through the RPC does not have Jito's MEV protection. When off, an operation with several transactions goes as one Jito-only bundle, which waits until it expires if it loses the auction.",
   "Mais rápido; depende do status informado pelo Jito.": "Faster; depends on the status reported by Jito.",
   "Mais recentes": "Latest",
   "mais recentes primeiro": "newest first",

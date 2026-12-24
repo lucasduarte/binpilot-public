@@ -31,6 +31,7 @@ import {
   protectiveCapLamports,
   protectiveLamportRefusal,
 } from "./protective-priority";
+import { budgetFellShort } from "./transaction-optimization";
 import { notify } from "./notify";
 import { attentionFooter, operationResumable } from "./telegram-menu";
 import type { Operation, PositionExitRule, RangeFollowRule } from "./types";
@@ -1192,7 +1193,8 @@ export async function recoveryCycle(
         /Simulação recusada/.test(rejected.error || "") &&
         !/BlockhashNotFound|AccountInUse/.test(rejected.error || "") &&
         !isContextLag(rejected.error) &&
-        !protectiveLamportRefusal(advanced, rejected)
+        !protectiveLamportRefusal(advanced, rejected) &&
+        !budgetFellShort(rejected)
       ) {
         const retry = await tryPriceRetry(advanced);
         if (retry) return retry;
@@ -1248,11 +1250,13 @@ export async function recoveryCycle(
   if (isFeesAboveClaim(op) && !next.submittedAt)
     return setState(op, "stopped", notRenewed(op));
   // Only replacing a signature spends a renewal. A tail never sent
-  // (refreshed early) costs none, nor does a step whose renewal already
+  // (refreshed early, or short of the budget measured with the queue) costs
+  // none, nor does a step whose renewal already
   // cleared its signature and then failed to prepare (an RPC failure) before
   // signing another one: retrying that preparation replaces nothing.
   const spends =
     !freshTail &&
+    !budgetFellShort(next) &&
     op.steps.some((step) => step.status !== "confirmed" && !!step.signature);
   if (spends && (op.recovery?.renewals || 0) >= maxRenewals)
     return setState(
@@ -1311,7 +1315,8 @@ export async function recoveryCycle(
   } else if (
     next.status === "failed" &&
     !/BlockhashNotFound|AccountInUse/.test(next.error || "") &&
-    !protectiveLamportRefusal(op, next)
+    !protectiveLamportRefusal(op, next) &&
+    !budgetFellShort(next)
   ) {
     const retry = await tryPriceRetry(op);
     if (retry) return retry;

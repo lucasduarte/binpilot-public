@@ -1,11 +1,11 @@
 import type { Connection } from "@solana/web3.js";
+import { SLOT_MS } from "./slot-time";
 import { contextFloor, RpcContextLag } from "./transaction-rpc";
 import type { Operation, TxStep } from "./types";
 
 // Only for estimating the time still needed. Neither wall time nor an
 // estimate of slot duration proves that an earlier signature has expired.
 type HeightReader = Pick<Connection, "getBlockHeight">;
-const TARGET_SLOT_MS = 200;
 const history = new WeakMap<
   HeightReader,
   { wallet: number[]; vault: number[]; delivery: number[] }
@@ -58,7 +58,7 @@ export function requiredBlockMargin(
   // Do not assume Jito will bundle: it can fall back to ordered submissions.
   // Bound outliers so a single slow batch cannot permanently block signing.
   const delivery = Math.min(15_000, rounds * p95(times?.delivery, 600));
-  return Math.ceil((sign + delivery + 600) / TARGET_SLOT_MS);
+  return Math.ceil((sign + delivery + 600) / SLOT_MS);
 }
 
 /** Jupiter's quoted sending height can be earlier than our deliberately
@@ -121,9 +121,7 @@ export function checkSigningWindow(
 ) {
   const margin = requiredBlockMargin(c, op, steps.length, phase);
   const remaining = blocksRemaining(steps, reading.height);
-  const elapsed = Math.ceil(
-    (performance.now() - reading.started) / TARGET_SLOT_MS,
-  );
+  const elapsed = Math.ceil((performance.now() - reading.started) / SLOT_MS);
   if (remaining < 0)
     throw new RpcContextLag(
       "O lote expirou durante a assinatura. Nenhuma transação foi enviada. Prepare um plano atualizado.",

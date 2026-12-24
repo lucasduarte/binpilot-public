@@ -126,6 +126,7 @@ async function jsonRpc(
     nonBlocking?: boolean;
     protective?: boolean;
     queueSignal?: AbortSignal;
+    timeoutMs?: number;
   } = {},
 ) {
   const scheduler = new URL(url).hostname.endsWith(".block-engine.jito.wtf")
@@ -162,7 +163,7 @@ async function jsonRpc(
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
     };
     // Account for RPC traffic in the shared API quota. A signed POST is never
     // retried inside fetch: cancellation and chain status must be checked first.
@@ -519,22 +520,39 @@ export function rewriteJitoTip(
 }
 export async function simulateDeliveryBundle(
   transactions: string[],
-  options: { verifySignatures?: boolean; minContextSlot?: number } = {},
+  options: {
+    verifySignatures?: boolean;
+    minContextSlot?: number;
+    timeoutMs?: number;
+  } = {},
 ) {
   const url = runtimeSettings().bundleSimulationRpc;
   if (!url || transactions.length < 2) return null;
   try {
-    const result = await jsonRpc(url, "simulateBundle", [
-      { encodedTransactions: transactions },
-      {
-        transactionEncoding: "base64",
-        simulationBank: "confirmed",
-        skipSigVerify: options.verifySignatures === false,
-        replaceRecentBlockhash: false,
-        preExecutionAccountsConfigs: transactions.map(() => null),
-        postExecutionAccountsConfigs: transactions.map(() => null),
-      },
-    ]);
+    const result = await jsonRpc(
+      url,
+      "simulateBundle",
+      [
+        { encodedTransactions: transactions },
+        {
+          transactionEncoding: "base64",
+          // Never the bare word: the provider refuses it (-32602).
+          simulationBank: { commitment: { commitment: "confirmed" } },
+          skipSigVerify: options.verifySignatures === false,
+          replaceRecentBlockhash: false,
+          preExecutionAccountsConfigs: transactions.map(() => null),
+          postExecutionAccountsConfigs: transactions.map(() => null),
+        },
+      ],
+      {},
+      {},
+      options.timeoutMs
+        ? {
+            timeoutMs: options.timeoutMs,
+            queueSignal: AbortSignal.timeout(options.timeoutMs),
+          }
+        : {},
+    );
     const value = result?.value ?? result;
     const slot = Number(result?.context?.slot ?? value?.context?.slot);
     if (

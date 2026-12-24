@@ -1258,6 +1258,9 @@ export interface TxStep {
     blocksAtSubmit?: number;
     submitMarginBlocks?: number;
     optimizedAt?: string;
+    /** Budgeted with the queue before its predecessor left (measureQueue):
+     * only the operation's own recovery job sends it as signed. */
+    measuredInQueue?: boolean;
     sendMs?: number;
     confirmationMs?: number;
     confirmedAt?: string;

@@ -1,17 +1,19 @@
+import { DEFAULT_LANGUAGE } from "./default";
 import english from "./en.json";
 
 export type Language = "en" | "pt-BR";
 
-// The panel and the engine run in separate processes. SSR always starts in
-// English. Only the engine entry point selects an unattended language.
-let language: Language = "en";
+// The panel and the engine run in separate processes. SSR always starts in the
+// default. Only the engine entry point selects an unattended language.
+let language: Language = DEFAULT_LANGUAGE;
 export const currentLanguage = () => language;
 export const uiLocale = () => (language === "en" ? "en-US" : "pt-BR");
 export function setLanguage(next: Language) {
   language = next;
 }
 export function parseLanguage(value?: string | null): Language {
-  return /^pt(?:[-_]|$)/i.test(value ?? "") ? "pt-BR" : "en";
+  if (/^pt(?:[-_]|$)/i.test(value ?? "")) return "pt-BR";
+  return /^en(?:[-_]|$)/i.test(value ?? "") ? "en" : DEFAULT_LANGUAGE;
 }
 
 type Phrase = { key: string; value: string };

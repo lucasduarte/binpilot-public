@@ -14,6 +14,7 @@ import {
 } from "@solana/spl-token";
 import bs58 from "bs58";
 import type { LedgerEvent, Operation } from "./types";
+import { SAME_MOMENT_SLOTS } from "./slot-time";
 import { SOL } from "./tokens";
 import { jupiterPrices } from "./jupiter-prices";
 import { LBCLMM_PROGRAM_IDS } from "./sdk";
@@ -409,7 +410,7 @@ export async function executionPriceEvidence(
     if (
       price &&
       price.decimals === precision &&
-      Math.abs(price.blockId - tx.slot) <= 150
+      Math.abs(price.blockId - tx.slot) <= SAME_MOMENT_SLOTS
     )
       accepted[mint] = { usd: price.usd, blockId: price.blockId };
   }

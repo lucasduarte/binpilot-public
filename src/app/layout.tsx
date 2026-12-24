@@ -22,6 +22,7 @@ import "../components/position-exit-control.css";
 import "../components/automation-safety.css";
 import "../components/engine-status.css";
 import "../components/smart-wallets.css";
+import { DEFAULT_LANGUAGE } from "@/lib/i18n/default";
 import { LAYOUT_WIDTH_BOOT } from "@/lib/layout-width";
 
 export const metadata: Metadata = {
@@ -42,7 +43,7 @@ export default function RootLayout({
 }) {
   return (
     // The boot script may set data-width before React hydrates.
-    <html lang="en" suppressHydrationWarning>
+    <html lang={DEFAULT_LANGUAGE} suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: LAYOUT_WIDTH_BOOT }} />
         {children}

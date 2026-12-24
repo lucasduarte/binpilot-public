@@ -13,7 +13,7 @@ import { logSwallowed } from "./diagnostic-log";
  *
  * A bundle that the block engine reports as Failed ("all regions that
  * received it marked it failed and it was not forwarded") cannot land. The
- * renewal may then re-sign before the ~60-90s blockhash expiry, but only
+ * renewal may then re-sign before the blockhash expiry (some 32 s), but only
  * through this ordered proof, never on a single report:
  *
  * 1. Failed observed -> quarantine (persisted, compare-and-swap). From then

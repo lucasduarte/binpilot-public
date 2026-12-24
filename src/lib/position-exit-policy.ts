@@ -29,6 +29,7 @@ import {
   poolPriceConfirmed,
 } from "./pool-price";
 import { poolFees, poolTvl, poolVolume } from "./pool-volume";
+import { slotsIn } from "./slot-time";
 import { parseStored } from "./stored-schema";
 import type {
   ExitTriggerConfig,
@@ -40,7 +41,11 @@ import type {
 } from "./types";
 
 export const EXIT_MAX_OBSERVATION_AGE_MS = 30_000;
-export const EXIT_MAX_PRICE_AGE_SLOTS = 150;
+/** About 30 s, like the reading above: past it, the live price of the pool
+ * itself decides (pool-price.ts). It lasted a minute with 400 ms slots and
+ * stays at the shorter one on purpose: longer would let an older Jupiter
+ * price stand in for the pool's during a fall. */
+export const EXIT_MAX_PRICE_AGE_SLOTS = slotsIn(EXIT_MAX_OBSERVATION_AGE_MS);
 export const defaultExitTriggerLimits = {
   slippageBps: 100,
   priorityFeeLamports: DEFAULT_PRIORITY_FEE_LAMPORTS,

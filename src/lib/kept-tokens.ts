@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { SAME_MOMENT_SLOTS } from "./slot-time";
 import { SOL } from "./tokens";
 import { isSweepMint, keepSymbol, sweepAlwaysProtected } from "./keep-mints";
 import type { LedgerEvent, Operation, OperationInput } from "./types";
@@ -216,7 +217,7 @@ export function estimateKeptSol(
     const quote = event.pricesAtExecution?.[of];
     return quote &&
       event.slot &&
-      Math.abs(event.slot - quote.blockId) <= 150 &&
+      Math.abs(event.slot - quote.blockId) <= SAME_MOMENT_SLOTS &&
       Number.isFinite(quote.usd) &&
       quote.usd > 0
       ? new Decimal(quote.usd)

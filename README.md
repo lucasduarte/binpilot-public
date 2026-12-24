@@ -6,7 +6,7 @@
 
 Run a local terminal for Meteora DLMM liquidity positions on Solana. Scan pools, compare strategies, manage positions and track realized and unrealized PnL. The browser displays the dashboard. A separate engine runs on your computer, so enabled automations can keep working when the tab is closed.
 
-**v1.2.1** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
+**v1.2.2** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
 
 > [!WARNING]
 > The default network is **Solana mainnet-beta**. Signing a transaction can move real funds. Start with the scanner and the separate simulator. Verify token addresses and use a dedicated wallet before enabling a strategy. Execution, fill prices, returns and recovery are never guaranteed.

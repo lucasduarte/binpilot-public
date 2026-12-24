@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { MarketPrices } from "./jupiter-prices";
+import { HOUR_MS, SAME_MOMENT_SLOTS, slotsIn } from "./slot-time";
 import { SOL, USDC, USDT } from "./tokens";
 import type { PnlPriceEvidence, Position } from "./types";
 
@@ -9,9 +10,8 @@ export const POOL_PRICE_REFERENCE_MINTS: readonly string[] = [SOL, USDC, USDT];
 /** A take profit priced by the pool waits while the pool price is more than
  * this above the last price Jupiter knew for the token. */
 export const POOL_PRICE_TP_TOLERANCE_PERCENT = 10;
-/** Conservative slot ceiling for TP validation (~12 h at the 200 ms
- * target). A slot count alone cannot verify a wall-clock age. */
-export const POOL_PRICE_TP_REFERENCE_MAX_AGE_SLOTS = 216_000;
+/** Oldest Jupiter price still accepted as that reference (about 24 h). */
+export const POOL_PRICE_TP_REFERENCE_MAX_AGE_SLOTS = slotsIn(24 * HOUR_MS);
 /** Difference between a fresh Jupiter price and the pool price that is worth
  * a line in the monitor trail (Jupiter still prevails). */
 export const POOL_PRICE_DIVERGENCE_NOTICE_PERCENT = 10;
@@ -19,9 +19,9 @@ export const POOL_PRICE_DIVERGENCE_NOTICE_PERCENT = 10;
  * an opening (opening-checks.ts): informational, never a refusal. */
 export const POOL_PRICE_OPENING_NOTICE_PERCENT =
   POOL_PRICE_DIVERGENCE_NOTICE_PERCENT;
-/** Oldest Jupiter price the review compares (~30 min at the 200 ms target):
+/** Oldest Jupiter price the review compares the pool with (about 1 h):
  * older, the market price is unknown there. */
-export const POOL_PRICE_OPENING_MAX_AGE_SLOTS = 9_000;
+export const POOL_PRICE_OPENING_MAX_AGE_SLOTS = slotsIn(HOUR_MS);
 
 /** A protective exit on a pool price more than this below the last Jupiter
  * price (or with no Jupiter price to compare) must persist before selling. */
@@ -215,7 +215,7 @@ function lastJupiterUsd(entry: PnlPriceEvidence) {
     last.usd > 0 &&
     typeof last.ageSlots === "number" &&
     Number.isFinite(last.ageSlots) &&
-    last.ageSlots >= -150 &&
+    last.ageSlots >= -SAME_MOMENT_SLOTS &&
     last.ageSlots <= POOL_PRICE_TP_REFERENCE_MAX_AGE_SLOTS
     ? last.usd
     : undefined;

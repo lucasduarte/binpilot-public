@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { SAME_MOMENT_SLOTS } from "./slot-time";
 import { SOL } from "./tokens";
 import { keepsMint } from "./kept-tokens";
 import type { LedgerEvent, Operation, TxStep } from "./types";
@@ -9,12 +10,12 @@ const numeric = (v: string) => {
   if (!n.isFinite()) throw new Error("Valor inválido no recibo.");
   return n;
 };
-/** A receipt's own USD quote of a mint, when contemporary (within 150 slots). */
+/** A receipt's own USD quote of a mint, when contemporary. */
 export function receiptPrice(event: LedgerEvent, mint: string) {
   const quote = event.pricesAtExecution?.[mint];
   return quote &&
     event.slot &&
-    Math.abs(event.slot - quote.blockId) <= 150 &&
+    Math.abs(event.slot - quote.blockId) <= SAME_MOMENT_SLOTS &&
     Number.isFinite(quote.usd) &&
     quote.usd > 0
     ? new Decimal(quote.usd)

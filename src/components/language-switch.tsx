@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { DEFAULT_LANGUAGE } from "@/lib/i18n/default";
 import {
   currentLanguage,
   parseLanguage,
@@ -16,7 +17,7 @@ function subscribe(update: () => void) {
     listeners.delete(update);
   };
 }
-const serverLanguage = (): Language => "en";
+const serverLanguage = (): Language => DEFAULT_LANGUAGE;
 function apply(value: string | null) {
   const next = parseLanguage(value);
   document.documentElement.lang = next;

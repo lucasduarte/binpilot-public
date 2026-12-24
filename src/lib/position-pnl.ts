@@ -34,6 +34,7 @@ import {
   verifiedMarketPrices,
   type MarketPrices,
 } from "./jupiter-prices";
+import { SAME_MOMENT_SLOTS } from "./slot-time";
 import { logSwallowed } from "./diagnostic-log";
 
 const quantity = z.string().refine((v) => {
@@ -799,7 +800,7 @@ function flowSol(event: IndexedPositionEvent, receipt?: LedgerEvent) {
     !Number.isFinite(price.usd) ||
     price.usd <= 0 ||
     !Number.isSafeInteger(price.blockId) ||
-    Math.abs(price.blockId - event.slot) > 150
+    Math.abs(price.blockId - event.slot) > SAME_MOMENT_SLOTS
   )
     return undefined;
   return new Decimal(event.totalUsd).div(price.usd).toFixed();
