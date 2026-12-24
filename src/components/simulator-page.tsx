@@ -6,6 +6,9 @@ import { Flask, MagicWand, PlusCircle } from "@phosphor-icons/react";
 import { api } from "@/lib/terminal-api";
 import { parseSimulatorLink } from "@/lib/opening-bridge";
 import { SavedStrategiesPicker } from "./saved-strategies-picker";
+import { DecimalField } from "./decimal-field";
+import { PoolChoice } from "./pool-choice";
+import { usePoolSearch } from "./use-pool-search";
 import { strategies, strategyLabels } from "@/lib/strategies";
 import {
   SIM_DAYS,
@@ -37,8 +40,8 @@ import {
   simTone,
 } from "./simulator-charts";
 
-/** The Simulador page (Scanner › Simulador, owner 12/12, after HawkFi's
- * Lab): a pool, a period and a strategy; "Simular" replays it over the
+/** The Simulador page:
+ * a pool, a period and a strategy; "Simular" replays it over the
  * pool's 5-minute candles (simulator.ts) against the same range left alone
  * and against holding the tokens; "Otimizar" tries the ranges, shapes and
  * rebalance rules of the same side and ranks them. The data is read once per
@@ -52,6 +55,8 @@ const REBALANCE_LABELS: Record<SimRebalance, string> = {
 };
 const WAITS = [0, 5, 15, 30, 60];
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+/** Pools of a search listed under the field. */
+const FOUND_POOLS = 8;
 const DAY_LABELS: Record<SimDays, string> = {
   1: "1 dia",
   3: "3 dias",
@@ -105,7 +110,11 @@ export function SimulatorPage({
    * strategy (opening-bridge.ts); the amount and the review stay there. */
   onOpen?: (address: string, strategy: SimStrategy) => void;
 }) {
+  // The chosen pool, and what the field says: a name being searched, the
+  // name of the pool picked from the list, or an address pasted whole.
   const [address, setAddress] = useState("");
+  const [text, setText] = useState("");
+  const [searching, setSearching] = useState(false);
   const [days, setDays] = useState<SimDays>(3);
   const [deposit, setDeposit] = useState("10");
   const [strategy, setStrategy] = useState<SimStrategy>(SIM_DEFAULT);
@@ -119,19 +128,46 @@ export function SimulatorPage({
   // run at once (the Nova posição's "Simular": simulatorHref).
   useEffect(() => {
     const link = parseSimulatorLink(window.location.search);
-    if (link.address) setAddress(link.address);
+    if (link.address) {
+      setAddress(link.address);
+      setText(link.address);
+    }
     if (link.strategy) setStrategy(link.strategy);
     if (link.run && link.address && link.strategy)
       void run("simulate", link.strategy, link.address);
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const key = `${address.trim()}:${days}`;
+  // The Scanner's own search, without its filters: a pool the owner names
+  // is found whatever its size.
+  const term = text.trim();
+  const listed = searching && term.length >= 2;
+  const search = usePoolSearch(
+    term,
+    "volume_24h:desc",
+    0,
+    "{}",
+    "degen",
+    "",
+    !hidden && listed,
+  );
+  function clearRuns() {
+    setResult(undefined);
+    setRanked(undefined);
+  }
+  function pick(pool: { address: string; name: string }) {
+    setAddress(pool.address);
+    setText(pool.name);
+    setSearching(false);
+    setProblem("");
+    clearRuns();
+  }
+  const key = `${address}:${days}`;
   const input = data?.key === key ? data.input : undefined;
   const names = input
     ? { quote: simUnit(input.pool), token: simToken(input.pool).symbol }
     : { quote: "SOL", token: "token" };
-  const quoteWord = names.quote === "US$" ? "dólar" : names.quote;
+  const quoteWord = names.quote === "USD" ? "dólar" : names.quote;
   const bins = useMemo(() => {
     if (!input || strategyProblem(strategy, input.pool)) return undefined;
     return planBins(poolPlan(strategy, input.pool));
@@ -140,9 +176,9 @@ export function SimulatorPage({
     setStrategy((old) => ({ ...old, ...patch }));
   };
 
-  async function load(pool = address.trim()): Promise<SimInput | undefined> {
+  async function load(pool = address): Promise<SimInput | undefined> {
     if (!ADDRESS.test(pool)) {
-      setProblem("Cole o endereço de uma pool DLMM da Meteora.");
+      setProblem("Escolha uma pool da lista ou cole o endereço dela.");
       return undefined;
     }
     const key = `${pool}:${days}`;
@@ -153,6 +189,7 @@ export function SimulatorPage({
         `simulator?address=${encodeURIComponent(pool)}&days=${days}`,
       );
       setData({ key, input: read });
+      setSearching(false);
       return read;
     } catch (error) {
       const message =
@@ -212,8 +249,8 @@ export function SimulatorPage({
           "Teste uma estratégia nas velas de 5 min dos últimos dias de uma pool e compare com deixar a mesma faixa parada e com só segurar os tokens.",
         )}
       </p>
-      {/* Two columns on a wide screen once there is a result (HawkFi
-          review, package 5): the form stays at the left, beside it. */}
+      {/* Two columns on a wide screen once there is a result:
+           the form stays at the left, beside it. */}
       <div
         className={`sim-columns${(resultInput && result) || (resultInput && ranked) ? " has-output" : ""}`}
       >
@@ -228,13 +265,16 @@ export function SimulatorPage({
             <label className="sim-field sim-pool">
               <span>{uiText("Pool")}</span>
               <input
-                value={address}
+                value={text}
                 onChange={(e) => {
-                  setAddress(e.target.value.trim());
-                  setResult(undefined);
-                  setRanked(undefined);
+                  const next = e.target.value.trim();
+                  setText(e.target.value);
+                  setSearching(true);
+                  setAddress(ADDRESS.test(next) ? next : "");
+                  clearRuns();
                 }}
-                placeholder={uiText("Endereço da pool DLMM")}
+                placeholder={uiText("Token, símbolo ou endereço da pool")}
+                maxLength={100}
                 spellCheck={false}
                 autoComplete="off"
               />
@@ -254,8 +294,7 @@ export function SimulatorPage({
                     aria-pressed={d === days}
                     onClick={() => {
                       setDays(d);
-                      setResult(undefined);
-                      setRanked(undefined);
+                      clearRuns();
                     }}
                   >
                     {uiText(DAY_LABELS[d])}
@@ -275,6 +314,37 @@ export function SimulatorPage({
               />
             </label>
           </div>
+          {listed && (
+            <div
+              className="pool-choices"
+              aria-label={uiText("Pools encontradas")}
+            >
+              {search.loading ? (
+                <small className="muted" role="status">
+                  {uiText("Buscando pools…")}
+                </small>
+              ) : search.error ? (
+                <p className="field-error" role="alert">
+                  {uiText(search.error)}
+                </p>
+              ) : search.pools.length === 0 ? (
+                <small className="muted" role="status">
+                  {uiText("Nenhuma pool da Meteora para essa busca.")}
+                </small>
+              ) : (
+                search.pools
+                  .slice(0, FOUND_POOLS)
+                  .map((p) => (
+                    <PoolChoice
+                      key={p.address}
+                      pool={p}
+                      selected={p.address === address}
+                      onPick={() => pick(p)}
+                    />
+                  ))
+              )}
+            </div>
+          )}
           {pools.length > 0 && (
             <div
               className="sim-picks"
@@ -285,11 +355,7 @@ export function SimulatorPage({
                   key={p.address}
                   type="button"
                   className={`sim-pick${p.address === address ? " active" : ""}`}
-                  onClick={() => {
-                    setAddress(p.address);
-                    setResult(undefined);
-                    setRanked(undefined);
-                  }}
+                  onClick={() => pick(p)}
                 >
                   {p.name}
                 </button>
@@ -315,7 +381,7 @@ export function SimulatorPage({
                     {side === "both"
                       ? uiText("Os dois")
                       : side === "quote"
-                        ? uiText(`Só ${input ? quoteWord : "SOL / US$"}`)
+                        ? uiText(`Só ${input ? quoteWord : "SOL / USD"}`)
                         : uiText(`Só ${names.token}`)}
                   </button>
                 ))}
@@ -323,21 +389,27 @@ export function SimulatorPage({
             </div>
             <label className="sim-field sim-pct">
               <span>{uiText("% abaixo")}</span>
-              <input
-                inputMode="decimal"
-                value={strategy.side === "token" ? "" : strategy.below}
-                disabled={strategy.side === "token"}
-                onChange={(e) => set({ below: Number(e.target.value) })}
-              />
+              {strategy.side === "token" ? (
+                <input value="" disabled readOnly />
+              ) : (
+                <DecimalField
+                  value={strategy.below}
+                  fallback={SIM_DEFAULT.below}
+                  onChange={(below) => set({ below })}
+                />
+              )}
             </label>
             <label className="sim-field sim-pct">
               <span>{uiText("% acima")}</span>
-              <input
-                inputMode="decimal"
-                value={strategy.side === "quote" ? "" : strategy.above}
-                disabled={strategy.side === "quote"}
-                onChange={(e) => set({ above: Number(e.target.value) })}
-              />
+              {strategy.side === "quote" ? (
+                <input value="" disabled readOnly />
+              ) : (
+                <DecimalField
+                  value={strategy.above}
+                  fallback={SIM_DEFAULT.above}
+                  onChange={(above) => set({ above })}
+                />
+              )}
             </label>
             <label className="sim-field">
               <span>{uiText("Formato")}</span>
@@ -437,7 +509,11 @@ export function SimulatorPage({
             </div>
           </div>
           <SavedStrategiesPicker
-            current={() => ({ strategy })}
+            current={() =>
+              Number.isFinite(strategy.below) && Number.isFinite(strategy.above)
+                ? { strategy }
+                : "Corrija a porcentagem da faixa antes de salvar."
+            }
             describe={(entry) => strategyText(entry.strategy, names)}
             onPick={(entry) => {
               setStrategy(entry.strategy);
@@ -481,7 +557,7 @@ export function SimulatorPage({
 
           <p className="sim-note">
             {uiText(
-              "Estimativa: as taxas saem do volume de cada vela, espalhado pelos bins por onde o preço passou, na sua parte da liquidez (a da pool de agora, na mesma distância do preço). Rebalancear paga 2 transações e a taxa da pool + 0,1% no que precisar trocar. Taxas contadas pelo valor na hora, sem reinvestir. Resultado passado não garante o futuro.",
+              "Estimativa: as taxas saem do volume de cada vela, espalhado pelos bins por onde o preço passou, na sua parte da liquidez (a da pool de agora, na mesma distância do preço). Rebalancear paga 2 transações e a taxa da pool + 0.1% no que precisar trocar. Taxas contadas pelo valor na hora, sem reinvestir. Resultado passado não garante o futuro.",
             )}
           </p>
         </div>
@@ -507,8 +583,8 @@ export function SimulatorResult({
 }) {
   const unit = names.quote;
   const same = result.run === result.idle;
-  // The tiles in the quote token or in % of the deposit (HawkFi review,
-  // package 5); the fall from the peak is always in % of that peak in "%".
+  // The tiles in the quote token or in % of the deposit;
+  // the fall from the peak is always in % of that peak in "%".
   const [inPercent, setInPercent] = useState(false);
   const share = (value: number) =>
     inPercent
@@ -516,7 +592,8 @@ export function SimulatorResult({
       : simAmount(value, unit);
   const fall = (values: number[]) => {
     const worst = maxDrawdown([result.deposit, ...values]);
-    return worst.amount > 0
+    // Dust of the sums is no fall ("−0 SOL").
+    return worst.pct >= 0.005
       ? inPercent
         ? `−${worst.pct.toFixed(2)}%`
         : `−${simAmount(worst.amount, unit)}`
@@ -614,7 +691,11 @@ export function SimulatorResult({
       <div className="sim-tiles">
         {tiles.map((tile) => (
           <article key={tile.key} className={`sim-tile is-${tile.key}`}>
-            <h3>{uiText(tile.title)}</h3>
+            <h3>
+              {/* The colour of its line in the charts below. */}
+              <i className={`sim-key is-${tile.key}`} aria-hidden="true" />
+              {uiText(tile.title)}
+            </h3>
             <strong className={simTone(tile.pnl)}>
               {inPercent
                 ? uiText(simPct(tile.pct))
@@ -630,11 +711,11 @@ export function SimulatorResult({
                 label ? (
                   <div key={label}>
                     <dt>{uiText(label)}</dt>
-                    <dd>{value}</dd>
+                    <dd>{uiText(value)}</dd>
                   </div>
                 ) : (
                   <div key={value}>
-                    <dd className="muted">{value}</dd>
+                    <dd className="muted">{uiText(value)}</dd>
                   </div>
                 ),
               )}

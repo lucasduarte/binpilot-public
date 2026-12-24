@@ -210,7 +210,7 @@ export function SplitLadderCard({
               <tr>
                 <th>{uiText("Parte")}</th>
                 <th>{uiText("Faixa")}</th>
-                <th>{uiText("SOL")}</th>
+                <th className="numeric">{uiText("SOL")}</th>
                 <th>{uiText("Estado")}</th>
               </tr>
             </thead>

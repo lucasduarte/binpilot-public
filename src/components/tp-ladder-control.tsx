@@ -70,13 +70,13 @@ export function tpLadderDraftInput(
       };
     const value =
       row.savedBin === undefined
-        ? parseLevelValue(row.value)
+        ? parseLevelValue(row.value, level.valueNow)
         : row.unit === level.scale
           ? row.original
           : levelValueAt(level, row.savedBin);
     if (value === undefined)
       return {
-        error: `Degrau ${index + 1}: informe o ${level.scale === "usd" ? "preço US$" : "market cap"} (ex.: ${level.scale === "usd" ? "0.0025" : "2M"}).`,
+        error: `Degrau ${index + 1}: informe o ${level.scale === "usd" ? "preço USD" : "market cap"} (ex.: ${level.scale === "usd" ? "0.0025" : "2M"}).`,
       };
     const percent = Number(row.percent.trim().replace(",", "."));
     if (!Number.isInteger(percent))
@@ -123,7 +123,7 @@ export function TpLadderFields({
     0,
   );
   const scale = level?.scale ?? rule?.ladder?.scale ?? "mc";
-  const name = scale === "usd" ? "Preço US$" : "Market cap";
+  const name = scale === "usd" ? "Preço USD" : "Market cap";
   const typed = rows.some((row) => row.value.trim() || row.percent.trim());
   const set = (index: number, entry: Partial<TpLadderRow>) =>
     setRows(rows.map((row, i) => (i === index ? { ...row, ...entry } : row)));
@@ -217,7 +217,7 @@ export function TpLadderFields({
               </button>
             )}
             {(() => {
-              const target = parseLevelValue(row.value);
+              const target = parseLevelValue(row.value, level?.valueNow);
               const bin =
                 row.savedBin ??
                 (level && target && row.unit === scale

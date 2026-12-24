@@ -697,6 +697,7 @@ export async function quoteSwap(
         transaction: order.transaction,
         blockhash: tx.message.recentBlockhash,
         lastValidBlockHeight: validHeight,
+        sendUntilBlockHeight: quotedHeight,
         status: "ready",
         simulation: "passed",
         feeLamports: await messageFee(c, tx.message),

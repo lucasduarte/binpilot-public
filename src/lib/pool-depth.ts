@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { poolClient } from "./meteora";
+import { readPublicPool } from "./public-pool-rpc";
 import { JsonReadCache } from "./read-json";
 
 /** Liquidity depth around the active price, read on demand from the pool's
@@ -121,8 +121,8 @@ export async function depthFromClient(
     readAt: new Date().toISOString(),
   };
 }
-const readDepth = async (address: string) =>
-  depthFromClient(address, await poolClient(address));
+const readDepth = (address: string) =>
+  readPublicPool(address, (client) => depthFromClient(address, client));
 
 // At most 3 RPC depth reads at a time; repeated requests share a 60 s cache.
 const MAX_CONCURRENT = 3;

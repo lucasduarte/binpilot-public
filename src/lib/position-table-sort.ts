@@ -5,7 +5,9 @@
  * and the header arrow always say the same thing. The value presets
  * ("Maior valor (SOL/USD)") keep their 2% hysteresis (stableSolOrder) and
  * are no column. World: both (sort keys only, never totals). */
+import { resultPnl } from "./position-unit";
 import { positionCapital } from "./position-capital";
+import type { ColumnPreset } from "./scanner-columns";
 import { tokenIsInverted } from "./token-side";
 import type { Position } from "./types";
 import {
@@ -97,7 +99,7 @@ export const positionColumns: SortColumns<Position, PositionColumn> = {
   composition: { value: tokenSharePercent, first: "desc" },
   fees: { value: (p) => finite(p.feesUsd), first: "desc" },
   capital: { value: (p) => positionCapital(p, "usd")?.total, first: "desc" },
-  pnl: { value: (p) => finite(p.pnl?.usd), first: "desc" },
+  pnl: { value: (p) => finite(resultPnl(p)?.usd), first: "desc" },
   // The position's own basis: SOL, or US$ in the dollar world.
   aprTotal: {
     value: (p) =>
@@ -127,7 +129,7 @@ const PRESET_COLUMN = {
   recent: { key: "age", dir: "asc" },
   pnl: { key: "pnl", dir: "desc" },
 } as const satisfies Record<string, TableSort<PositionColumn>>;
-type ColumnPreset = keyof typeof PRESET_COLUMN;
+type SortPreset = keyof typeof PRESET_COLUMN;
 
 /** The column (and direction) a sort state shows its arrow on; undefined
  * for the value presets. */
@@ -135,7 +137,7 @@ export function positionColumnOf(
   sort: string,
 ): TableSort<PositionColumn> | undefined {
   if (Object.hasOwn(PRESET_COLUMN, sort))
-    return PRESET_COLUMN[sort as ColumnPreset];
+    return PRESET_COLUMN[sort as SortPreset];
   const [key, dir] = sort.split(":");
   return (POSITION_COLUMNS as readonly string[]).includes(key) &&
     (dir === "asc" || dir === "desc")
@@ -147,11 +149,38 @@ export function positionColumnOf(
  * that ("age:asc" → "recent"), else "column:dir". */
 export function positionSortOf(
   sort: TableSort<PositionColumn>,
-): ColumnPreset | PositionColumnSort {
+): SortPreset | PositionColumnSort {
   for (const [preset, column] of Object.entries(PRESET_COLUMN))
     if (column.key === sort.key && column.dir === sort.dir)
-      return preset as ColumnPreset;
+      return preset as SortPreset;
   return `${sort.key}:${sort.dir}`;
+}
+
+/** "Essencial": what says how a position is doing, and fits a laptop's
+ * screen without scrolling sideways. "Completo" adds the rest. */
+export const ESSENTIAL_POSITION_COLUMNS: readonly PositionColumn[] = [
+  "pool",
+  "range",
+  "fees",
+  "capital",
+  "pnl",
+  "aprTotal",
+  "state",
+];
+/** The table's columns in their order. A column the table is sorted by
+ * stays even when the preset leaves it out: an order is never invisible
+ * (scanner-columns.ts, the same rule). */
+export function visiblePositionColumns(
+  preset: ColumnPreset,
+  sort: string,
+): PositionColumn[] {
+  const sorted = positionColumnOf(sort)?.key;
+  return POSITION_COLUMNS.filter(
+    (column) =>
+      preset === "full" ||
+      column === sorted ||
+      ESSENTIAL_POSITION_COLUMNS.includes(column),
+  );
 }
 
 /** Header click on `column` from the state `current`: the same column flips,
@@ -159,7 +188,7 @@ export function positionSortOf(
 export function nextPositionSort(
   current: string,
   column: PositionColumn,
-): ColumnPreset | PositionColumnSort {
+): SortPreset | PositionColumnSort {
   const shown = positionColumnOf(current);
   const dir: SortDir =
     shown?.key === column

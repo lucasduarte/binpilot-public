@@ -1,6 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "@/lib/terminal-api";
 import { SettingsCard, useSettingsSection } from "./settings-group";
 import {
@@ -18,7 +18,7 @@ const RANGES = [
   ["MCap ($)", "minMcap", "maxMcap", "usd"],
 ] as const;
 type StepKind = keyof typeof FILTER_STEPS;
-/** − and + around a filter's field (HawkFi review, package 4): they step
+/** − and + around a filter's field: they step
  * through round values; − from the first one turns the cut off. */
 function Stepper({
   label,
@@ -65,6 +65,7 @@ export function ScannerFilterFields({
   value: ScannerFilters;
   onChange: (v: ScannerFilters) => void;
 }) {
+  const id = useId();
   const problems = scannerFilterProblems(value);
   const setNumber = (key: RangeKey, text: string) => {
     const parsed = scannerFiltersSchema.safeParse({
@@ -110,8 +111,8 @@ export function ScannerFilterFields({
     key: "minVolume" | "minFeeTvl" | "maxTop10" | "maxBundles" | "binStep",
     label: string,
   ) => (
-    <label key={key}>
-      {uiText(label)}
+    <div className="scan-field" key={key}>
+      <label htmlFor={`${id}-${key}`}>{uiText(label)}</label>
       <Stepper
         label={label}
         value={value[key] ?? 0}
@@ -119,6 +120,7 @@ export function ScannerFilterFields({
         onStep={(next) => put(key, next)}
       >
         <input
+          id={`${id}-${key}`}
           type="number"
           min="0"
           max={key.startsWith("max") ? 100 : undefined}
@@ -130,7 +132,7 @@ export function ScannerFilterFields({
           onChange={(e) => setOptional(key, e.target.value)}
         />
       </Stepper>
-    </label>
+    </div>
   );
   const check = (
     key: "solOnly" | "hideMajors" | "hideSuspicious",
@@ -162,13 +164,16 @@ export function ScannerFilterFields({
     <div className="scan-filters">
       <fieldset className="scan-filter-group">
         <legend>{uiText("Mercado")}</legend>
-        {uiText(optional("minVolume", `Volume mínimo em ${period} ($)`))}
-        <label
+        {optional("minVolume", `Volume mínimo em ${period} ($)`)}
+        <div
+          className="scan-field"
           title={uiText(
             "Vale junto com o volume mínimo do período escolhido na página.",
           )}
         >
-          {uiText("Volume mínimo em 1h ($)")}
+          <label htmlFor={`${id}-minVolume1h`}>
+            {uiText("Volume mínimo em 1h ($)")}
+          </label>
           <Stepper
             label="Volume mínimo em 1h"
             value={value.minVolume1h}
@@ -176,6 +181,7 @@ export function ScannerFilterFields({
             onStep={(next) => put("minVolume1h", next)}
           >
             <input
+              id={`${id}-minVolume1h`}
               type="number"
               min="0"
               step="any"
@@ -184,9 +190,9 @@ export function ScannerFilterFields({
               onChange={(e) => setNumber("minVolume1h", e.target.value)}
             />
           </Stepper>
-        </label>
-        {uiText(optional("minFeeTvl", `Taxas/TVL mínimo em ${period} (%)`))}
-        {uiText(optional("binStep", "Bin step (0 = todos)"))}
+        </div>
+        {optional("minFeeTvl", `Taxas/TVL mínimo em ${period} (%)`)}
+        {optional("binStep", "Bin step (0 = todos)")}
         {RANGES.map(([label, min, max, steps]) => (
           <fieldset key={min} className="scan-range">
             <legend>{uiText(label)}</legend>
@@ -225,19 +231,22 @@ export function ScannerFilterFields({
             </Stepper>
           </fieldset>
         ))}
-        {uiText(check("solOnly", "Pares com SOL"))}
-        {uiText(check("hideMajors", "Ocultar pares entre majors"))}
+        {check("solOnly", "Pares com SOL")}
+        {check("hideMajors", "Ocultar pares entre majors")}
       </fieldset>
       <fieldset className="scan-filter-group">
         <legend>{uiText("Risco do token")}</legend>
-        {uiText(optional("maxTop10", "Top 10 máximo (%)"))}
-        {uiText(optional("maxBundles", "Bundles iniciais máximo (%)"))}
-        <label
+        {optional("maxTop10", "Top 10 máximo (%)")}
+        {optional("maxBundles", "Bundles iniciais máximo (%)")}
+        <div
+          className="scan-field"
           title={uiText(
             "Organic score da Jupiter: quanto das negociações vem de carteiras reais (0 a 100). Precisa da chave Jupiter.",
           )}
         >
-          {uiText("Organic score mínimo (0–100)")}
+          <label htmlFor={`${id}-minOrganic`}>
+            {uiText("Organic score mínimo (0–100)")}
+          </label>
           <Stepper
             label="Organic score mínimo"
             value={value.minOrganic}
@@ -245,6 +254,7 @@ export function ScannerFilterFields({
             onStep={(next) => put("minOrganic", next)}
           >
             <input
+              id={`${id}-minOrganic`}
               type="number"
               min="0"
               max="100"
@@ -254,13 +264,11 @@ export function ScannerFilterFields({
               onChange={(e) => setNumber("minOrganic", e.target.value)}
             />
           </Stepper>
-        </label>
-        {uiText(
-          check(
-            "hideSuspicious",
-            "Ocultar pools suspeitas",
-            `Oculta pools com taxas incoerentes com o volume, giro acima de ${POOL_QUALITY.washVolumeTvlRatio}× a liquidez em 24h com taxas abaixo do esperado ou organic score baixo, queda de ${POOL_QUALITY.tvlDrainPercent}% da liquidez desde o pico observado ou token com mint/freeze ativo ou delegado permanente (Token-2022). Giro alto sozinho não oculta, nem a falta de dado: pools com riscos do token não verificados (sem dados da Jupiter) continuam visíveis.`,
-          ),
+        </div>
+        {check(
+          "hideSuspicious",
+          "Ocultar pools suspeitas",
+          `Oculta pools com taxas incoerentes com o volume, giro acima de ${POOL_QUALITY.washVolumeTvlRatio}× a liquidez em 24h com taxas abaixo do esperado ou organic score baixo, queda de ${POOL_QUALITY.tvlDrainPercent}% da liquidez desde o pico observado ou token com mint/freeze ativo ou delegado permanente (Token-2022). Giro alto sozinho não oculta, nem a falta de dado: pools com riscos do token não verificados (sem dados da Jupiter) continuam visíveis.`,
         )}
       </fieldset>
       <fieldset className="scan-filter-group">

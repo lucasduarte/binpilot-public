@@ -1,5 +1,7 @@
 "use client";
 import { uiText, uiLocale } from "@/lib/i18n";
+import { cardPrice } from "@/lib/card-format";
+import { countOf } from "@/lib/plural";
 import { WarnNote } from "./warn-note";
 import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -111,7 +113,9 @@ export type AutoGridCommand =
 
 const sol = (lamports: string | undefined, signed = false) => {
   const value = new Decimal(lamports || "0").div(1e9);
-  return `${signed && value.gte(0) ? "+" : ""}${value.toDecimalPlaces(4).toString()} SOL`;
+  const text = value.abs().toDecimalPlaces(4).toString();
+  const sign = text === "0" ? "" : value.isNegative() ? "−" : signed ? "+" : "";
+  return `${sign}${text} SOL`;
 };
 
 /** The dollar world's figures: the book is in USDC atomic units (6 decimals),
@@ -165,7 +169,7 @@ export function autoGridFigures(
     ? new Decimal(last.endSol).minus(last.startSol).toFixed(0)
     : undefined;
   return {
-    average: average ? `${average.toSignificantDigits(4).toString()} SOL` : "—",
+    average: average ? `${cardPrice(average.toNumber())} SOL` : "—",
     realized: sol(grid.book.realized, true),
     costs: sol(grid.book.txCosts),
     lastCycle: gain === undefined ? "—" : sol(gain, true),
@@ -401,7 +405,7 @@ export function AutoGridControl({
         </div>
         <div>
           <dt>{uiText("Ciclos fechados")}</dt>
-          {/* Not a profit: the SOL in the position only (audit B). */}
+          {/* Not a profit: the SOL in the position only. */}
           <dd
             title={uiText(
               `${dollar ? "USDC" : "SOL"} na posição ao fim de cada ciclo menos o do começo. Não conta as taxas coletadas nem os custos das transações.`,
@@ -429,7 +433,7 @@ export function AutoGridControl({
             title={
               dollar
                 ? uiText(
-                    "Pagos em SOL (taxas de rede, aluguel, gorjetas) e contados aqui em US$ pelo preço do SOL de cada pagamento.",
+                    "Pagos em SOL (taxas de rede, aluguel, gorjetas) e contados aqui em USD pelo preço do SOL de cada pagamento.",
                   )
                 : undefined
             }
@@ -479,7 +483,9 @@ export function AutoGridControl({
             : uiText(`em preço: ${autoGridTriggerLabel(s)}`)}
           {trigger ? uiText(` (rebalanceia a ${trigger} do preço)`) : ""}
           {autoGridHysteresisBins(s)
-            ? uiText(` · histerese de ${autoGridHysteresisBins(s)} bin(s)`)
+            ? uiText(
+                ` · histerese de ${countOf(autoGridHysteresisBins(s), "bin", "bins")}`,
+              )
             : ""}{" "}
           · {uiText(autoGridRebuildText(s, position.pool.binStep))}
           {!rule.grid?.episode && autoGridBlocksText(rule, false, veil)
@@ -795,8 +801,9 @@ export function AutoGridControl({
           </small>
           {draftRebuild && (
             <WarnNote className="follow-limits-summary">
-              {draftRebuild[0].toUpperCase()}
-              {draftRebuild.slice(1)}.
+              {uiText(
+                `${draftRebuild[0].toUpperCase()}${draftRebuild.slice(1)}.`,
+              )}
             </WarnNote>
           )}
         </div>

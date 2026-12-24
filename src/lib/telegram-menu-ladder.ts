@@ -3,9 +3,12 @@ import { cardPrice } from "./card-format";
 import {
   escapeHtml,
   formatSignedSol,
+  formatSignedUsd,
   formatSolAmount,
+  pnlBothText,
   quote,
 } from "./telegram-format-basics";
+import { portfolioDollarPnl } from "./telegram-format-totals";
 import { menuData } from "./telegram-menu-codec";
 import { button, menuButton, refreshButton } from "./telegram-menu-common";
 import type { Screen } from "./telegram-menu";
@@ -22,7 +25,6 @@ import {
   type SplitLadderRule,
 } from "./split-ladder-policy";
 import type { Position } from "./types";
-
 
 /** The ladder's short id (the end of its stored id): what its buttons carry. */
 export const ladderRef = (rule: Pick<SplitLadderRule, "id">) =>
@@ -121,6 +123,7 @@ export function ladderCardScreen(input: LadderCardInput): Screen {
     const pnl = held.every((p) => p.pnl?.sol !== undefined)
       ? held.reduce((sum, p) => sum + p.pnl!.sol!, 0)
       : undefined;
+    const dollars = pnl === undefined ? undefined : portfolioDollarPnl(held);
     const waiting = splitLadderWaitingLamports(rule);
     const next = ladderNextOpening(rule, active, binStep);
     const offer =
@@ -133,7 +136,7 @@ export function ladderCardScreen(input: LadderCardInput): Screen {
           `P${p.index + 1} ${STATE_TEXT[p.state]} · ${lamportsText(p.lamports)} SOL${p.state === "open" ? where(rule, p, active) : ""}`,
       ),
       held.length
-        ? `💰 Nas partes abertas: <code>${formatSolAmount(value)}</code>${pnl !== undefined ? ` · PnL <code>${formatSignedSol(pnl)}</code>` : ""}`
+        ? `💰 Nas partes abertas: <code>${formatSolAmount(value)}</code>${pnl !== undefined ? ` · PnL <code>${formatSignedSol(pnl)}</code>${dollars?.usd !== undefined && dollars.covered === held.length ? ` · <code>${formatSignedUsd(dollars.usd)}</code>` : ""}` : ""}`
         : "",
       waiting > 0n
         ? `⏳ Esperando na carteira: <code>${lamportsText(waiting)}</code>`
@@ -171,7 +174,7 @@ export function ladderCardScreen(input: LadderCardInput): Screen {
     `Faixa ${spanText(part)} · ${part.maxBin - part.minBin + 1} bins`,
     `SOL da parte: <code>${lamportsText(part.lamports)}</code>`,
     position
-      ? `💰 Agora: <code>${formatSolAmount(position.valueSol)}</code>${position.pnl?.sol !== undefined ? ` · PnL <code>${formatSignedSol(position.pnl.sol)}</code>` : ""}`
+      ? `💰 Agora: <code>${formatSolAmount(position.valueSol)}</code>${position.pnl?.sol !== undefined ? ` · PnL <code>${escapeHtml(pnlBothText(position))}</code>` : ""}`
       : "",
   ];
   const actions = [];

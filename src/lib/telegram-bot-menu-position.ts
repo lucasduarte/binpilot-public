@@ -162,9 +162,9 @@ export async function runPositionTap(
           card: messageId,
         },
         ctx.add!.dollar
-          ? "Valor em US$ (ex.: 10):"
+          ? "Valor em USD (ex.: 10):"
           : "Valor em SOL (ex.: 0.3):",
-        ctx.add!.dollar ? "Valor em US$" : "Valor em SOL",
+        ctx.add!.dollar ? "Valor em USD" : "Valor em SOL",
       );
       return;
     case "addRest": {

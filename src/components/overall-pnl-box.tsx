@@ -67,8 +67,8 @@ function Cell({ figure, hidden }: { figure: OverallFigure; hidden: boolean }) {
 
 const TITLE =
   "Resultado total: abertas + fechadas de todas as abas (SOL e dólar, Auto " +
-  "Grid, Auto Grid dual e Manuais) somadas em US$. A parte do mundo SOL é " +
-  "convertida pelo preço atual do SOL do painel (o mesmo do card de PnL). " +
+  "Grid, Auto Grid dual e Manuais) somadas em USD. Abertas: o resultado em $ " +
+  "de cada card. Fechadas em SOL: convertidas pelo preço atual do SOL. " +
   "Inclui as posições encerradas com histórico disponível. " +
   "* = alguma posição sem o valor ficou de fora da soma. Clique para ver " +
   "abertas, fechadas e por tipo.";
@@ -160,7 +160,7 @@ export function OverallPnlBox({
             </p>
             <table
               className="overall-pnl-table"
-              aria-label={uiText("PnL por tipo, em US$")}
+              aria-label={uiText("PnL por tipo, em USD")}
             >
               <thead>
                 <tr>
@@ -213,6 +213,10 @@ export function OverallPnlBox({
                 {hidden ? uiText(VEIL) : cardAmount(total.fees.usd, "usd")}
                 {total.fees.partial && !hidden ? "*" : ""}
               </span>
+              {!hidden &&
+                [total.open, total.closed, total.now, total.fees].some(
+                  (figure) => figure.partial,
+                ) && <span>{uiText("* falta o valor de alguma posição")}</span>}
               <span>
                 {total.inRange.total
                   ? uiText(
@@ -225,7 +229,7 @@ export function OverallPnlBox({
               closedLoaded &&
               !!(closedCount?.SOL || closedCount?.USDC) && (
                 <p className="overall-pnl-closed">
-                  <span>{uiText("Fechadas:")}</span>
+                  <span>{uiText("Ver as fechadas:")}</span>
                   {(["SOL", "USDC"] as const)
                     .filter((world) => closedCount?.[world])
                     .map((world) => (
@@ -235,8 +239,8 @@ export function OverallPnlBox({
                         className="text-button"
                         onClick={() => onClosedList(world)}
                       >
-                        {world === "SOL" ? uiText("SOL") : uiText("Dólar")} ·{" "}
-                        {uiText(closedCount![world])}
+                        {uiText(world === "SOL" ? "em SOL" : "em dólar")} (
+                        {closedCount![world]})
                       </button>
                     ))}
                 </p>

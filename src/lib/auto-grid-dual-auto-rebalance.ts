@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import Decimal from "decimal.js";
 import {
   AUTO_GRID_MIN_MOVE_PERCENT,
@@ -335,7 +336,7 @@ export function dualAutoRebalanceProblem(
     const size = dualRebalanceTriggerSize(binStep, a.triggerPercent);
     if (size.min < AUTO_GRID_TRIGGER_MIN_BINS) {
       const smallest = dualAutoMinTrigger(binStep);
-      return `Neste passo da pool (${binStep}) o gatilho de ${pct(a.triggerPercent)}% vale só ${size.min} bin(s) (cai ${size.fall}, sobe ${size.rise}): o mínimo é ${AUTO_GRID_TRIGGER_MIN_BINS} bins. ${smallest !== undefined ? `O menor gatilho aceito nesta pool é ${smallest}%.` : `Use ${AUTO_GRID_WIDTH_MIN}% ou mais.`}`;
+      return `Neste passo da pool (${binStep}) o gatilho de ${pct(a.triggerPercent)}% vale só ${countOf(size.min, "bin", "bins")} (cai ${size.fall}, sobe ${size.rise}): o mínimo é ${AUTO_GRID_TRIGGER_MIN_BINS} bins. ${smallest !== undefined ? `O menor gatilho aceito nesta pool é ${smallest}%.` : `Use ${AUTO_GRID_WIDTH_MIN}% ou mais.`}`;
     }
   }
   return undefined;
@@ -370,8 +371,8 @@ export function dualRebalanceDecision(
 
 /** The price is OUT of the band on a side whose direction is OFF ("Acompanhar
  * para cima/baixo" desligado) and the automatic rebalance is ON: the position
- * is redistributed ONCE in the same band, with what it holds, no swap (the
- * Auto Grid's redistribution under the floor, PR #201). The side when it is
+ * is redistributed ONCE in the same band, with what it holds, no swap.
+ * The side when it is
  * due, else undefined: not out, the direction ON (the move acts), already
  * done on this band and side (`outRedistributed`, cleared only by a real
  * movement, a settings change or a resume), nothing held, the other token

@@ -58,6 +58,7 @@
 }
 .nav-item {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -74,14 +75,13 @@
 .nav-item > svg {
   display: none;
 }
+/* The open page: a fill behind its name, inside the bar's height. */
 .nav-item::after {
   content: "";
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
+  inset: 12px 0;
+  z-index: -1;
+  border-radius: var(--r-ctl);
   background: transparent;
 }
 .nav-item:hover {
@@ -91,7 +91,7 @@
   color: var(--text);
 }
 .nav-item.active::after {
-  background: var(--brass);
+  background: var(--selected);
 }
 .nav-item:focus-visible {
   outline-offset: -4px;
@@ -298,10 +298,13 @@ main > .error-banner:first-child {
 }
 .page-heading {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--s-3) var(--s-5);
+  /* The same height with and without "Nova posição": the tabs below do not
+     jump from one page to the next. */
+  min-height: var(--ctl-h);
   margin: var(--s-5) 0 var(--s-4);
 }
 .page-heading[hidden] {
@@ -320,21 +323,22 @@ main > .error-banner:first-child {
   flex-wrap: wrap;
   gap: var(--s-2);
 }
+.page-actions:empty {
+  display: none;
+}
 /* Sub-tabs of a group of the tab bar. */
 .page-tabs {
   display: flex;
   gap: var(--s-1);
-  margin: 0 0 var(--s-4);
-  border-bottom: 1px solid var(--rule);
+  margin: 0 0 var(--s-3);
 }
 .page-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
-  margin-bottom: -1px;
+  min-height: var(--ctl-h-sm);
   padding: 0 var(--s-3);
-  border-bottom: 2px solid transparent;
+  border-radius: var(--r-ctl);
   color: var(--muted);
   font-size: var(--fs-13);
   font-weight: var(--w-medium);
@@ -344,8 +348,41 @@ main > .error-banner:first-child {
   color: var(--text);
 }
 .page-tab.active {
-  border-bottom-color: var(--brass);
+  background: var(--selected);
   color: var(--text);
+}
+.execution-links {
+  display: grid;
+  margin-bottom: var(--s-4);
+}
+.execution-links > .execution-diagnostics {
+  margin: 0;
+  padding: 10px 12px;
+}
+.execution-links > .execution-diagnostics > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.execution-links > .execution-diagnostics > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg) translateY(-2px);
+}
+.execution-links > .execution-diagnostics[open] > summary::after {
+  transform: rotate(-135deg) translateY(-1px);
+}
+@media (max-width: 480px) {
+  .execution-links > .execution-diagnostics > summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s-1);
+  }
+  .execution-links > .execution-diagnostics > summary > .badge {
+    grid-row: 2;
+    justify-self: start;
+  }
 }
 .last-update {
   display: inline-flex;
@@ -357,9 +394,8 @@ main > .error-banner:first-child {
   font-size: var(--fs-12);
   white-space: nowrap;
 }
-.last-update .icon-button {
-  min-width: 32px;
-  min-height: 32px;
+.last-update:last-child {
+  margin-right: 0;
 }
 
 .app-footer {
@@ -438,6 +474,12 @@ main > .error-banner:first-child {
   .display-width {
     display: none;
   }
+  /* One row: the mark without its word and the wallet without its caret
+     (both are named for screen readers by the link and the button). */
+  .brand-word,
+  .wallet-button > svg:last-child {
+    display: none;
+  }
   /* The bell is not at the edge of the bar: its list takes the screen's
      width, under the bar. */
   .alerts-popover {
@@ -477,16 +519,19 @@ main > .error-banner:first-child {
   .page-actions .button {
     flex: 1 1 0;
   }
+  /* Read by a screen reader only, out of the row: it took 8px from "Nova
+     posição", and alone it left an empty line above the tabs. */
   .last-update {
-    order: 3;
+    position: absolute;
+    width: 1px;
+    height: 1px;
     margin: 0;
-    font-size: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .page-actions .last-update .icon-button {
-    flex: none;
-    border: 1px solid var(--rule-strong);
-    min-width: var(--ctl-h);
-    min-height: var(--ctl-h);
+  .page-actions:not(:has(.button)) {
+    position: absolute;
+    width: auto;
   }
   .app-footer {
     justify-content: center;
@@ -503,7 +548,7 @@ main > .error-banner:first-child {
   gap: var(--s-4);
 }
 .skeleton-list.is-tile {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--s-3);
 }
 .skeleton {
@@ -657,7 +702,7 @@ main > .error-banner:first-child {
   }
 }
 
-/* Phone (HawkFi review, package 6): the five groups are tabs at the bottom
+/* Phone: the five groups are tabs at the bottom
    of the screen, each an icon over its name, where a thumb reaches them.
    The top bar keeps the brand and the actions. Everything fixed at the
    bottom (monitor tray, notices, the card's actions) sits above the tabs;
@@ -679,7 +724,8 @@ main > .error-banner:first-child {
     z-index: 41;
     order: 0;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* "Desempenho" whole on a 360 px screen: the short names give room. */
+    grid-template-columns: repeat(5, minmax(max-content, 1fr));
     gap: 0;
     width: auto;
     margin: 0;
@@ -706,13 +752,9 @@ main > .error-banner:first-child {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* The active tab's line runs along the top edge, by the content. */
   .nav-item::after {
-    top: -1px;
-    bottom: auto;
-    left: 25%;
-    right: 25%;
-    border-radius: 0 0 2px 2px;
+    inset: 4px;
+    border-radius: 6px;
   }
   /* A count (Smart's new moves) sits on the icon's shoulder. */
   .nav-item i {
@@ -755,8 +797,14 @@ main > .error-banner:first-child {
   font-size: 15px;
   margin-bottom: 16px;
 }
-.language-picker.expanded select { margin-left: auto; }
+.language-picker.expanded select {
+  margin-left: auto;
+}
 @media (max-width: 1200px) {
-  .header-actions .language-picker svg { display: none; }
-  .header-actions .language-picker select { padding: 0 2px; }
+  .header-actions .language-picker svg {
+    display: none;
+  }
+  .header-actions .language-picker select {
+    padding: 0 2px;
+  }
 }

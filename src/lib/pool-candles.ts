@@ -30,6 +30,7 @@ export function poolCandlesUrl(
  * positive, the high and low around the open and the close. */
 export function poolCandlesOf(body: unknown): PoolCandle[] {
   const seen = new Set<number>();
+  const volumes = candleVolumes(body);
   return parseOhlcv(body)
     .map((candle) => ({
       t: candle.timestamp,
@@ -37,6 +38,9 @@ export function poolCandlesOf(body: unknown): PoolCandle[] {
       h: candle.high,
       l: candle.low,
       c: candle.close,
+      ...(volumes.get(candle.timestamp) !== undefined
+        ? { v: volumes.get(candle.timestamp) }
+        : {}),
     }))
     .filter(
       (c) =>
@@ -47,6 +51,27 @@ export function poolCandlesOf(body: unknown): PoolCandle[] {
     )
     .sort((a, b) => a.t - b.t)
     .filter((c) => !seen.has(c.t) && !!seen.add(c.t));
+}
+
+/** US$ traded per candle, by its time (checked on USDC and SOL
+ * pools: 24 hourly ones add up to the pool's 24 h volume). A candle without
+ * a usable figure has none; the chart then draws no bar for it. */
+function candleVolumes(body: unknown) {
+  const items = (body as { data?: unknown })?.data;
+  const volumes = new Map<number, number>();
+  if (Array.isArray(items))
+    for (const item of items as { timestamp?: unknown; volume?: unknown }[]) {
+      const { timestamp, volume } = item ?? {};
+      if (
+        typeof timestamp === "number" &&
+        typeof volume === "number" &&
+        Number.isFinite(volume) &&
+        volume >= 0 &&
+        !volumes.has(timestamp)
+      )
+        volumes.set(timestamp, volume);
+    }
+  return volumes;
 }
 
 const MAX_CONCURRENT = 3;

@@ -506,8 +506,8 @@ export function dualTriggerFor(
 // Marks and the rule
 // ---------------------------------------------------------------------------
 
-/** "Wait for the next real movement" (the Auto Grid's `belowFloorDone`, PR
- * #201): written for a side when it must not act again on this band by the
+/** "Wait for the next real movement":
+ * written for a side when it must not act again on this band by the
  * price alone, i.e. when the owner turns that direction ON while the price
  * is already out that side, or when a move on that side was found to change
  * nothing. The price coming back inside and going out again does NOT clear
@@ -560,7 +560,7 @@ export type AutoGridDualRule = {
   openedBin?: number;
   openedPrice?: number;
   openedAt?: string;
-  /** The side the opening left EMPTY (a dual of a single token, PR #225):
+  /** The side the opening left EMPTY:
    * "x" = only the token Y was given, "y" = only the token X. Fixed as the
    * mark of the opening; the screens warn with it that the automatic
    * rebalance spreads the token into the empty side too. Absent: both sides,
@@ -575,7 +575,7 @@ export type AutoGridDualRule = {
    * move, nothing sent; "leftover": the shape would leave more than 0.1% of
    * a token out of the position, or the SDK could not build it, deferred).
    * "budget" and "too-large" are only read back from rules stored before
-   * #230: the daily budget and a side too large now pause the rule. */
+   * this: the daily budget and a side too large now pause the rule. */
   autoRebalances?: number;
   lastAuto?: {
     at: string;
@@ -602,7 +602,7 @@ export type AutoGridDualRule = {
   };
   /** The run of the rule's paid sends that did not land whole (refused or
    * failed on chain, or a rebalance in two sides of which one side landed),
-   * none landing between: the Auto Grid's brake (`gridUnlandedRun`, #239)
+   * none landing between: the Auto Grid's brake (`gridUnlandedRun`)
    * pauses the rule at GRID_UNLANDED_PAUSE_AT or after
    * GRID_UNLANDED_WINDOW_MS. A landing and the owner's Retomar clear it. */
   unlandedRun?: { since: string; last: string; count: number; half?: true };
@@ -631,8 +631,11 @@ export type AutoGridDualRule = {
    * limit of one transaction: the third pauses the rule (the Auto Grid's
    * FOLLOW_TOO_LARGE_PAUSE_AT). */
   tooLargeRefusals?: number;
+  /** When the last of them was Meteora's minimum liquidity (6068) instead
+   * (ms): it counts apart from the size, and not after ten minutes. */
+  belowMinimumAt?: number;
   /** The one redistribution in the same band with the price OUT of it on a
-   * side whose direction is OFF (the Auto Grid's `belowFloorDone`, PR #201):
+   * side whose direction is OFF:
    * written when its operation is linked; only a real movement that landed,
    * a change of the settings or the owner resuming rearms it. */
   outRedistributed?: DualMark;

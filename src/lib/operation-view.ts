@@ -1,6 +1,7 @@
 import type { LedgerEvent, Operation } from "./types";
 import { reshapeEpisodeProgressText } from "./reshape-episode-view";
 import { leftUnsold } from "./sale-dust";
+import { dlmmError } from "./dlmm-error";
 
 /** "1/1 tokens convertidos para SOL · poeira deixada na carteira: 1": how
  * far a Zap Out's sale went. A token left without a sale (dust, or gone
@@ -26,14 +27,16 @@ export function operationErrorMessage(
   message: string,
   action?: Operation["input"]["action"],
 ) {
-  if (
-    (action === "open" || action === "add") &&
-    /"Custom"\s*:\s*6004\b/.test(message)
-  )
+  const deposit = action === "open" || action === "add" || action === "reshape";
+  if (dlmmError(message, 6068, deposit))
+    return "A liquidez em pelo menos um bin ficaria abaixo do mínimo (Meteora 6068). Reduza a quantidade de bins ou aumente o aporte.";
+  if (dlmmError(message, 6009, deposit))
+    return "Um bin array necessário não existe (Meteora 6009). Atualize a posição e escolha uma faixa com contas já inicializadas.";
+  if ((action === "open" || action === "add") && dlmmError(message, 6004))
     return "O preço mudou além da tolerância enquanto a carteira aguardava aprovação (Meteora 6004). Atualize o cálculo e aprove novamente. Faixa, capital e slippage serão preservados.";
-  if (action === "reshape" && /"Custom"\s*:\s*6003\b/.test(message))
+  if (action === "reshape" && dlmmError(message, 6003))
     return "A composição da posição mudou além da tolerância do reshape (Meteora 6003). Recalcule com os saldos atuais; o limite de slippage não foi aumentado.";
-  if (action === "reshape" && /"Custom"\s*:\s*6004\b/.test(message))
+  if (action === "reshape" && dlmmError(message, 6004))
     return "O preço mudou de bin durante o reshape (Meteora 6004). Recalcule para manter a faixa escolhida.";
   return message;
 }

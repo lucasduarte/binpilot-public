@@ -41,7 +41,8 @@
 .dialog .search-field,
 .settings-page input,
 .settings-page select {
-  background: var(--well);
+  /* Only the colour: the shorthand erased the select's arrow. */
+  background-color: var(--well);
 }
 .dialog-heading {
   display: flex;
@@ -125,7 +126,6 @@
   display: flex;
   gap: 2px;
   margin: 0 0 var(--s-3);
-  border-bottom: 1px solid var(--rule);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -133,10 +133,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: -1px;
-  padding: 8px 14px;
+  padding: 7px 12px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--r-ctl);
   background: none;
   color: var(--muted);
   font: var(--w-medium) var(--fs-13) var(--font-ui);
@@ -147,12 +146,24 @@
   color: var(--text);
 }
 .settings-tabs > button.active {
-  border-bottom-color: var(--brass);
+  background: var(--selected);
   color: var(--text);
 }
 .settings-tabs > button:focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: -2px;
+}
+/* The five tabs fit a phone's width; what does not still scrolls. */
+@media (max-width: 640px) {
+  .settings-tabs {
+    gap: 0;
+  }
+  .settings-tabs > button {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 8px 4px;
+    font-size: var(--fs-12);
+  }
 }
 /* An edit waiting for the tab's save; red: something wrong there. */
 .settings-tab-mark {
@@ -203,6 +214,21 @@
   margin: 0;
   font-size: var(--fs-14);
 }
+@media (max-width: 640px) {
+  /* A long title wraps; the state beside it takes only what is left. */
+  .settings-page .settings-card-head h3 {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .settings-card-head .settings-card-status {
+    flex: 1 1 0;
+  }
+  /* The value under its label: beside a label of two lines it covered it. */
+  .settings-card .field-label > span {
+    align-self: flex-start;
+    margin-top: 0;
+  }
+}
 .settings-card-status {
   min-width: 0;
   overflow: hidden;
@@ -210,6 +236,23 @@
   font-size: var(--fs-12);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.execution-flags {
+  margin-bottom: var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.execution-flags ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-4);
+  margin: 0 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.execution-flags strong {
+  color: var(--text);
+  font-weight: var(--w-medium);
 }
 .settings-card-actions {
   display: flex;
@@ -240,9 +283,13 @@
 .settings-card .node-list ~ .rpc-node-test {
   margin-top: var(--s-2);
 }
+.settings-card .checkbox-label {
+  margin-top: var(--s-1);
+}
 .settings-savebar {
-  position: sticky;
-  /* Visual pass D: above the phone's bottom tabs (0 elsewhere) and, when
+  position: static;
+  margin-top: var(--s-3);
+  /* Above the phone's bottom tabs (0 elsewhere) and, when
      it shows, above the monitor tray in the corner, which covered Salvar. */
   bottom: calc(var(--s-3) + var(--tabbar-space, 0px));
   z-index: 3;
@@ -251,9 +298,15 @@
   justify-content: space-between;
   gap: var(--s-3);
   padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--rule);
   border-radius: var(--r-panel);
   background: var(--deck-2);
+}
+/* It floats over the fields only while there is an edit to save (or a save
+   just answered); with nothing to save it rests at the end of the tab. */
+.settings-savebar.is-live {
+  position: sticky;
+  border-color: var(--rule-strong);
   box-shadow: 0 -6px 20px rgb(0 0 0 / 0.3);
 }
 .settings-savebar-text {
@@ -265,7 +318,7 @@
   margin: 0;
   font-size: var(--fs-12);
 }
-.settings-savebar > .button.primary {
+.settings-savebar > .button {
   flex: none;
   min-width: 96px;
 }
@@ -328,28 +381,6 @@
   padding: 0 6px;
   font-size: var(--fs-13);
   font-weight: var(--w-medium);
-}
-.config-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0 0 var(--s-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-panel);
-  background: var(--deck);
-}
-.config-grid > div {
-  min-width: 0;
-  padding: 10px var(--s-3);
-  border-left: 1px solid var(--rule);
-}
-.config-grid > div:first-child {
-  border-left: 0;
-}
-.config-grid strong {
-  display: block;
-  margin-top: 2px;
-  font: var(--w-num) var(--fs-13) var(--font-num);
-  overflow-wrap: anywhere;
 }
 .settings-page .field-label {
   margin: var(--s-3) 0;
@@ -497,6 +528,7 @@
   color: var(--brass);
 }
 .wizard-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -879,7 +911,6 @@
   min-width: 0;
   padding: 4px var(--s-2);
   border: 0;
-  border-left: 3px solid transparent;
   border-radius: var(--r-ctl);
   background: transparent;
   color: var(--muted);
@@ -902,8 +933,7 @@
   background: var(--well);
 }
 .opening-tab[aria-selected="true"] {
-  border-left-color: var(--brass);
-  background: var(--well);
+  background: var(--selected);
 }
 .opening-tab:focus-visible {
   outline: 2px solid var(--brass);
@@ -1070,11 +1100,6 @@
   .opening-tab {
     flex: none;
     max-width: 180px;
-    border-left: 0;
-    border-bottom: 3px solid transparent;
-  }
-  .opening-tab[aria-selected="true"] {
-    border-bottom-color: var(--brass);
   }
 }
 .opening-option-warning {
@@ -1773,6 +1798,9 @@
   margin: var(--s-3) 0;
 }
 .consolidated-values strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font: var(--w-figure) var(--fs-20) / 1.25 var(--font-num);
   letter-spacing: var(--track-hero);
 }
@@ -1796,15 +1824,6 @@
 }
 
 @media (max-width: 760px) {
-  .config-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .config-grid > div:nth-child(3) {
-    border-left: 0;
-  }
-  .config-grid > div:nth-child(n + 3) {
-    border-top: 1px solid var(--rule);
-  }
   .scanner-settings .scan-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

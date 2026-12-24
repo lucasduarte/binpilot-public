@@ -1,3 +1,4 @@
+import { accountRent } from "./account-rent";
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -51,6 +52,7 @@ import {
 import {
   JUPITER_PROGRAM,
   JUPITER_V1_ROUTES,
+  JUPITER_V2_ROUTES,
   jupiterRouteAccountsAllowed,
   noOtherOwnAccounts,
   unplacedRouteAccounts,
@@ -265,17 +267,25 @@ export function isolatedJupiterInstruction(
   quote: Quote,
   user: PublicKey,
   replacements: Replacement[],
+  version: "v1" | "v2" = "v1",
 ) {
   const data = Buffer.from(wire.data, "base64");
-  const offset = data.length - 19;
-  const slots = JUPITER_V1_ROUTES[data.subarray(0, 8).toString("hex")];
+  const discriminator = data.subarray(0, 8).toString("hex");
+  const v2 = JUPITER_V2_ROUTES[discriminator];
+  const slots = version === "v2" ? v2 : JUPITER_V1_ROUTES[discriminator];
+  const offset = version === "v2" ? v2?.args : data.length - 19;
   if (
     wire.programId !== jupiterProgram.toBase58() ||
     offset < 8 ||
+    data.length < offset + 19 ||
     !slots ||
     data.readBigUInt64LE(offset).toString() !== quote.inAmount ||
     data.readBigUInt64LE(offset + 8).toString() !== quote.outAmount ||
     data.readUInt16LE(offset + 16) !== quote.slippageBps ||
+    (version === "v2" &&
+      (data.length < offset + 26 ||
+        data.readUInt32LE(offset + 18) !== 0 ||
+        data.readUInt32LE(offset + 22) !== 1)) ||
     data[offset + 18] !== 0
   )
     throw new AtomicZapError("route_unsupported", "instructions");
@@ -387,7 +397,11 @@ export type AtomicZapResult = {
   quoteMs: number;
   /** The route that sold the token in this transaction. */
   route: AtomicZapRoute;
-  block?: { blockhash: string; lastValidBlockHeight: number };
+  block?: {
+    blockhash: string;
+    lastValidBlockHeight: number;
+    blockhashReadAt?: string;
+  };
   measured?: { unitsConsumed: number; slot: number };
 };
 
@@ -629,8 +643,7 @@ export async function buildAtomicZap(
     original: getAssociatedTokenAddressSync(mint, user, false, programs[i]),
     temporary: temporary[i],
   }));
-  const readRent = () =>
-    Promise.all(sizes.map((size) => c.getMinimumBalanceForRentExemption(size)));
+  const readRent = () => Promise.all(sizes.map((size) => accountRent(c, size)));
   const quoteJupiter = () =>
     quoteJupiterSale(request, user, replacements, readRent);
   const quoteMeteora = () =>
@@ -727,7 +740,7 @@ export async function buildAtomicZap(
   throw failed[0].error;
 }
 
-/** The Jupiter route's quote and leg (/swap/v1, single leg, direct
+/** The Jupiter route's quote and leg (v1 or v2, single leg, direct
  * routes): its instruction checked by isolatedJupiterInstruction, its legs'
  * other writable accounts read on chain. */
 async function quoteJupiterSale(
@@ -739,25 +752,39 @@ async function quoteJupiterSale(
   const { connection: c, input, inputMint } = request;
   const key = runtimeSettings().jupiterApiKey;
   if (!key) throw new AtomicZapError("jupiter_configuration", "quote");
-  const base = serverEnv().JUPITER_API_URL;
+  const env = serverEnv();
+  const base = env.JUPITER_API_URL;
+  const v2 = env.BINPILOT_ATOMIC_JUPITER === "v2";
   const query = new URLSearchParams({
     inputMint: inputMint.toBase58(),
     outputMint: NATIVE_MINT.toBase58(),
     amount: request.amountAtomic,
     slippageBps: String(input.slippageBps),
-    swapMode: "ExactIn",
-    onlyDirectRoutes: "true",
-    restrictIntermediateTokens: "true",
+    ...(v2
+      ? {
+          taker: user.toBase58(),
+          dynamicSwap: "false",
+          wrapAndUnwrapSol: "false",
+          // Leave room for the withdrawal, seeds and guard. The composed packet
+          // is still serialized and simulated against the real size limit.
+          maxBytes: "800",
+        }
+      : {
+          swapMode: "ExactIn",
+          onlyDirectRoutes: "true",
+          restrictIntermediateTokens: "true",
+        }),
     maxAccounts: "32",
   });
   const quotedAt = new Date().toISOString();
   const quoteStarted = performance.now();
+  let built: SwapInstructions | undefined;
   const quote: Quote = await atomicRead(
     "quote_unavailable",
     "quote",
     async () => {
       const response = await jupiterFetch(
-        `${base}/swap/v1/quote?${query}`,
+        `${base}/swap/${v2 ? "v2/build" : "v1/quote"}?${query}`,
         {
           headers: { "x-api-key": key },
           signal: AbortSignal.timeout(JUPITER_REQUEST_MS),
@@ -765,7 +792,29 @@ async function quoteJupiterSale(
         { origin: "atomic-exit" },
       );
       assertJupiterResponse(response, "quote_unavailable", "quote");
-      return response.json();
+      if (!v2) return response.json();
+      const body = await response.json();
+      const lookup = body?.addressesByLookupTableAddress ?? {};
+      const step = body?.routePlan?.[0]?.swapInfo;
+      if (
+        !body?.swapInstruction ||
+        body.tipInstruction != null ||
+        typeof lookup !== "object" ||
+        Array.isArray(lookup) ||
+        !Array.isArray(body.routePlan) ||
+        !step ||
+        step.inputMint !== inputMint.toBase58() ||
+        step.outputMint !== NATIVE_MINT.toBase58() ||
+        step.ammKey === "DynamicSwap11111111111111111111111111111112" ||
+        step.candidateSwaps != null ||
+        body.routePlan[0].candidateSwaps != null ||
+        (!body.priceImpactPct && body.priceImpactPct !== 0)
+      )
+        throw new AtomicZapError("quote_incompatible", "quote");
+      // ALT contents and compute-budget instructions from the service are
+      // never trusted. Load the tables from our own RPC and price locally.
+      built = { ...body, addressLookupTableAddresses: Object.keys(lookup) };
+      return { ...body, swapMode: body.swapMode ?? "ExactIn" };
     },
   );
   const quoteMs = Math.round(performance.now() - quoteStarted);
@@ -782,35 +831,37 @@ async function quoteJupiterSale(
   // (whose age still bounds the transaction: its 30 s expiry counts from
   // `quotedAt`, never from here).
   const sale = async (): Promise<SaleLeg> => {
-    const swap: SwapInstructions = await atomicRead(
-      "instructions_unavailable",
-      "instructions",
-      async () => {
-        const swapResponse = await jupiterFetch(
-          `${base}/swap/v1/swap-instructions`,
-          {
-            method: "POST",
-            headers: { "x-api-key": key, "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(JUPITER_REQUEST_MS),
-            body: JSON.stringify({
-              userPublicKey: user.toBase58(),
-              quoteResponse: quote,
-              wrapAndUnwrapSol: false,
-              useSharedAccounts: false,
-              skipUserAccountsRpcCalls: true,
-              dynamicComputeUnitLimit: false,
-            }),
-          },
-          { origin: "atomic-exit" },
-        );
-        assertJupiterResponse(
-          swapResponse,
-          "instructions_unavailable",
-          "instructions",
-        );
-        return swapResponse.json();
-      },
-    );
+    const swap: SwapInstructions =
+      built ??
+      (await atomicRead(
+        "instructions_unavailable",
+        "instructions",
+        async () => {
+          const swapResponse = await jupiterFetch(
+            `${base}/swap/v1/swap-instructions`,
+            {
+              method: "POST",
+              headers: { "x-api-key": key, "Content-Type": "application/json" },
+              signal: AbortSignal.timeout(JUPITER_REQUEST_MS),
+              body: JSON.stringify({
+                userPublicKey: user.toBase58(),
+                quoteResponse: quote,
+                wrapAndUnwrapSol: false,
+                useSharedAccounts: false,
+                skipUserAccountsRpcCalls: true,
+                dynamicComputeUnitLimit: false,
+              }),
+            },
+            { origin: "atomic-exit" },
+          );
+          assertJupiterResponse(
+            swapResponse,
+            "instructions_unavailable",
+            "instructions",
+          );
+          return swapResponse.json();
+        },
+      ));
     if (
       swap.otherInstructions?.length ||
       (swap.addressLookupTableAddresses?.length || 0) > 8
@@ -839,6 +890,7 @@ async function quoteJupiterSale(
       quote,
       user,
       replacements,
+      v2 ? "v2" : "v1",
     );
     const [rent, routeTables, legsOwnNothing] = await atomicRead(
       "accounts_unavailable",
@@ -981,6 +1033,8 @@ async function composeAtomicZap(
       payloadData: leg.payload,
     },
   });
+  if (zap.instructions.length !== 1 || zap.addressLookupTableAccounts.length)
+    throw new AtomicZapError("route_unsupported", "instructions");
   const transaction = new Transaction().add(
     ComputeBudgetProgram.setComputeUnitLimit({ units: 1400000 }),
     ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 }),
@@ -1005,6 +1059,7 @@ async function composeAtomicZap(
     ...transaction.instructions,
     ...(request.tip ? [request.tip] : []),
   );
+  const blockhashReadAt = new Date().toISOString();
   const block = await atomicRead("accounts_unavailable", "accounts", () =>
     c.getLatestBlockhash("confirmed"),
   );
@@ -1064,7 +1119,7 @@ async function composeAtomicZap(
     route: quote.route,
     // Reused by final preparation: one blockhash read and one measurement
     // of these exact instructions instead of repeating both.
-    block,
+    block: { ...block, blockhashReadAt },
     measured: {
       unitsConsumed: simulated.value.unitsConsumed,
       slot: simulated.context.slot,

@@ -1,4 +1,13 @@
-import { cardSol, type CardCurrency } from "@/lib/card-format";
+/** Pure helpers of the dollar world's panel (TOKEN-USDC pools, "US$"). The
+ * panel keeps two worlds apart: every figure of a position is in the
+ * position's own currency, and nothing here converts one into the other (the
+ * only "≈ US$" is next to a SOL network cost, which is SOL in both worlds).
+ * No JSX, no I/O: the components and the tests import these.
+ *
+ * SOL positions go through none of the dollar branches: every function here
+ * answers "SOL / as today" for a position or pool that is not USDC-quoted, so
+ * the SOL panel renders byte-identically. */
+import { cardSol, usdPrice, type CardCurrency } from "@/lib/card-format";
 import { sortPositionsBySol, sortPositionsByUsd } from "@/lib/position-order";
 import {
   fmtQuoteAmount,
@@ -81,24 +90,15 @@ export function orderPortfolioPositions(positions: Position[]): Position[] {
 
 // ---- figures ----
 
-const priceFormat = (digits: Intl.NumberFormatOptions) =>
-  new Intl.NumberFormat("en-US", digits);
-const price2 = priceFormat({
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 4,
-});
-const priceSmall = priceFormat({ maximumSignificantDigits: 4 });
-/** "US$ 0.001234" / "US$ 12.35": a token's price or average cost in the
- * dollar world (four significant digits below US$ 1). */
+/** "$0.0₂1234" / "$12.35": a token's price or average cost in the
+ * dollar world (card-format.ts usdPrice). */
 export function quotePriceText(quote: Quote, value: number | undefined) {
   if (value === undefined || !Number.isFinite(value)) return "—";
   if (quote === "SOL") return `${cardSol(value)}`;
-  if (value === 0) return fmtQuoteAmount("USDC", 0);
-  const abs = Math.abs(value);
-  const text = abs >= 1 ? price2.format(abs) : priceSmall.format(abs);
-  return `${value < 0 ? "−" : ""}US$ ${text}`;
+  return value === 0 ? fmtQuoteAmount("USDC", 0) : usdPrice(value);
 }
 
+/** A signed amount in a world ("+$1.00" / "−$1.00" / "+0.12 SOL"). */
 export function quoteSigned(quote: Quote, value: number | undefined) {
   if (value === undefined || !Number.isFinite(value)) return "—";
   const text = fmtQuoteAmount(quote, value);
@@ -112,6 +112,9 @@ export function usdcAtomicToNumber(atomic: string | undefined) {
   return Number(atomic) / 1e6;
 }
 
+/** The SOL cost of a network fee / rent / tip with "≈ US$" beside it when the
+ * SOL price is known ("0.0123 SOL (≈ $1,85)"); the SOL text alone in the
+ * SOL world (`quote` "SOL") or without a price. */
 export function solCostText(
   sol: number,
   quote: Quote,
@@ -124,9 +127,7 @@ export function solCostText(
 
 export function followCeilingText(limits: FollowLimits, quote: Quote) {
   if (quote === "USDC")
-    return limits.maxPriceQuote
-      ? ` · teto US$ ${limits.maxPriceQuote}/token`
-      : "";
+    return limits.maxPriceQuote ? ` · teto $${limits.maxPriceQuote}/token` : "";
   return limits.maxPriceSol ? ` · teto ${limits.maxPriceSol} SOL/token` : "";
 }
 
@@ -147,7 +148,7 @@ export const USDC_PANEL_TEXTS = {
   strategy:
     "Esta estratégia não está liberada para as pools em dólar (USDC). Ajuste as estratégias liberadas nas configurações.",
   stablePrice:
-    "O token desta pool está cotado perto de US$ 1 (entre US$ 0.97 e US$ 1.03): parece uma moeda estável, e o mundo em dólar (USDC) não abre novas posições assim. Nada foi aberto.",
+    "O token desta pool está cotado perto de $1 (entre $0.97 e $1.03): parece uma moeda estável, e o mundo em dólar (USDC) não abre novas posições assim. Nada foi aberto.",
 } as const;
 /** Why an add to a dollar position waits for the local vault: the engine
  * pauses and resumes the Auto Grid and signs the deposit. */
@@ -158,9 +159,9 @@ export const DOLLAR_OPEN_VAULT =
   "As pools em dólar (USDC) só abrem com o cofre local desbloqueado.";
 /** Shown where a dollar pool is met while the world is off. */
 export const USDC_OFF_TEXT =
-  "Esta pool é em dólar (USDC): pools em dólar desligadas — ligue em Ajustes (Configurações → Pools em dólar) para abrir Auto Grid nela.";
+  "Esta pool é em dólar (USDC) e as pools em dólar estão desligadas. Ligue em Sistema → Configurações → Segurança para abrir nela.";
 export const USDC_GRID_OFF_TEXT =
-  "O Auto Grid das pools em dólar (USDC) está desligado: ligue-o em Ajustes (Configurações → Pools em dólar) para abrir Auto Grid nesta pool.";
+  "O Auto Grid das pools em dólar (USDC) está desligado. Ligue em Sistema → Configurações → Segurança para abrir Auto Grid nesta pool.";
 
 // ---- the opening wizard ----
 

@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { isExitActive } from "./rule-state";
 import type { CardAbout } from "./telegram-log";
 import {
@@ -497,6 +498,11 @@ export const ZAP_LIMITS = {
  * an opening is `rentEstimateSol`): SOL in every world. */
 export const networkSol = (op: Operation) =>
   op.input.priorityFeeLamports / 1e9 + (op.delivery?.tipLamports ?? 0) / 1e9;
+/** Network costs the plan carries: priority fee, the Jito tip and the
+ * ceiling renewals may raise it to. `dollar`: the plan belongs to the
+ * dollar world; the cost stays in SOL and says what it is in US$ when the
+ * SOL price is known ("custo: 0,00007 SOL (≈ $0,01)"). A reshape in
+ * blocks pays them on each of its transactions: said under them. */
 export const costLines = (op: Operation, dollar?: { solUsd?: number }) => {
   const tip = op.delivery?.tipLamports;
   const max = Number(op.details?.tipMaxLamports);
@@ -563,15 +569,15 @@ export const exitLines = (op: Operation) => {
     ];
   return [
     dollarSale
-      ? `💱 Recebe ~${usdText(expected)}${Number.isFinite(minimum) ? ` (mín. ${usdText(minimum).replace("US$ ", "")})` : ""}`
+      ? `💱 Recebe ~${usdText(expected)}${Number.isFinite(minimum) ? ` (mín. ${usdText(minimum).replace("$", "")})` : ""}`
       : `💱 Recebe ${approxSol(expected)}${Number.isFinite(minimum) ? ` (mín. ${formatSolAmount(minimum, Math.abs(minimum) >= 1 ? 2 : 4).replace(" SOL", "")})` : ""}`,
     ...kept,
     ...drop,
     ...(preview.blockedTokens
       ? [
           drop.length
-            ? `⚠️ ${preview.blockedTokens} token(s) sem rota nos limites agora: serão vendidos com tolerância e impacto maiores`
-            : `⚠️ ${preview.blockedTokens} token(s) sem rota agora`,
+            ? `⚠️ ${countOf(preview.blockedTokens, "token", "tokens")} sem rota nos limites agora: venda com tolerância e impacto maiores`
+            : `⚠️ ${countOf(preview.blockedTokens, "token", "tokens")} sem rota agora`,
         ]
       : []),
   ];

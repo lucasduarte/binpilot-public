@@ -2,8 +2,9 @@
 import { hookProfileChanged } from "./transfer-hook-allowance";
 import { newBinArrayRefusal } from "./bin-array-rule";
 import { transientRpcFailure } from "./transient-failure";
-import { classifyFollowFailure } from "./follow-failure";
-import { appendAudit } from "./store";
+import { BELOW_MINIMUM, classifyFollowFailure } from "./follow-failure";
+import { appendAudit, get } from "./store";
+import type { RangeFollowRule } from "./types";
 import { assertVaultUnlocked } from "./server-wallet";
 import {
   BelowFloorAlreadyShaped,
@@ -48,6 +49,7 @@ import {
   amountRefusalRaced,
   priceRaced,
   readFailed,
+  rebalanceUnderWay,
   releaseUnsignedMove,
   tooLargeRefused,
   waitForVault,
@@ -254,7 +256,9 @@ export async function tickFailed(ctx: TickContext, error: unknown) {
   // for an account not created yet and a wallet short of SOL (it may get
   // SOL back by itself). A move too large for one transaction is the same
   // size on every build: confirmed twice, quietly, and paused on the third
-  // refusal with one notice saying what to do (tooLargeRefused).
+  // refusal with one notice saying what to do (tooLargeRefused). So is a
+  // move with a bin under Meteora's minimum liquidity, unless part of the
+  // rebalance is on chain: that one is finished by its own retries.
   const failure = paused ? undefined : classifyFollowFailure(error);
   const raced =
     !paused &&
@@ -268,19 +272,42 @@ export async function tickFailed(ctx: TickContext, error: unknown) {
         ? "account"
         : failure?.kind === "sol-short"
           ? "sol"
-          : transientRpcFailure(error)
+          : failure?.kind !== "below-minimum" && transientRpcFailure(error)
             ? "rpc"
             : undefined;
-  if (failure?.kind === "too-large") {
+  // Read again: a build that failed may have written the episode of its
+  // blocks after the rule this look started with.
+  const live =
+    failure?.kind === "below-minimum"
+      ? ((await get<RangeFollowRule>("range-follow", rule.id, rule.wallet)) ??
+        rule)
+      : rule;
+  if (live !== rule && jobs.get(id) !== job) return;
+  const standing =
+    failure?.kind === "too-large"
+      ? failure.cause
+      : failure?.kind === "below-minimum" && !rebalanceUnderWay(live)
+        ? "minimum"
+        : undefined;
+  if (standing) {
     const unsigned = building
-      ? rule
-      : await releaseUnsignedMove(rule, tooLargeReason(failure.cause));
-    if (unsigned && trace.belowFloorExit === true && unsigned.grid) {
+      ? live
+      : await releaseUnsignedMove(live, tooLargeReason(standing));
+    const episode = unsigned?.grid?.episode;
+    if (
+      unsigned?.grid &&
+      (trace.belowFloorExit === true ||
+        (standing === "minimum" && episode?.reason === "below-floor"))
+    ) {
       // The follower's own redistribution under the floor does not fit one
-      // transaction: this exit is handled without it (no retries, and no
-      // pause for an extra the owner never asked for). Nothing was sent.
-      trace.outcome = "below-floor-too-large";
-      trace.reason = tooLargeReason(failure.cause);
+      // transaction (or a bin): this exit is handled without it (no retries,
+      // and no pause for an extra the owner never asked for). Nothing was
+      // sent.
+      trace.outcome =
+        standing === "minimum"
+          ? "below-floor-below-minimum"
+          : "below-floor-too-large";
+      trace.reason = tooLargeReason(standing);
       job.errors = 0;
       job.priceRace = undefined;
       job.refusal = undefined;
@@ -288,13 +315,17 @@ export async function tickFailed(ctx: TickContext, error: unknown) {
       await update(unsigned, {
         belowFloorDone: { minBin: unsigned.minBin, at: stamp() },
         retryAfter: undefined,
-        message: `${gridName(unsigned.grid)}: abaixo do piso, tudo em token. A redistribuição na mesma faixa não cabe numa transação (${tooLargeLimit(failure.cause)}): nada foi enviado; espera o preço voltar à faixa.`,
+        // Its blocks, none sent, are let go with it.
+        ...(standing === "minimum" && episode
+          ? { grid: { ...unsigned.grid, episode: undefined } }
+          : {}),
+        message: `${gridName(unsigned.grid)}: abaixo do piso, tudo em token. ${standing === "minimum" ? `A redistribuição na mesma faixa foi recusada, porque ${BELOW_MINIMUM}` : `A redistribuição na mesma faixa não cabe numa transação (${tooLargeLimit(standing)})`}: nada foi enviado; espera o preço voltar à faixa.`,
       }).catch((error) => (logSwallowed("range-follow:tick#5", error), null));
       return;
     }
     if (unsigned) {
-      trace.outcome = "too-large";
-      await tooLargeRefused(job, unsigned, failure.cause, trace);
+      trace.outcome = standing === "minimum" ? "below-minimum" : "too-large";
+      await tooLargeRefused(job, unsigned, standing, trace);
       return;
     }
     if (jobs.get(id) !== job) return;

@@ -15,6 +15,7 @@ import {
   withPositionEntries,
 } from "@/lib/position-entry-store";
 import { applyClosedEntry } from "@/lib/position-entry";
+import { withPositionUnits } from "@/lib/position-unit-store";
 import { positionEntryView } from "@/lib/position-entry-io";
 import { tokenRisks } from "@/lib/token-risk";
 import type { TokenSentiment } from "@/lib/token-sentiment";
@@ -24,6 +25,7 @@ import {
   withRpcMonitorPriority,
 } from "@/lib/rpc-scheduler";
 import { rpcCreditsView } from "@/lib/rpc-credits";
+import { v1Sampler } from "./transaction-v1-sample";
 import { searchScannerPools, searchTokenListPools } from "@/lib/scanner-search";
 import {
   CATEGORY_MIN_TVL,
@@ -537,7 +539,16 @@ async function handleGET(request: NextRequest, context: Context) {
     }
     if (path[0] === "rpc-status") {
       requireLoopback(request.url, request.headers.get("host"));
-      return json({ rpc: rpcSchedulerStatus(rpc().rpcEndpoint) });
+      const sample = v1Sampler.status();
+      return json({
+        rpc: rpcSchedulerStatus(rpc().rpcEndpoint),
+        ...(sample.running ||
+        sample.simulated ||
+        sample.failed ||
+        sample.skipped
+          ? { v1Sample: sample }
+          : {}),
+      });
     }
     if (path[0] === "rpc-credits") {
       requireLoopback(request.url, request.headers.get("host"));
@@ -624,10 +635,16 @@ async function handleGET(request: NextRequest, context: Context) {
       const snapshot = await portfolio(wallet, true, { maxAgeMs: 10_000 });
       // TVL auto-trip reuses this read (pools with active rules only).
       observePortfolioForSafety(wallet, snapshot.positions);
-      // The owner's "Entrada" (display only), laid over after every
-      // automation above read the calculated PnL.
+      // The owner's "Entrada" and the unit he counts each position in (both
+      // display only), laid over after every automation above read the
+      // calculated PnL.
+      const store = await defaultEntryStore();
       return json(
-        await withPositionEntries(wallet, snapshot, await defaultEntryStore()),
+        await withPositionUnits(
+          wallet,
+          await withPositionEntries(wallet, snapshot, store),
+          store,
+        ),
       );
     }
     if (path[0] === "operations") {

@@ -36,7 +36,7 @@ export function QuoteAmountInput({
   return (
     <div className="quote-amount-input">
       <label className="field-label">
-        <span>{uiText("US$ (USDC)")}</span>
+        <span>{uiText("USD (USDC)")}</span>
         <span className="amount-max">
           <DecimalTextInput
             autoFocus

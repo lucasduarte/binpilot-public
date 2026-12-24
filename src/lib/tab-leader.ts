@@ -552,46 +552,52 @@ export function createTabCoordinator(env: TabEnv) {
       let request: Promise<unknown>;
       try {
         request = Promise.resolve(
-          env.locks!.request(`binpilot-community:read:${topic}`, { signal }, async () => {
-            // The tab ahead of us may have read it while we waited.
-            const again = fresh();
-            if (again?.ok) {
-              resolve(again.data as T);
-              return;
-            }
-            let data: T;
-            try {
-              data = await timed(
-                (inner) => load(inner),
-                options.timeoutMs ?? READ_TIMEOUT_MS,
-                signal,
-              );
-            } catch (error) {
-              reject(error);
-              return;
-            }
-            // Partial results and data the UI could not read are returned to
-            // this caller only.
-            if (
-              (options.cacheable && !options.cacheable(data)) ||
-              !fitsTopic(topic, data)
-            ) {
+          env.locks!.request(
+            `binpilot-community:read:${topic}`,
+            { signal },
+            async () => {
+              // The tab ahead of us may have read it while we waited.
+              const again = fresh();
+              if (again?.ok) {
+                resolve(again.data as T);
+                return;
+              }
+              let data: T;
+              try {
+                data = await timed(
+                  (inner) => load(inner),
+                  options.timeoutMs ?? READ_TIMEOUT_MS,
+                  signal,
+                );
+              } catch (error) {
+                reject(error);
+                return;
+              }
+              // Partial results and data the UI could not read are returned to
+              // this caller only.
+              if (
+                (options.cacheable && !options.cacheable(data)) ||
+                !fitsTopic(topic, data)
+              ) {
+                resolve(data);
+                return;
+              }
+              const stored: Stored<unknown> = {
+                topic,
+                from: env.tabId,
+                seq: state.seq + 1,
+                at: env.now(),
+                ok: true,
+                data,
+              };
+              store(state, stored);
+              post({ v: PROTOCOL, kind: "result", ...stored });
               resolve(data);
-              return;
-            }
-            const stored: Stored<unknown> = {
-              topic,
-              from: env.tabId,
-              seq: state.seq + 1,
-              at: env.now(),
-              ok: true,
-              data,
-            };
-            store(state, stored);
-            post({ v: PROTOCOL, kind: "result", ...stored });
-            resolve(data);
-            await new Promise<void>((done) => env.setTimeout(done, HANDOFF_MS));
-          }),
+              await new Promise<void>((done) =>
+                env.setTimeout(done, HANDOFF_MS),
+              );
+            },
+          ),
         );
       } catch {
         void direct();

@@ -11,12 +11,12 @@ import type {
   Position,
 } from "./types";
 
-/** "Entrada": the money the owner says he really put in a position (e.g. the
- * US$ 2,000 he had before buying the token outside the bot and opening),
+/** "Entrada": the money you say you really put in a position (e.g. what you
+ * had before buying the token outside the bot and opening),
  * optional, per wallet and position, in US$ or SOL. With it, the position's
  * PnL on every screen (panel and bot, open and closed) is "Meu capital −
  * Entrada" in the entry's currency, and both figures stay in sight:
- * "Entrada (informada) US$ 2,000.00 · colocado (calculado) US$ 1,982.00".
+ * "Entrada (informada) $2,000.00 · colocado (calculado) $1,982.00".
  *
  * DISPLAY ONLY. The entry is laid over the reads the panel and the bot show
  * the owner (`applyEntry`, `applyClosedEntry`), never over what the engine
@@ -60,10 +60,17 @@ export function entryFieldText(amount: number | string) {
 }
 export const ENTRY_INVALID = `Valor inválido: informe um número acima de zero (até ${ENTRY_MAX.toLocaleString("pt-BR")}).`;
 export const ENTRY_OTHER_CURRENCY =
-  "Moeda não aceita: a Entrada é só em US$ ou SOL (R$ e outras não). Informe o valor em US$ ou SOL.";
+  "Moeda não aceita: a Entrada é só em USD ou SOL (R$ e outras não). Informe o valor em USD ou SOL.";
 const mismatch = (chosen: EntryCurrency) =>
-  `O valor diz ${chosen === "usd" ? "SOL" : "US$"}, mas a Entrada escolhida é em ${chosen === "usd" ? "US$" : "SOL"}: envie só o número.`;
+  `O valor diz ${chosen === "usd" ? "SOL" : "USD"}, mas a Entrada escolhida é em ${chosen === "usd" ? "USD" : "SOL"}: envie só o número.`;
 
+/** An amount as the owner types it, pt-BR only: "2.000" and "1.500" are
+ * thousands (a dot followed by groups of exactly 3 digits), "2.000,50" is
+ * 2000.5, "2,5" is 2.5, "12.5" is 12.5; "2,000.50", as the app writes it,
+ * is 2000.5 too (no other reading). A comma before exactly 3 digits
+ * ("2,000", "1,234,567") is the US way, which reads as a decimal here:
+ * refused, never guessed. A currency other than US$/USD/SOL (R$, €, …) is
+ * refused, never saved as US$; one that differs from `currency` too. */
 export function readEntryAmount(
   raw: string,
   currency?: EntryCurrency,
@@ -94,8 +101,11 @@ export function readEntryAmount(
   const dots = text.split(".").length - 1;
   const commas = text.split(",").length - 1;
   let plain: string;
-  if (commas > 1) return { error: ENTRY_AMBIGUOUS };
-  if (commas) {
+  // The form the app writes: commas by 3, then a dot and the cents.
+  if (/^[1-9]\d{0,2}(,\d{3})+\.\d{1,2}$/.test(text))
+    plain = text.split(",").join("");
+  else if (commas > 1) return { error: ENTRY_AMBIGUOUS };
+  else if (commas) {
     // The one comma is the decimal separator; dots before it group by 3.
     const [integer, fraction] = text.split(",");
     if (dots && !grouped(integer, ".")) return { error: ENTRY_INVALID };
@@ -378,17 +388,19 @@ export function calculatedOf(position: Position): Position {
   return calculated ? { ...rest, pnl: calculated } : rest;
 }
 
-const ptBr = (amount: number, min: number, max: number) =>
-  new Intl.NumberFormat("pt-BR", {
+const dotted = (amount: number, min: number, max: number) =>
+  new Intl.NumberFormat("en-US", {
     minimumFractionDigits: min,
     maximumFractionDigits: max,
   }).format(amount);
+/** An Entrada amount, written as every other amount of the app:
+ * "$2,000.00", "2.5 SOL". */
 export const entryAmountText = (amount: number, currency: EntryCurrency) =>
   currency === "usd"
-    ? `US$ ${ptBr(amount, 2, 2)}`
-    : `${ptBr(amount, 0, amount !== 0 && Math.abs(amount) < 1 ? 6 : 4)} SOL`;
+    ? `$${dotted(amount, 2, 2)}`
+    : `${entryFieldText(dotted(amount, 0, amount !== 0 && Math.abs(amount) < 1 ? 6 : 4))} SOL`;
 
-/** "Entrada (informada) US$ 2,000.00 · colocado (calculado) US$ 1,982.00",
+/** "Entrada (informada) $2,000.00 · colocado (calculado) $1,982.00",
  * plus the conversion or why the PnL did not change. */
 export function entryLine(
   entry: Pick<
@@ -421,7 +433,7 @@ const MATCH_TOLERANCE = 0.05;
 export type EntrySuggestion = {
   amount: string;
   currency: "usd";
-  /** "compra de US$ 1,500.00 de ZEC + US$ 500.00 em USDC na abertura". */
+  /** "compra de $1,500.00 de TOKEN + $500.00 em USDC na abertura". */
   text: string;
 };
 

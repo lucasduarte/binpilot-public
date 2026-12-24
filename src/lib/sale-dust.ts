@@ -12,9 +12,9 @@
  * The floor is the cost of the swap itself, never a price judgement:
  * - SOL world: the base fee (5 000 lamports) plus the priority fee the sale
  *   may pay, and never under 10 000 lamports;
- * - dollar world: US$ 0.01 (10 000 USDC atomic units).
+ * - dollar world: $0.01 (10 000 USDC atomic units).
  * With the usual priority fee cap (50 000 lamports) the SOL floor is 55 000
- * lamports, about US$ 0.01 as well. Pure, no I/O. */
+ * lamports, about $0.01 as well. Pure, no I/O. */
 import Decimal from "decimal.js";
 import type { SaleOutput } from "./sale-output";
 import type { Operation } from "./types";

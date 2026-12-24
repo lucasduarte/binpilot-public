@@ -117,13 +117,14 @@ export async function postOperation({ request, path, body, wallet }: PostArgs) {
       })
       .strict()
       .parse(body);
-    if ((await sessionMode()) !== "external")
-      assertVaultUnlocked(await sessionGrant(), wallet);
+    const mode = await sessionMode();
+    if (mode !== "external") assertVaultUnlocked(await sessionGrant(), wallet);
     const result = await retryWithSlippage(
       path[1],
       wallet,
       reviewHash,
       slippageBps,
+      { vaultPlan: mode === "vault" },
     );
     return json({
       operation: presentOperations(result.operation),

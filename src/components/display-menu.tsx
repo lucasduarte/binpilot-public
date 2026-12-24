@@ -70,7 +70,13 @@ export function DisplayMenu({
             </button>
           </div>
           <div className="display-row">
-            <span>{uiText("Valores em")}</span>
+            <span
+              title={uiText(
+                "Fechadas, Desempenho e carteiras observadas. Nas suas posições abertas, escolha SOL ou USD no próprio card.",
+              )}
+            >
+              {uiText("Fechadas em")}
+            </span>
             <CardCurrencySwitch />
           </div>
           <div className="display-row display-width">

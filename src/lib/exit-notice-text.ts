@@ -3,6 +3,8 @@ import {
   formatSignedSol,
   formatSolAmount,
   formatSignedUsd,
+  dollarResultText,
+  realizedDollars,
 } from "./telegram-format";
 import { REALIZED_UNVERIFIED } from "./realized-exit-pnl";
 import { valueScaleLabel, valueScaleText } from "./market-cap-scale";
@@ -143,6 +145,9 @@ export function completionPnlLines(input: {
   realized?: {
     sol: number;
     solPercent?: number;
+    /** The same receipts in real dollars, over the dollars put in. */
+    usd?: number;
+    basisUsd?: number;
     /** Tokens left in the wallet, counted in `sol` (RealizedExitPnl). */
     kept?: { estimatedSol: number }[];
     /** Its cycle is known to be unproven (cycleUnproven). */
@@ -160,6 +165,7 @@ export function completionPnlLines(input: {
       : "";
   if (realized) {
     const result = `${formatSignedSol(realized.sol)}${realized.solPercent !== undefined ? ` (${formatSignedPercent(realized.solPercent)})` : ""}${realized.unverified ? ` · ${REALIZED_UNVERIFIED}` : ""}`;
+    const dollars = dollarResultText(...realizedDollars(realized));
     const kept = realized.kept?.length
       ? realized.kept.reduce((sum, token) => sum + token.estimatedSol, 0)
       : undefined;
@@ -173,8 +179,12 @@ export function completionPnlLines(input: {
             `Resultado estimado${usd ? " em SOL" : ""}: ${result} · estimativa: conta o token mantido`,
             `Não é todo realizado: ${kept !== 0 && Math.abs(kept) < 0.0001 ? "" : "≈ "}${formatSolAmount(kept)} desse valor é o token que ficou na carteira, contado pelo preço de referência da retirada, não por uma venda. O restante é o que entrou e saiu da carteira, do aporte à venda.`,
           ]),
+      dollars ? `Em dólar: ${dollars}` : "",
       estimate,
-      estimate && usd
+      estimate && usd && dollars
+        ? "A estimativa da regra é em USD: compare com a linha em dólar, não com o percentual em SOL."
+        : "",
+      estimate && usd && !dollars
         ? `As bases são diferentes: o resultado ${kept === undefined ? "realizado " : ""}é medido em SOL e a estimativa da regra em USD; os dois percentuais não se comparam diretamente.`
         : "",
     ].filter(Boolean);

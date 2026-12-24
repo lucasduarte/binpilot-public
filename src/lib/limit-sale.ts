@@ -1,3 +1,18 @@
+import { estimateRent, BIN_ARRAY_BYTES } from "./account-rent";
+/** "📈 Venda na rede": a token of the wallet sold with a DLMM limit order
+ * (the pool's own order book) in a ladder of bins above its price, instead
+ * of a market sale now. A bin, once crossed, stays sold even if the price
+ * comes back (unlike a position's liquidity), and the order earns part of
+ * the pool's fee when it fills. The proceeds and what is left stay in the
+ * order until "↩ Resgatar" takes them back with its rent.
+ *
+ * Owner's rule: it never creates a bin array, whose rent never
+ * comes back. A ladder only goes where the pool's bin arrays already exist;
+ * a target that would need a new one is not offered.
+ *
+ * Pure decisions here (the ladder, its limits, the review's numbers); the
+ * engine's reads and the transaction in limit-sale-io.ts, its signing guard
+ * in limit-order-guard.ts. */
 
 /** The targets offered, as a rise of the token's price. */
 export const LIMIT_SALE_TARGETS = [10, 20, 50, 100] as const;
@@ -10,9 +25,9 @@ export const LIMIT_SALE_SHARES = [50, 100] as const;
 export const LIMIT_SALE_MAX_BINS = 30;
 /** Bin arrays one ladder may touch (each is an account of the transaction). */
 export const LIMIT_SALE_MAX_BIN_ARRAYS = 3;
-export const BIN_ARRAY_RENT_LAMPORTS = 71_437_440;
-/** A plan is signed within this or planned again (its blockhash). */
-export const LIMIT_SALE_TTL_MS = 60_000;
+export const BIN_ARRAY_RENT_LAMPORTS = estimateRent(BIN_ARRAY_BYTES);
+/** Maximum review age. The signing and submission checks use block heights. */
+export const LIMIT_SALE_TTL_MS = 25_000;
 /** Bins per bin array (the program's MAX_BIN_ARRAY_SIZE). */
 const BINS_PER_ARRAY = 70;
 
@@ -155,10 +170,9 @@ export function ladderSpanBinArrays(
   return out;
 }
 
-/** Rent of an order of `bins` bins (8 + 112 + 32 per bin bytes, under the
- * runtime's default rent): back to the wallet when it is closed. */
+export const orderBytes = (bins: number) => 120 + 32 * bins;
 export const orderRentLamports = (bins: number) =>
-  (8 + 112 + 32 * bins + 128) * 6960;
+  estimateRent(orderBytes(bins));
 /** Rise of the token's price at `offset` bins from the active one. */
 const premium = (offset: number, binStep: number) =>
   (Math.pow(1 + binStep / 10_000, offset) - 1) * 100;

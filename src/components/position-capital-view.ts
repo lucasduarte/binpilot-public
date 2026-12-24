@@ -4,7 +4,7 @@ import type { PositionCapital } from "@/lib/position-capital";
 import { quoteSigned } from "./usdc-ui";
 
 /** How "Valor agora" prints its figures (position-card.tsx, the table). The
- * dollar world is in US$ alone ("US$ 20,00"); the SOL world prints SOL with
+ * dollar world is in US$ alone ("$20,00"); the SOL world prints SOL with
  * the panel's decimals and dollars as "$1,234.56". */
 export function capitalAmount(
   value: number | undefined,
@@ -68,13 +68,8 @@ export function capitalTitle(
   const base = capital.complete
     ? "Valor agora = o que está na pool (liquidez) + taxas a coletar + taxas já coletadas + saques e sobras já devolvidos à carteira: os mesmos termos do PnL. Valor agora − colocado = PnL."
     : "Sem o histórico de aportes ainda: só o que está na pool + taxas a coletar. Não inclui o que já foi coletado ou devolvido à carteira.";
-  // In dollars the SOL world's sum is the SOL result at today's SOL price.
-  const note =
-    !dollar && capital.unit === "usd"
-      ? " Em US$: resultado em SOL × preço do SOL agora; não é o dólar histórico da Meteora (ver PnL)."
-      : "";
   // Privacy mode: the definition only, never a figure in a hover.
-  if (hidden) return `${base}${note}`;
+  if (hidden) return base;
   const parts = capitalParts(capital, dollar)
     .map((part) => `${part.label} ${part.value}`)
     .join(" ");
@@ -82,37 +77,23 @@ export function capitalTitle(
     capital.placed !== undefined
       ? ` Colocado ${capitalAmount(capital.placed, capital.unit, dollar)}; PnL ${capitalAmount(capital.pnl, capital.unit, dollar, true)}.`
       : "";
-  return `${base}${note}${parts ? ` ${parts}.` : ""}${placed}`;
+  return `${base}${parts ? ` ${parts}.` : ""}${placed}`;
 }
 
-/** The hover text of the "PnL da posição" field. In the SOL world the dollars
- * shown are the SOL result times the SOL price now; the real-dollar result
- * (each deposit valued at the SOL price of its day, as the Meteora site shows
- * it) is named here so the two are never mistaken for one another. */
-export function pnlTitle(
-  pnl:
-    | {
-        usdHistorical?: number;
-        usdHistoricalPercent?: number;
-        reason?: string;
-      }
-    | undefined,
-  dollar: boolean,
-  hidden = false,
+/** The hover text of "Resultado em $" and "Resultado em SOL": what each one
+ * compares. Meteora keeps no SOL history of a USDC pool, so there the SOL one
+ * is the dollars converted, and says so. */
+export function resultTitle(
+  unit: "sol" | "usd",
+  reason: string | undefined,
+  dollarPool: boolean,
 ) {
-  if (pnl?.reason) return pnl.reason;
-  if (dollar)
-    return "PnL = valor agora − colocado, em US$ (preço de cada movimento, sem custos de rede).";
-  const percent = pnl?.usdHistoricalPercent;
-  const real =
-    !hidden &&
-    pnl?.usdHistorical !== undefined &&
-    Number.isFinite(pnl.usdHistorical)
-      ? ` Em dólares reais (cada aporte ao preço do SOL do dia, como a Meteora mostra): ${cardAmount(pnl.usdHistorical, "usd", true)}${
-          percent !== undefined && Number.isFinite(percent)
-            ? ` (${percent > 0 ? "+" : percent < 0 ? "−" : ""}${Math.abs(percent).toFixed(2)}%)`
-            : ""
-        }.`
-      : "";
-  return `PnL = valor agora − colocado. Em SOL: pool + taxas a coletar + taxas já coletadas + saques/sobras − aportes. Em USD: esse resultado em SOL × o preço do SOL agora, com o mesmo percentual.${real}`;
+  if (reason) return reason;
+  const now =
+    "a pool, as taxas a coletar e o que já voltou para a carteira, sem custos de rede";
+  if (unit === "usd")
+    return `Resultado em $ = quanto a posição vale hoje em dólar (${now}) − os dólares que você colocou, cada aporte ao preço do dia, como na Meteora.`;
+  return dollarPool
+    ? "Resultado em SOL = o resultado em $ ÷ o preço do SOL agora."
+    : `Resultado em SOL = quanto a posição vale hoje em SOL (${now}) − o SOL que você colocou.`;
 }

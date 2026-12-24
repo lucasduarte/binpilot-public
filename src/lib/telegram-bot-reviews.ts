@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { episodeHasTransit } from "./block-episode";
 import { logSwallowed } from "./diagnostic-log";
 import {
@@ -719,7 +720,7 @@ export function createBotReviews(bot: BotContext) {
               ...(notRecommended ? [`⚠️ ${OPEN_LINK_NOT_RECOMMENDED}`] : []),
               `💱 Tolerância ${source.input.slippageBps / 100}% → ${bps / 100}%${
                 depositBinStep(source)
-                  ? ` · tolerância de ${activeBinTolerance(source.input.slippageBps, depositBinStep(source))} → ${activeBinTolerance(bps, depositBinStep(source))} bin(s)`
+                  ? ` · tolerância de ${activeBinTolerance(source.input.slippageBps, depositBinStep(source))} → ${countOf(activeBinTolerance(bps, depositBinStep(source)), "bin", "bins")}`
                   : ""
               }`,
               ...(op.input.zapOut ? exitLines(op) : []),

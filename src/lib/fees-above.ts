@@ -1386,6 +1386,37 @@ export function createFeesAbove(d: FeesAboveDependencies) {
     return "done";
   }
 
+  /** The TP em escada stops until the owner arms it again: its record says
+   * why (`review`), and so do the audit and a notice, so whoever follows it
+   * on Telegram hears it too. */
+  async function stopLadder(
+    rule: FeesAboveRule,
+    review: string,
+    patch: Partial<FeesAboveRule> = {},
+  ) {
+    const saved = await save(rule, {
+      ladder: { ...rule.ladder!, review },
+      message: review,
+      ...patch,
+    });
+    if (!saved) return;
+    await audit(rule, "parada.", { review }, "warning", undefined, "ladder");
+    d.notify({
+      type: "fees-above",
+      level: "warning",
+      wallet: rule.wallet,
+      pool: rule.pool,
+      position: rule.position,
+      title: "📈 TP em escada parado",
+      details: [
+        review,
+        "Nenhum degrau vende até você armar a escada de novo: no painel, em Automações, ou com /tpsl <n> escada.",
+        "O TP/SL da posição, se estiver ligado, continua vigiando.",
+      ],
+      subject: `${rule.position}:ladder-stopped:${rule.ladder!.setAt}`,
+    });
+  }
+
   /** The claim this rule signed: settled, still in flight, or ended some
    * other way. It is never left open: an operation of this automation
    * pending on the position would keep a stop loss waiting. */
@@ -1393,15 +1424,15 @@ export function createFeesAbove(d: FeesAboveDependencies) {
     let op = await d.getOperation(rule.pendingOperation!, rule.wallet);
     if (!op) {
       if (rule.ladder && rule.collecting?.ladderStep !== undefined) {
-        const review =
-          "Retirada sem registro. Verifique a operação e reconfigure a escada.";
-        await save(rule, {
-          ladder: { ...rule.ladder, review },
-          state: "watching",
-          message: review,
-          pendingOperation: undefined,
-          collecting: undefined,
-        });
+        await stopLadder(
+          rule,
+          "Retirada sem registro. Verifique a operação e reconfigure a escada.",
+          {
+            state: "watching",
+            pendingOperation: undefined,
+            collecting: undefined,
+          },
+        );
         return;
       }
       await save(rule, {
@@ -1525,15 +1556,15 @@ export function createFeesAbove(d: FeesAboveDependencies) {
       });
     if (!sale) {
       if (rule.ladder && saleIndex !== undefined) {
-        const review =
-          "Venda sem registro. Confira o saldo e reconfigure a escada.";
-        await save(rule, {
-          ladder: { ...rule.ladder, review },
-          state: "watching",
-          message: review,
-          saleOperation: undefined,
-          collecting: undefined,
-        });
+        await stopLadder(
+          rule,
+          "Venda sem registro. Confira o saldo e reconfigure a escada.",
+          {
+            state: "watching",
+            saleOperation: undefined,
+            collecting: undefined,
+          },
+        );
         return;
       }
       await release();
@@ -2080,6 +2111,21 @@ export function createFeesAbove(d: FeesAboveDependencies) {
     void ctx;
   }
 
+  /** The owner added or withdrew liquidity after arming the ladder: its
+   * percents were of the position as it was. */
+  async function ladderCapitalChanged(rule: FeesAboveRule) {
+    const setAt = rule.ladder!.setAt;
+    return (await d.operations(rule.wallet, rule.position)).some(
+      (op) =>
+        op.network === rule.network &&
+        op.input.position === rule.position &&
+        op.createdAt > setAt &&
+        ["add", "remove"].includes(op.input.action) &&
+        feesAboveSource(op) !== "ladder" &&
+        op.steps.some((s) => s.status === "confirmed"),
+    );
+  }
+
   /** One reading of the TP em escada of this rule: the watch of its next
    * step written, and the step's withdrawal started once due. The rule as
    * it stands to go on with the fees, or null when the ladder acted, holds
@@ -2094,6 +2140,25 @@ export function createFeesAbove(d: FeesAboveDependencies) {
     const index = nextTpLadderStep(ladder)!;
     const now = d.now();
     const crossed = tpLadderCrossed(ladder, position);
+    // Looked at on every reading, not only at the level: the owner hears that
+    // it stopped when the liquidity changed, in time to arm it again.
+    const stopped = async (failed: (error: unknown) => boolean) => {
+      const changed = await ladderCapitalChanged(rule).catch((error) => {
+        if (failed(error)) throw error;
+        logSwallowed("fees-above:ladderCapital", error);
+        return false;
+      });
+      if (!changed && !rule.inRange?.reinvest) return false;
+      await stopLadder(
+        rule,
+        changed
+          ? "Houve uma adição ou retirada de liquidez depois de armar a escada: as porcentagens dos degraus podem não valer mais. Confira a posição e reconfigure a escada."
+          : "O reinvestimento das taxas está ligado, e ele muda a liquidez da escada. Desligue-o e reconfigure a escada.",
+      );
+      return true;
+    };
+    // A read that fails here is only tried again: nothing is being sold.
+    if (await stopped(() => false)) return null;
     const watch = nextTpLadderWatch(ladder, crossed, now);
     if (watch.since !== ladder.since || watch.seenAt !== ladder.seenAt) {
       const saved = await save(rule, { ladder: { ...ladder, ...watch } });
@@ -2122,26 +2187,8 @@ export function createFeesAbove(d: FeesAboveDependencies) {
         "TP em escada parado: desligue o Acompanhar desta posição para a escada vender.",
       );
     if (await holds(rule, ctx)) return null;
-    const capitalChanged = (
-      await d.operations(rule.wallet, rule.position)
-    ).some(
-      (op) =>
-        op.network === rule.network &&
-        op.input.position === rule.position &&
-        op.createdAt > ladder.setAt &&
-        ["add", "remove"].includes(op.input.action) &&
-        feesAboveSource(op) !== "ladder" &&
-        op.steps.some((s) => s.status === "confirmed"),
-    );
-    if (capitalChanged || rule.inRange?.reinvest) {
-      const review =
-        "O capital mudou ou há reinvestimento. Confira a posição e reconfigure a escada.";
-      await save(rule, {
-        ladder: { ...rule.ladder!, review },
-        message: review,
-      });
-      return null;
-    }
+    // About to withdraw: this read has to succeed.
+    if (await stopped(() => true)) return null;
     await ladderWithdraw(rule, ctx, position, index);
     return null;
   }

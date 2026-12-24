@@ -100,7 +100,8 @@ export function WizardFooter({
       dollarProblem ??
       openingRangeProblem ??
       (account ? depositProblem : undefined));
-  const continueReason = dollarRefusal;
+  // The notice at the top of the step already says it whole.
+  const continueReason = dollarRefusal && "Escolha outra pool para continuar.";
   const disabledReason = busy
     ? undefined
     : !currentOp && wizard === "open" && step < 3
@@ -129,11 +130,16 @@ export function WizardFooter({
             )}
           </p>
         )}
+      {/* Nothing left to sign once it is over. */}
       <span className="wizard-security">
-        <Wallet size={15} />
-        {signingMode === "external"
-          ? uiText("Assinatura na sua carteira")
-          : uiText("Assinatura no servidor local")}
+        {currentOp?.status !== "completed" && !currentOp?.cancelledAt && (
+          <>
+            <Wallet size={15} />
+            {signingMode === "external"
+              ? uiText("Assinatura na sua carteira")
+              : uiText("Assinatura no servidor local")}
+          </>
+        )}
       </span>
       <div>
         {!currentOp && step > 0 && wizard === "open" && !dualShown && (

@@ -14,7 +14,6 @@ import {
   deriveReserve,
 } from "@meteora-ag/dlmm";
 
-
 export const MEMO_PROGRAM = new PublicKey(
   "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 );

@@ -9,10 +9,7 @@ import { dualResultTitle } from "@/lib/auto-grid-dual-result-view";
 import { DollarRefusal } from "../usd-opening";
 import { ExecutionFeedback } from "../execution-feedback";
 import { TokenPair } from "../token-avatar";
-import {
-  operationStateView,
-  operationErrorMessage,
-} from "@/lib/operation-view";
+import { operationErrorMessage } from "@/lib/operation-view";
 import {
   actionNames,
   CLAIM_SALE_NAME,
@@ -436,15 +433,14 @@ export function WizardDialog({
                     : uiText("Solana Mainnet")}
                 </span>
                 <h2 id="wizard-title">
-                  {currentOp?.status === "completed"
-                    ? uiText(operationStateView(currentOp).label)
-                    : currentOp
-                      ? uiText(operationName(currentOp))
-                      : dualShown
-                        ? uiText(dualResultTitle(dualShown.phase))
-                        : wizard === "claim" && zapOut
-                          ? uiText(CLAIM_SALE_NAME)
-                          : uiText(actionNames[wizard])}
+                  {/* What it is; how it went is the first line below. */}
+                  {currentOp
+                    ? uiText(operationName(currentOp))
+                    : dualShown
+                      ? uiText(dualResultTitle(dualShown.phase))
+                      : wizard === "claim" && zapOut
+                        ? uiText(CLAIM_SALE_NAME)
+                        : uiText(actionNames[wizard])}
                 </h2>
               </div>
               <button

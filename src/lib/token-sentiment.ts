@@ -158,7 +158,10 @@ export async function readSentiment(
   key: string,
   fetcher: typeof fetch = fetch,
 ) {
-  if (!key) throw new Error("Configure a chave twitterapi.io nos settings.");
+  if (!key)
+    throw new Error(
+      "Configure a chave twitterapi.io em Sistema → Configurações.",
+    );
   const query = `("${mint}" OR ($${symbol} solana)) since_time:${Math.floor(Date.now() / 1000) - 86400} -filter:retweets`;
   const url = new URL(
     "https://api.twitterapi.io/twitter/tweet/advanced_search",

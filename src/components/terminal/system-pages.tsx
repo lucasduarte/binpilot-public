@@ -1,6 +1,7 @@
 "use client";
 import { LanguageSwitch } from "../language-switch";
 import { uiText } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { HelpLine } from "../help-line";
 import { ScannerSettings } from "../scanner-settings";
 import {
@@ -26,12 +27,14 @@ import {
   DELIVERY_MODES_HELP,
   deliveryDraftError,
   deliveryToday,
+  ExecutionFlags,
   JitoTipFields,
   SenderFields,
   ZapOutRouteField,
 } from "../delivery-settings";
 import { ConnectionsHealth } from "../connections-health";
 import { OpeningCheckSettings } from "../opening-checks";
+import type { executionMetrics } from "@/lib/execution-metrics";
 import { ExecutionDiagnostics } from "../execution-diagnostics";
 import { api } from "@/lib/terminal-api";
 import { EnginePanel, VaultControls } from "../engine-status";
@@ -80,6 +83,7 @@ export function SystemPages({
   applyVaultStatus,
   bundleRpcInput,
   config,
+  configRead,
   configureFastReshape,
   connectionError,
   connectionsBase,
@@ -147,6 +151,8 @@ export function SystemPages({
   account: { address: string } | null;
   applyVaultStatus: (status: ServerVaultStatus) => void;
   bundleRpcInput: string;
+  /** The config was read: before that its values are only the defaults. */
+  configRead: boolean;
   config: {
     network: string;
     maxInitialBins: number;
@@ -178,101 +184,7 @@ export function SystemPages({
   settingsTab: SettingsTabId;
   setSettingsTab: (tab: SettingsTabId) => void;
   operations: Operation[];
-  performanceMetrics: {
-    providers: {
-      provider: "rpc" | "jito" | "jupiter" | "sender" | "jupiter-execute";
-      sent: number;
-      confirmed: number;
-      p50Ms: number | undefined;
-      p95Ms: number | undefined;
-    }[];
-    phases: {
-      build: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      prepare: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      walletApproval: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      rpcBuildQueue: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      rpcPrepareQueue: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      rpcSendQueue: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      quote: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      sign: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      simulation: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      queue: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      send: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      total: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-      workflow: {
-        samples: number;
-        missing: number;
-        p50Ms: number | undefined;
-        p95Ms: number | undefined;
-      };
-    };
-    samples: number;
-    p50Ms: number | undefined;
-    p95Ms: number | undefined;
-    savedTransactions: number;
-    rebroadcasts: number;
-    failedAttempts: number;
-  };
+  performanceMetrics: ReturnType<typeof executionMetrics>;
   poolList: Pool[];
   positions: Position[];
   priority: number;
@@ -347,6 +259,7 @@ export function SystemPages({
       {tab === "services" && (
         <EnginePanel
           view={engine.view}
+          setup={configRead ? config : undefined}
           onReload={() => void engine.reload()}
           onUnlock={() => setWalletDialog(true)}
           canControl={!!account && signingMode === "vault"}
@@ -366,6 +279,7 @@ export function SystemPages({
           services={servicesPoll}
           wallet={account?.address}
           pools={[...poolList, ...positions.map((p) => p.pool)]}
+          positions={positions}
           hidden={hidden}
           onUnlock={() => setWalletDialog(true)}
           onOperation={(id) => void openExitOperation(id)}
@@ -379,7 +293,11 @@ export function SystemPages({
               <Instrument
                 label="Confirmação p50"
                 value={`${number(performanceMetrics.p50Ms! / 1000, 2)} s`}
-                sub={`${performanceMetrics.samples} transações`}
+                sub={countOf(
+                  performanceMetrics.samples,
+                  "transação",
+                  "transações",
+                )}
               />
               <Instrument
                 label="Confirmação p95"
@@ -392,45 +310,22 @@ export function SystemPages({
               <Instrument
                 label="Reenvios"
                 value={String(performanceMetrics.rebroadcasts)}
-                sub={`${performanceMetrics.failedAttempts} falhas`}
+                sub={countOf(
+                  performanceMetrics.failedAttempts,
+                  "falha",
+                  "falhas",
+                )}
               />
             </InstrumentStrip>
           )}
-          <details className="review-details">
-            <summary>{uiText("Diagnóstico de execução")}</summary>
+          <div className="execution-links">
             <ExecutionDiagnostics operations={operations} />
-          </details>
+          </div>
         </>
       )}
       {tab === "settings" && (
         <div className="settings-page">
           <LanguageSwitch expanded />
-          <div className="config-grid">
-            <div>
-              <small>{uiText("Rede")}</small>
-              <strong>{uiText(config.network)}</strong>
-            </div>
-            <div>
-              <small>{uiText("Persistência")}</small>
-              <strong>{uiText(config.storage)}</strong>
-            </div>
-            <div>
-              <small>{uiText("RPC")}</small>
-              <strong>
-                {config.rpcConfigured
-                  ? uiText("Configurado")
-                  : uiText("Público padrão")}
-              </strong>
-            </div>
-            <div>
-              <small>{uiText("Jupiter")}</small>
-              <strong>
-                {config.jupiterConfigured
-                  ? uiText("Configurado")
-                  : uiText("Chave necessária")}
-              </strong>
-            </div>
-          </div>
           <SettingsTabs
             tabs={SETTINGS_TABS.map((item) => ({
               ...item,
@@ -510,18 +405,18 @@ export function SystemPages({
                 {uiText("bins de tolerância de preço")}
               </label>
               <HelpLine
-                line={`Num depósito ${formatNumber(slippage / 100)}% são ${openingTolerance(slippage, 20, { floor: false }).bins} bin(s) em bin step 20; a revisão mostra o valor usado.`}
+                line={`Num depósito ${formatNumber(slippage / 100)}% são ${countOf(openingTolerance(slippage, 20, { floor: false }).bins, "bin", "bins")} em bin step 20; a revisão mostra o valor usado.`}
               >
                 {uiText(
-                  "Num depósito a tolerância vira o número de bins que o preço pode andar antes de a transação chegar:",
-                )}{" "}
-                {formatNumber(slippage / 100)}
-                {uiText("% são")}{" "}
-                {uiText(openingTolerance(slippage, 20, { floor: false }).bins)}{" "}
-                {uiText("bin(s) em bin step 20 e")}{" "}
-                {uiText(openingTolerance(slippage, 100, { floor: false }).bins)}{" "}
-                {uiText(
-                  "bin(s) em bin step 100. A revisão mostra o valor usado, em bins e em percentual.",
+                  `Num depósito a tolerância vira o número de bins que o preço pode andar antes de a transação chegar: ${formatNumber(slippage / 100)}% são ${countOf(
+                    openingTolerance(slippage, 20, { floor: false }).bins,
+                    "bin",
+                    "bins",
+                  )} em bin step 20 e ${countOf(
+                    openingTolerance(slippage, 100, { floor: false }).bins,
+                    "bin",
+                    "bins",
+                  )} em bin step 100. A revisão mostra o valor usado, em bins e em percentual.`,
                 )}
               </HelpLine>
               <label className="field-label">
@@ -578,6 +473,7 @@ export function SystemPages({
               }}
             />
             <SettingsCard
+              id="alertas-operacionais"
               title={uiText("Alertas operacionais")}
               status={rules.enabled ? "Ligados" : "Desligados"}
             >
@@ -747,6 +643,7 @@ export function SystemPages({
               status={deliveryToday(integrationSettings) || undefined}
               className="connection-settings"
             >
+              <ExecutionFlags flags={integrationSettings?.executionFlags} />
               <details className="settings-help">
                 <summary
                   aria-label={uiText("Como funciona cada modo de envio")}
@@ -787,7 +684,7 @@ export function SystemPages({
               {transactionTransport === "jupiter" && (
                 <p className="muted">
                   {uiText(
-                    "Requer chave Jupiter. Gorjeta de 0.001 SOL por transação.",
+                    "Requer chave Jupiter. Sem gorjeta. Aplicam-se as taxas de rede e prioridade.",
                   )}
                 </p>
               )}

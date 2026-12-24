@@ -2,6 +2,7 @@
 
 import { uiText } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
+import { ChartLine } from "@phosphor-icons/react";
 import {
   marketCapToken,
   poolMarketCap,
@@ -9,16 +10,16 @@ import {
   type PoolMarketCap,
 } from "@/lib/market-cap-scale";
 import {
-  DEFAULT_CANDLE_FRAME,
   depthProfile,
   priceChartModel,
   priceChartModes,
-  type CandleFrame,
   type PriceChartMode,
 } from "@/lib/price-chart-model";
 import type { SimDepth } from "@/lib/simulator";
 import { api } from "@/lib/terminal-api";
 import type { Pool } from "@/lib/types";
+import { DisclosureSummary } from "./disclosure-summary";
+import { usePriceChartFrame } from "./price-chart-choice";
 import { useTokenMarketCap } from "./use-token-market-cap";
 import { useValueScale } from "./value-scale";
 import {
@@ -31,7 +32,7 @@ import {
 /** Whether the Nova posição shows its chart: this browser's last choice. */
 const SHOWN_KEY = "binpilot-community:opening-chart:v1";
 
-/** The Nova posição's price chart (HawkFi review, package 1): the pool's
+/** The Nova posição's price chart: the pool's
  * candles with the range being chosen drawn over them, its edges tagged,
  * and the pool's liquidity per bin from the right edge, so the range is
  * judged against the recent price and the other LPs before depositing.
@@ -53,7 +54,7 @@ export function OpeningPriceChart({
       /* No storage: shown. */
     }
   }, []);
-  const [frame, setFrame] = useState<CandleFrame>(DEFAULT_CANDLE_FRAME);
+  const [frame, setFrame] = usePriceChartFrame();
   const [mode, setMode] = useState<PriceChartMode>("value");
   const candles = usePoolCandles(pool.address, frame, shown);
   const depth = usePoolBins(pool.address, shown);
@@ -73,6 +74,7 @@ export function OpeningPriceChart({
             candles: candles.candles,
             mode: shownMode,
             marketCap,
+            fit: "all",
           })
         : undefined,
     [candles, range?.minBin, range?.maxBin, pool, shownMode, marketCap],
@@ -95,7 +97,9 @@ export function OpeningPriceChart({
         }
       }}
     >
-      <summary>{uiText("Gráfico com a faixa")}</summary>
+      <DisclosureSummary icon={<ChartLine size={16} aria-hidden="true" />}>
+        {uiText("Gráfico com a faixa")}
+      </DisclosureSummary>
       {shown && (
         <div className="price-chart-body">
           <PriceChartControls
@@ -104,16 +108,11 @@ export function OpeningPriceChart({
             modes={modes}
             mode={shownMode}
             setMode={setMode}
-            valueLabel={marketCap?.scale === "usd" ? "US$" : "MC"}
+            valueLabel={marketCap?.scale === "usd" ? "USD" : "MC"}
             quote={quoteSymbol(pool)}
           />
           {model ? (
-            <PriceChartSvg
-              model={model}
-              frame={frame}
-              profile={profile}
-              edges
-            />
+            <PriceChartSvg model={model} frame={frame} profile={profile} />
           ) : (
             <p className="price-chart-note" role="status">
               {uiText(

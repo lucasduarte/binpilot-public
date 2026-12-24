@@ -118,7 +118,7 @@ export function WorldStripFrame({
   return (
     <div className="world-strip" data-world={worldAttr(world)}>
       <p className="world-strip-tag" aria-hidden="true">
-        {uiText(label ?? (world === "USDC" ? "Dólar · US$" : "SOL"))}
+        {uiText(label ?? (world === "USDC" ? "Dólar · USD" : "SOL"))}
         {note && uiText(` · ${note}`)}
       </p>
       {children}

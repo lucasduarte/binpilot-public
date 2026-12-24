@@ -93,8 +93,8 @@ export function PageHead({
           <h1>{uiText(group?.label ?? "Alertas")}</h1>
         </div>
         <div className="page-actions">
-          {/* The Scanner has its own refresh; with no wallet nothing loads,
-              so no "Carregando…" that never ends. */}
+          {/* The Scanner shows its own freshness.
+              With no wallet there is no portfolio reading. */}
           {tab !== "scanner" && (updated || account || watchedWallet) && (
             <span className="last-update">
               {updated

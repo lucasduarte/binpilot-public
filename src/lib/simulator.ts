@@ -3,7 +3,7 @@ import { weights } from "./math";
 import { strategies } from "./strategies";
 import type { Strategy } from "./types";
 
-/** The Simulador (HawkFi's Lab, owner 12/12): a strategy replayed over a
+/** The Simulador: a strategy replayed over a
  * pool's last days of 5-minute candles, against the same range left alone
  * (LP parado) and against holding the deposit's tokens (HODL). Pure: the
  * server only reads the candles, the pool's fee rate and its liquidity per
@@ -558,7 +558,7 @@ export function simulateAll(
   };
 }
 
-/** The largest fall from a peak of `values` (HawkFi review, package 5):
+/** The largest fall from a peak of `values`:
  * how much and how far down from that peak, and where it bottomed. Zero
  * when the series never fell. */
 export function maxDrawdown(values: number[]) {
@@ -703,7 +703,7 @@ export function segmentRange(
 /** The quote token's words: "US$" for a dollar, else its symbol. */
 export function simUnit(pool: Pick<SimPool, "inverted" | "x" | "y">) {
   const quote = pool.inverted ? pool.x : pool.y;
-  return /^(USDC|USDT)$/.test(quote.symbol) ? "US$" : quote.symbol;
+  return /^(USDC|USDT)$/.test(quote.symbol) ? "USD" : quote.symbol;
 }
 /** The token the strategy is about (the quote's other side). */
 export const simToken = (pool: Pick<SimPool, "inverted" | "x" | "y">) =>

@@ -147,7 +147,9 @@ export function ClosedPositionCard({
   const pairName =
     tokens?.x.mint && tokens.y.mint
       ? display.name
-      : fallbackName.replace(/^([^\s/-]+)-([^\s/-]+)$/, "$1/$2");
+      : fallbackName === "Posição"
+        ? uiText(fallbackName)
+        : fallbackName.replace(/^([^\s/-]+)-([^\s/-]+)$/, "$1/$2");
   const other: CardCurrency = currency === "usd" ? "sol" : "usd";
   const value = (unit: CardCurrency) => pnl?.[unit];
   const pct = (unit: CardCurrency) =>
@@ -168,6 +170,10 @@ export function ClosedPositionCard({
   ];
   if (bins !== undefined && Number.isFinite(bins) && bins > 0)
     facts.push(["Bins", cardNumber(bins)]);
+  // With a note saying why, a line of "—" only makes the card longer.
+  const shownFacts = notes.length
+    ? facts.filter(([, text]) => text !== "—")
+    : facts;
   const positionTitle = titleMode === "position" && !!position;
   const main = value(currency);
   const mainPct = pct(currency);
@@ -271,8 +277,9 @@ export function ClosedPositionCard({
         </p>
         <div className="closed-card-hero" role="status" aria-live="polite">
           <span className="closed-card-label">
-            {uiText("PnL realizado em")}{" "}
-            {dollar ? uiText("US$") : currency.toUpperCase()}
+            {uiText(
+              `PnL realizado em ${dollar ? "USD" : currency.toUpperCase()}`,
+            )}
           </span>
           <div className="closed-card-hero-row">
             <strong className={`closed-card-pnl ${hidden ? "" : tone(main)}`}>
@@ -300,7 +307,7 @@ export function ClosedPositionCard({
           )}
         </div>
         <dl className="closed-card-facts">
-          {facts.map(([label, text]) => (
+          {shownFacts.map(([label, text]) => (
             <div key={label}>
               <dt>{uiText(label)}</dt>
               <dd>
@@ -310,10 +317,13 @@ export function ClosedPositionCard({
           ))}
         </dl>
         {notes.map((note) => (
-          <p className="closed-card-note" key={note}>
-            <Info size={15} aria-hidden="true" />
-            <span>{uiText(note)}</span>
-          </p>
+          <details className="closed-card-note" key={note}>
+            <summary>
+              <Info size={14} aria-hidden="true" />{" "}
+              {uiText("Dados parciais: por quê")}
+            </summary>
+            <p>{uiText(note)}</p>
+          </details>
         ))}
         {children}
       </div>

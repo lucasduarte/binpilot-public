@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { network, rpc } from "./meteora";
 import { effectivePriceImpact } from "./jupiter";
@@ -41,7 +42,7 @@ async function build(
     amount: query.amount.toString(),
     taker: query.wallet,
     slippageBps: String(query.slippageBps),
-    tipAmount: String(query.tipLamports),
+    dynamicSwap: "false",
   });
   let response: Response;
   try {
@@ -91,12 +92,21 @@ export const isolatedIo: IsolatedIo = {
     Promise.all(
       addresses.map((address) => lookupTable(rpc(), new PublicKey(address))),
     ),
-  send: (channel, encoded, signature) =>
+  send: (channel, encoded, signature, simulationSlot) =>
     channel === "jupiter"
-      ? sendDeliveryTransaction(encoded, signature, rpc(), {
-          transport: "jupiter",
-          tipLamports: SALE_ISOLATED_TIP_LAMPORTS,
-        })
+      ? sendDeliveryTransaction(
+          encoded,
+          signature,
+          rpc(),
+          {
+            transport: "jupiter",
+            jupiterSubmission: "rpc-v2",
+            tipLamports: 0,
+          },
+          simulationSlot,
+          {},
+          { protective: true },
+        )
       : broadcastRaw(Buffer.from(encoded, "base64"), signature, rpc(), {
           skipPreflight: true,
           preflightCommitment: "confirmed",
@@ -169,7 +179,7 @@ export async function reportIsolatedEnd(
     message: double
       ? "Venda isolada: mais de uma tentativa finalizada sem erro."
       : winner
-        ? `Venda isolada concluída no envio ${winner.sequence} (${percent(winner.slippageBps)} de slippage), ${sales.length} envio(s).`
+        ? `Venda isolada concluída no envio ${winner.sequence} (${percent(winner.slippageBps)} de slippage), ${countOf(sales.length, "envio", "envios")}.`
         : `Venda isolada encerrada sem vender (${sale.leaving?.to === "pause" ? "pausada" : "segue pelo caminho comum"}): ${sale.leaving?.reason ?? "sem motivo registrado"}`.slice(
             0,
             300,
@@ -244,8 +254,7 @@ export async function reportIsolatedEnd(
       subject: `${op.id}:isolated-double:${token.mint}`,
     });
   if (!winner) {
-    // Paid without a sale: the creation's tip is part of a transaction
-    // that entered a block (and a return tried again carries one too).
+    // A historical transaction can still have paid an embedded tip.
     const paid = sale.txs
       .filter((tx) => tx.result === "confirmed")
       .reduce((total, tx) => total + (tx.tipLamports ?? 0), 0);
@@ -282,10 +291,14 @@ export async function reportIsolatedEnd(
     title: `Venda isolada: vendido no envio ${winner.sequence} com ${percent(winner.slippageBps)} de slippage`,
     details: [
       token.receivedSol !== undefined
-        ? `A venda rendeu ${token.receivedSol.toFixed(6)} SOL; descontadas as gorjetas (${(tips / 1e9).toFixed(3)} SOL), ${(token.receivedSol - tips / 1e9).toFixed(6)} SOL, antes das taxas de rede.`
+        ? tips > 0
+          ? `A venda rendeu ${token.receivedSol.toFixed(6)} SOL. Após gorjetas de ${(tips / 1e9).toFixed(3)} SOL, restaram ${(token.receivedSol - tips / 1e9).toFixed(6)} SOL antes das taxas de rede.`
+          : `A venda rendeu ${token.receivedSol.toFixed(6)} SOL antes das taxas de rede.`
         : "",
-      `${sales.length} envio(s)${seconds === undefined ? "" : ` em ${seconds} s desde o início da saída`}; ${failed.length} falharam na rede (só a taxa de rede de cada uma) e ${expired.length} expiraram sem custo.`,
-      `Gorjetas de envio pela Jupiter: ${(tips / 1e9).toFixed(3)} SOL (criação da conta temporária e a venda que entrou). Conta temporária fechada, aluguel devolvido.`,
+      `${countOf(sales.length, "envio", "envios")}${seconds === undefined ? "" : ` em ${seconds} s desde o início da saída`}; ${failed.length} falharam na rede (só a taxa de rede de cada uma) e ${expired.length} expiraram sem custo.`,
+      tips > 0
+        ? "Conta temporária fechada, aluguel devolvido."
+        : "Sem gorjeta da Jupiter. Conta temporária fechada, aluguel devolvido.",
     ].filter(Boolean),
     signature: winner.signature,
     subject: `${op.id}:isolated-sold:${token.mint}`,

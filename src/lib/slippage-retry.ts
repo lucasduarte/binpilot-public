@@ -10,11 +10,17 @@ import { assertSlippageIncrease } from "./slippage-retry-policy";
 import type { Operation, OperationInput } from "./types";
 
 const defaults = {
+  vaultPlan: false,
   get: (id: string, wallet: string) => get<Operation>("operation", id, wallet),
   active: isRecoveryActive,
   reconcile: (op: Operation) => reconcile(op, false),
   resolve: assertPositionExitAttemptsResolved,
-  build: async (input: OperationInput, wallet: string, source?: Operation) => {
+  build: async (
+    input: OperationInput,
+    wallet: string,
+    source?: Operation,
+    vaultPlan = false,
+  ) => {
     if (input.action === "swap")
       return quoteSwap(input, wallet, undefined, { persist: false });
     const preview = input.zapOut
@@ -22,6 +28,7 @@ const defaults = {
       : undefined;
     const op = await createOperation(input, wallet, preview, {
       persist: false,
+      vaultPlan,
       delivery: source?.delivery,
     });
     return preview ? attachExitProtection(op, op.exitPreview || preview) : op;
@@ -75,7 +82,7 @@ export async function retryWithSlippage(
   assertSlippageIncrease(source, bps);
   await d.resolve(source);
   const input = { ...structuredClone(source.input), slippageBps: bps };
-  const operation = await d.build(input, wallet, source);
+  const operation = await d.build(input, wallet, source, d.vaultPlan);
   if (
     operation.id === source.id ||
     operation.wallet !== wallet ||

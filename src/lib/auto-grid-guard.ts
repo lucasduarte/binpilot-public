@@ -420,7 +420,6 @@ export async function releaseActivationToken(
   );
 }
 
-
 const USDC_ONLY_GRID =
   "Nas pools em dólar (USDC) só valem abrir Auto Grid ou posição comum, adicionar USDC a uma posição e sacar ou fechar a posição.";
 /** Every refusal of the dollar world, by reason (pt-BR). */
@@ -444,7 +443,7 @@ export const USDC_REFUSALS = {
   other: `Esta operação não vale para pools em dólar (USDC). ${USDC_ONLY_GRID}`,
   tpslArm: `TP/SL em posição em dólar (USDC) está desligado: ligue a venda em USDC nas configurações (fica em teste: começar com 5 a 10 dólares). Nada foi armado.`,
   tpslOpening: `Nas pools em dólar (USDC) o TP/SL não é armado na abertura: abra a posição e arme o TP/SL depois, na própria posição. Nada foi aberto.`,
-  stablePrice: `O token desta pool está cotado perto de US$ 1 (entre US$ 0.97 e US$ 1.03): parece uma moeda estável, e o mundo em dólar (USDC) não abre novas posições assim. Nada foi aberto.`,
+  stablePrice: `O token desta pool está cotado perto de $1 (entre $0.97 e $1.03): parece uma moeda estável, e o mundo em dólar (USDC) não abre novas posições assim. Nada foi aberto.`,
 } as const;
 const refuse = (message: string): never => {
   throw new RefusalError("limit", message);
@@ -525,7 +524,7 @@ export function assertUsdcInputAllowed(
     refuse(USDC_REFUSALS.ownerRange);
   if (input.action === "open") {
     if (input.followRuleId) refuse(USDC_REFUSALS.other);
-    // A plain position with both tokens (owner 12/12): the owner's own
+    // A plain position with both tokens: the owner's own
     // deposit, nothing automatic rides on it (no follower; a TP/SL is armed
     // later, on the position, like any dollar position).
     if (!input.autoGrid && (input.followRange || input.followLimits))
@@ -702,7 +701,7 @@ export const readUsdcPositions: UsdcPositionsReader = async (wallet) => {
   return read;
 };
 
-/** The USDC opening's money checks, in US$ (USDC counts as US$ 1: no price
+/** The USDC opening's money checks, in US$ (USDC counts as $1: no price
  * is read, the amount IS the dollar value): the amount is positive and, only
  * when the owner chose those OPTIONAL caps, within the per-opening cap and the
  * total cap (what is already committed in the dollar world plus this opening).
@@ -738,7 +737,7 @@ export async function assertUsdcOpenLimits(
   );
 }
 
-/** A plain position in a dollar pool (owner 12/12): an opening that is
+/** A plain position in a dollar pool: an opening that is
  * neither an Auto Grid nor an Auto Grid dual. Only it deposits the token
  * as the owner's own, valued at the pool price for the optional caps. */
 export const isPlainDollarOpen = (
@@ -750,7 +749,7 @@ export const isPlainDollarOpen = (
  * (the caps could not be judged). */
 export function tokenSideUsd(amountX?: string, price?: number): number {
   const amount = Number(amountX?.trim() || 0);
-  // A malformed amount is never counted as US$ 0.
+  // A malformed amount is never counted as $0.
   if (!Number.isFinite(amount)) refuse(USDC_REFUSALS.tokenValue);
   if (!(amount > 0)) return 0;
   if (typeof price !== "number" || !Number.isFinite(price) || price <= 0)

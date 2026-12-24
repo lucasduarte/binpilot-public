@@ -51,7 +51,7 @@ export async function prepareAdd(
   if (command.amountUsd !== undefined)
     throw new RefusalError(
       "limit",
-      "O valor em US$ só vale em posições de pools TOKEN-USDC. Esta posição é em SOL: informe o valor em SOL.",
+      "O valor em USD só vale em posições de pools TOKEN-USDC. Esta posição é em SOL: informe o valor em SOL.",
     );
   const problem = zapAmountError(command.amountSol, await bot.balance());
   if (problem) throw new UserError(problem);

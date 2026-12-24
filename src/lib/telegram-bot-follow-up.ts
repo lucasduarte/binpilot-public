@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import type { CardAbout } from "./telegram-log";
 import { logSwallowed } from "./diagnostic-log";
 import {
@@ -13,12 +14,15 @@ import { activeBinTolerance } from "./range-follow-policy";
 import type { WriteCommand } from "./telegram-commands";
 import { isClaimSale } from "./claim-sale";
 import {
+  besideDollars,
+  closedDollars,
   errorText,
   escapeHtml,
   formatSignedPercent,
   formatSignedSol,
   operationSettled,
   progressText,
+  realizedDollars,
   receivedSol,
   receivedUsdc,
   resultMessage,
@@ -317,7 +321,7 @@ export function createBotFollowUp(bot: BotContext) {
       extras.pnl = {
         // This app's receipts only: marked when its cycle is known to be
         // unproven (liquidity of the position moved elsewhere).
-        text: `${formatSignedSol(realized.sol)}${realized.solPercent !== undefined ? ` (${formatSignedPercent(realized.solPercent)})` : ""}${cycleUnproven(op) ? ` · ${REALIZED_UNVERIFIED}` : ""}`,
+        text: `${formatSignedSol(realized.sol)}${realized.solPercent !== undefined ? ` (${formatSignedPercent(realized.solPercent)})` : ""}${besideDollars(...realizedDollars(realized))}${cycleUnproven(op) ? ` · ${REALIZED_UNVERIFIED}` : ""}`,
         // A token kept by the owner's mark was not sold: it is in this
         // number at the withdrawal's reference price, so it is an estimate.
         ...(realized.kept?.length ? { estimate: true } : {}),
@@ -340,7 +344,7 @@ export function createBotFollowUp(bot: BotContext) {
       Number.isFinite(closed.sol)
     )
       extras.pnl = {
-        text: `${formatSignedSol(closed.sol)}${closed.solPercent !== undefined ? ` (${formatSignedPercent(closed.solPercent)})` : ""}`,
+        text: `${formatSignedSol(closed.sol)}${closed.solPercent !== undefined ? ` (${formatSignedPercent(closed.solPercent)})` : ""}${besideDollars(...closedDollars(closed))}`,
         ...(op.zapOut?.kept?.length ? { estimate: true } : {}),
       };
     else if (record.pnl) extras.pnl = { text: record.pnl, estimate: true };
@@ -1417,7 +1421,7 @@ export function createBotFollowUp(bot: BotContext) {
     if (decision === "exhausted" || !grant)
       return {
         note: state.attempt
-          ? `Refiz a faixa ${state.attempt} vez(es) e o preço continuou andando mais que a tolerância. Nada foi depositado.`
+          ? `Refiz a faixa ${countOf(state.attempt, "vez", "vezes")} e o preço continuou andando mais que a tolerância. Nada foi depositado.`
           : "Nada foi depositado. Revise de novo no preço atual.",
       };
     // The command of this very operation, of this wallet.

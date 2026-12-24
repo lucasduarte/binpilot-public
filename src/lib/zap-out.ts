@@ -371,7 +371,7 @@ export type Dependencies = {
     /** The logs of a finalized transaction (who refused it, and why). */
     getTransaction?: (
       signature: string,
-      options: { commitment: "finalized"; maxSupportedTransactionVersion: 0 },
+      options: { commitment: "finalized"; maxSupportedTransactionVersion: 1 },
     ) => Promise<{ meta?: { logMessages?: string[] | null } | null } | null>;
   };
   reconcile: typeof reconcile;

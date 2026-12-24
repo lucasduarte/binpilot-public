@@ -2,6 +2,7 @@ import BN from "bn.js";
 import { assertNoRebalanceSetup } from "./bin-array-rule";
 import { ComputeBudgetProgram, PublicKey, Transaction } from "@solana/web3.js";
 import DLMM, { RebalancePosition } from "./sdk";
+import { buildCheckedMove } from "./dlmm-minimum-liquidity";
 import { opt, programId, rpc } from "./meteora";
 import { noteMark } from "./operation-log";
 import {
@@ -253,7 +254,9 @@ export async function buildDualMove(
       withdrawnXRaw: result.actualAmountXWithdrawn.toString(),
       withdrawnYRaw: result.actualAmountYWithdrawn.toString(),
     });
-    const instructions = await client.rebalancePosition(
+    const instructions = await buildCheckedMove(
+      client,
+      data,
       {
         ...response,
         simulationResult: {

@@ -50,7 +50,8 @@
   color: var(--muted);
   font-weight: 500;
 }
-.split-ladder-parts .numeric,
+.split-ladder-parts th.numeric,
+.split-ladder-parts td.numeric,
 .split-ladder-figures .numeric {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -88,7 +89,7 @@
 .split-ladder-fields select {
   font: inherit;
   color: var(--text);
-  background: var(--well);
+  background-color: var(--well);
   border: 1px solid var(--rule-ctl);
   border-radius: 6px;
   padding: 8px 10px;

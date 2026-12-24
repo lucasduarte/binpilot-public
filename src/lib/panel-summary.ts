@@ -40,7 +40,7 @@ type OpeningOperation = {
  * the bot closed as an Auto Grid (its completed close says
  * `details.autoGrid`, execution.ts; a plan cancelled or replaced never
  * counts) is "auto-grid" unless its opening asked for another automation:
- * an Auto Grid switched on over a position that already existed (#249) has
+ * an Auto Grid switched on over a position that already existed has
  * a plain opening, or none. */
 export function closedKinds(operations: readonly OpeningOperation[]): KindOf {
   const kinds = new Map<string, { kind: PositionKind; at: number }>();
@@ -87,10 +87,10 @@ export const summaryPositions = (
     : positions.filter((p) => kindOf(p.address) === kind);
 
 /** The cards of every tab's strip, in order: the SOL tabs and the dollar
- * tabs draw the same boxes (owner, 04/11), each in its tab's unit. The board
+ * tabs draw the same boxes, each in its tab's unit. The board
  * draws the first four (Valor agora, PnL, Taxas a coletar, Na faixa) and
- * only with two positions or more in the tab (owner, 08/12: one position's
- * card is its own summary); the last two (PnL fechadas, APR de taxas) are a
+ * only with two positions or more in the tab;
+ * the last two (PnL fechadas, APR de taxas) are a
  * watched wallet's, the board has them in "Resultado total". */
 export const SUMMARY_CARDS = [
   "placed-now",

@@ -4,6 +4,7 @@ import { uiText, uiLocale } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipBack, SkipForward } from "@phosphor-icons/react";
 import { cardPrice, solFigure } from "@/lib/card-format";
+import { spreadLabels, tickTexts, timeAxis } from "@/lib/chart-axis";
 import { formatUsd } from "@/lib/display-format";
 import { chartTicks } from "@/lib/price-chart-model";
 import {
@@ -13,17 +14,20 @@ import {
   type SimResult,
   type SimRun,
 } from "@/lib/simulator";
+import { useChartWidth } from "./use-chart-width";
 
 /** The Simulador's charts (simulator-page.tsx): the value of each choice
  * over time, the price with the range and the rebalances, and what the
  * range held at any moment. SVG in the panel's tokens, like the card's
  * price chart (position-price-chart.tsx). */
 
+/** An amount in the quote token: "$1.23" or "0.1234 SOL"; `signed`
+ * adds "+" to a gain. */
 export function simAmount(value: number, unit: string, signed = false) {
   if (!Number.isFinite(value)) return "—";
   if (Math.abs(value) < 1e-9) value = 0;
   const plus = signed && value > 0 ? "+" : "";
-  if (unit === "US$") return `${plus}${formatUsd(value)}`;
+  if (unit === "USD") return `${plus}${formatUsd(value)}`;
   return `${plus}${solFigure(value)} ${unit}`;
 }
 export const simPct = (value: number) =>
@@ -40,24 +44,6 @@ const H = 230;
 const PAD = { left: 8, right: 96, top: 12, bottom: 22 };
 const plotH = H - PAD.top - PAD.bottom;
 
-function useChartWidth() {
-  const figure = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState(720);
-  useEffect(() => {
-    const element = figure.current;
-    if (!element) return;
-    const update = () => {
-      const measured = Math.round(element.getBoundingClientRect().width);
-      if (measured > 0) setWidth(Math.max(320, measured));
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [figure, width] as const;
-}
-
 const when = (t: number, withDate: boolean) =>
   new Date(t * 1000).toLocaleString(
     uiLocale(),
@@ -65,52 +51,6 @@ const when = (t: number, withDate: boolean) =>
       ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }
       : { hour: "2-digit", minute: "2-digit" },
   );
-const dayText = (t: number) =>
-  new Date(t * 1000).toLocaleDateString(uiLocale(), {
-    day: "2-digit",
-    month: "2-digit",
-  });
-
-/** Round times across the run for the bottom axis, at most `most`: the
- * day on a daily step, else the hour, with the day where it changes. */
-export function timeAxis(first: number, last: number, most = 6) {
-  const span = last - first;
-  const step =
-    [3600, 3 * 3600, 6 * 3600, 12 * 3600, 86_400, 2 * 86_400].find(
-      (s) => span / s <= most,
-    ) ?? 7 * 86_400;
-  const ticks: { t: number; label: string }[] = [];
-  let lastDay = "";
-  for (let t = Math.ceil(first / step) * step; t <= last; t += step) {
-    const day = dayText(t);
-    ticks.push({
-      t,
-      label:
-        step >= 86_400
-          ? day
-          : day !== lastDay
-            ? `${day} ${when(t, false)}`
-            : when(t, false),
-    });
-    lastDay = day;
-  }
-  return ticks;
-}
-
-/** Labels at their heights, pushed apart to `gap` so none overlap. */
-function spread<T extends { at: number }>(items: T[], gap: number) {
-  const sorted = [...items].sort((a, b) => a.at - b.at);
-  const placed: (T & { shown: number })[] = [];
-  for (const item of sorted) {
-    const prev = placed.at(-1);
-    placed.push({
-      ...item,
-      shown: prev ? Math.max(item.at, prev.shown + gap) : item.at,
-    });
-  }
-  return placed;
-}
-
 /** A polyline path of `values`, at most ~900 points (every k-th, the last
  * kept). */
 function linePath(
@@ -203,7 +143,7 @@ export function EquityChart({
   );
   const ticks = chartTicks(low, high, 4);
   const axis = timeAxis(first, last, Math.max(2, Math.floor(plotW / 110)));
-  const tags = spread(
+  const tags = spreadLabels(
     series.map((s) => ({ ...s, at: y(s.values.at(-1)!) })),
     13,
   );
@@ -365,7 +305,7 @@ function areaPath(
   return `${up.join("")}${down.join("")}Z`;
 }
 
-/** The position's composition over time (HawkFi review, package 5): what
+/** The position's composition over time: what
  * it held in the quote token and in the token, stacked, valued in the
  * quote token (fees aside are in "Valor no tempo"); each rebalance marked.
  * A click picks the moment the replay shows. */
@@ -407,7 +347,7 @@ export function CompositionChart({
   const shown = hover ?? Math.min(cursor, times.length - 1);
   const tokenShare = (i: number) =>
     totals[i] > 0 ? Math.round((tokenPart[i] / totals[i]) * 100) : 0;
-  const quoteWord = unit === "US$" ? "dólar" : unit;
+  const quoteWord = unit === "USD" ? "dólar" : unit;
   return (
     <figure className="sim-chart" ref={figure}>
       <figcaption className="sim-chart-title">
@@ -564,6 +504,7 @@ export function PriceRangeChart({
     W,
   );
   const ticks = chartTicks(low, high, 4);
+  const tickLabels = tickTexts(ticks, cardPrice);
   const axis = timeAxis(first, last, Math.max(2, Math.floor(plotW / 110)));
   const shown = hover ?? cursor;
   return (
@@ -601,11 +542,11 @@ export function PriceRangeChart({
           if (at !== undefined) onCursor(at);
         }}
       >
-        {ticks.map((tick) => (
+        {ticks.map((tick, i) => (
           <g key={tick} className="sim-grid">
             <line x1={PAD.left} x2={W - PAD.right} y1={y(tick)} y2={y(tick)} />
             <text x={W - PAD.right + 6} y={y(tick) + 4}>
-              {uiText(cardPrice(tick))}
+              {tickLabels[i]}
             </text>
           </g>
         ))}
@@ -710,7 +651,7 @@ export function LiquidityReplay({
     return () => clearInterval(timer);
   }, [playing, count, setIndex]);
   const at = replayAt(input, run, index);
-  // "Pular para o rebalanceamento" (package 5): the moments the range moved.
+  // "Pular para o rebalanceamento": the moments the range moved.
   const { previous, following } = rebalanceAround(run, index);
   // Wide ranges are drawn in groups of bins.
   const group = Math.max(1, Math.ceil(at.bins.length / MAX_BARS));
@@ -749,7 +690,7 @@ export function LiquidityReplay({
           </span>
           <span>
             <i className="sim-key is-quote" />
-            {unit === "US$" ? uiText("Dólar") : unit}
+            {unit === "USD" ? uiText("Dólar") : unit}
           </span>
         </span>
       </figcaption>
@@ -855,9 +796,9 @@ export function LiquidityReplay({
           }}
         />
         <span className="sim-replay-time">
-          {uiText(when(t, true))} · {uiText(simAmount(held.token, unit))}{" "}
-          {uiText("em")} {uiText(token)} · {uiText(simAmount(held.quote, unit))}{" "}
-          {uiText("em")} {unit === "US$" ? uiText("dólar") : unit}
+          {uiText(
+            `${when(t, true)} · ${simAmount(held.token, unit)} em ${token} · ${simAmount(held.quote, unit)} em ${unit === "USD" ? "dólar" : unit}`,
+          )}
         </span>
       </div>
     </figure>

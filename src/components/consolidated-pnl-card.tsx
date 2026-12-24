@@ -14,6 +14,7 @@ import {
   GROUP_TIME_ZONE,
 } from "@/lib/consolidated-pnl";
 import { cardAmount } from "@/lib/card-format";
+import { countOf } from "@/lib/plural";
 import type {
   Position,
   WalletClosedPosition,
@@ -430,8 +431,9 @@ export function ConsolidatedPnlCard({
                 )}
                 {!!candidates.missingOpening && (
                   <p className="muted">
-                    {uiText(candidates.missingOpening)}{" "}
-                    {uiText("posições sem data de abertura.")}
+                    {uiText(
+                      `${countOf(candidates.missingOpening, "posição", "posições")} sem data de abertura.`,
+                    )}
                   </p>
                 )}
                 {!loading && !error && !shown.length && (
@@ -453,17 +455,15 @@ export function ConsolidatedPnlCard({
                               <TokenLabel
                                 token={{ mint: g.token, symbol: g.symbol }}
                               />{" "}
-                              · {uiText(when(g.members[0].openedAt))}–
-                              {uiText(when(g.members.at(-1)!.openedAt))}
+                              · {when(g.members[0].openedAt)}
+                              {when(g.members.at(-1)!.openedAt) !==
+                                when(g.members[0].openedAt) &&
+                                `–${when(g.members.at(-1)!.openedAt)}`}
                             </h3>
                             <p>
-                              {uiText(g.members.length)} {uiText("posições ·")}{" "}
-                              {uiText(g.model.consolidated!.pools)}{" "}
-                              {uiText("pools ·")}{" "}
-                              {uiText(g.model.consolidated!.open)}{" "}
-                              {uiText("abertas /")}{" "}
-                              {uiText(g.model.consolidated!.closed)}{" "}
-                              {uiText("encerradas")}
+                              {uiText(
+                                `${countOf(g.members.length, "posição", "posições")} · ${countOf(g.model.consolidated!.pools, "pool", "pools")} · ${countOf(g.model.consolidated!.open, "aberta", "abertas")} / ${countOf(g.model.consolidated!.closed, "encerrada", "encerradas")}`,
+                              )}
                             </p>
                           </div>
                           <button

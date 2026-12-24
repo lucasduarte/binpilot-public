@@ -1,5 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { HelpLine } from "./help-line";
 import { SolAmountInput, lamportsToSol } from "./sol-amount-input";
 import type { IntegrationSettings } from "@/lib/types";
@@ -305,7 +306,9 @@ export function BackupRpcFields({
       <div className="node-list-head">
         <span>{uiText("Reservas")}</span>
         <small>
-          {uiText(`${hosts.length} salva(s) · até ${MAX_BACKUP_RPCS}`)}
+          {uiText(
+            `${countOf(hosts.length, "salva", "salvas")} · até ${MAX_BACKUP_RPCS}`,
+          )}
         </small>
       </div>
       {inputs.map((value, index) => (
@@ -375,6 +378,42 @@ const TIP_LEVEL: Record<
   p50: "p50",
   fixed: "fixa",
 };
+/** What is on in the configuration file: read only here, in plain words. */
+export function ExecutionFlags({
+  flags,
+}: {
+  flags: IntegrationSettings["executionFlags"];
+}) {
+  if (!flags) return null;
+  const items = [
+    ["Transações V1", flags.v1, "ligadas", "desligadas"],
+    ["Gorjeta Jito que se ajusta", flags.adaptiveTip, "ligada", "desligada"],
+    [
+      "Reshape refeito quando o preço anda",
+      flags.reshapeRetry,
+      "ligado",
+      "desligado",
+    ],
+  ] as const;
+  return (
+    <div className="execution-flags">
+      <ul>
+        {items.map(([label, value, on, off]) => (
+          <li key={label}>
+            {uiText(label)} <strong>{uiText(value ? on : off)}</strong>
+          </li>
+        ))}
+      </ul>
+      <small>
+        {uiText("Só leitura: muda no arquivo de configuração do BinPilot.")}
+      </small>
+    </div>
+  );
+}
+
+/** "Hoje: Jito, gorjeta p75 de 0.00001 SOL até 0.0001 SOL · RPC próprio": how
+ * the saved settings send now (never the draft being edited). Empty until
+ * the saved settings are read. */
 export function deliveryToday(settings: IntegrationSettings | null) {
   if (!settings) return "";
   const sol = (lamports: number) => `${lamportsToSol(lamports)} SOL`;
@@ -388,7 +427,7 @@ export function deliveryToday(settings: IntegrationSettings | null) {
         ? `Jito, gorjeta fixa de ${sol(minimum)}`
         : `Jito, gorjeta ${TIP_LEVEL[level]} de ${sol(minimum)} até ${sol(Math.max(minimum, settings.jitoTipMaxLamports ?? 100000))}`
       : transport === "jupiter"
-        ? `Jupiter, gorjeta de ${sol(settings.jupiterTipLamports ?? 1_000_000)}`
+        ? "Jupiter, sem gorjeta"
         : transport === "sender"
           ? `Helius Sender${settings.senderSwqosOnly === false ? " Max" : ""}, gorjeta de ${sol(settings.senderTipLamports ?? (settings.senderSwqosOnly === false ? SENDER_MIN.max : SENDER_MIN.swqos))}`
           : "RPC, taxa de prioridade ajustada ao momento, sem gorjeta";
@@ -398,6 +437,6 @@ export function deliveryToday(settings: IntegrationSettings | null) {
 export const DELIVERY_MODES_HELP = [
   "RPC: envia pelo RPC configurado, com a taxa de prioridade ajustada ao momento. Sem gorjeta.",
   "Jito: envia em bundle aos validadores do Jito, com gorjeta e proteção contra sandwich (MEV). Na gorjeta dinâmica, pN é o percentil das gorjetas recentes do Jito: p50 é a do meio, p99 fica acima de 99% delas e Ultra paga 3× o p99. O teto limita qualquer uma.",
-  "Jupiter: envio acelerado da Jupiter. Exige a chave Jupiter e paga gorjeta por transação: 0.001 SOL por padrão.",
+  "Jupiter: exige chave da Jupiter. Sem gorjeta. As taxas de rede e prioridade continuam valendo.",
   "Helius Sender: envia direto aos validadores pela Helius. Só SWQOS tem gorjeta mínima de 0.000005 SOL; Sender Max, de 0.001 SOL.",
 ];

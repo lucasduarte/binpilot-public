@@ -50,7 +50,10 @@ import {
   PositionPnlCell,
   PositionSortSelect,
   PositionTableHead,
+  usePositionColumnPreset,
 } from "../positions-list";
+import { visiblePositionColumns } from "@/lib/position-table-sort";
+import { COLUMN_PRESETS } from "@/lib/scanner-columns";
 import { ConsolidatedPnlCard } from "../consolidated-pnl-card";
 import { SolStrip } from "../sol-strip";
 import { TokenPair, TokenAmount } from "../token-avatar";
@@ -62,6 +65,12 @@ import {
 import { money, number, short } from "./terminal-helpers";
 import { capitalSum } from "@/lib/position-capital";
 import { filterWorld } from "@/lib/portfolio-world";
+import {
+  countedPosition,
+  countedQuote,
+  resultPnl,
+  type PositionUnit,
+} from "@/lib/position-unit";
 import type { PanelTabId, WorldTabItem } from "@/lib/world-panel";
 import type {
   Action,
@@ -89,6 +98,7 @@ import type { DualRuleView } from "@/lib/auto-grid-dual-control";
 import type { FeesCard, PlacedNowCard } from "@/lib/portfolio-pnl-totals";
 import type { DrawerEdits } from "../position-drawer";
 import type { OpeningMark } from "@/lib/position-opening";
+import type { RebalanceMark } from "@/lib/price-chart-marks";
 import type { OverallPnl, OverallRow } from "@/lib/overall-pnl";
 import type { ExitSellPreview } from "@/lib/exit-and-sell-model";
 import type { RebalancePreview } from "@/lib/rebalance-now";
@@ -139,6 +149,7 @@ export function BoardPage({
   feesInRangeControl,
   feesInRangeMinSol,
   feesRuleOf,
+  changeUnit,
   entryControl,
   followBusy,
   followers,
@@ -154,12 +165,13 @@ export function BoardPage({
   openPositionShare,
   openWizard,
   openingOf,
+  rebalancesOf,
   overall,
   panelKind,
   placedNow,
   placedPnlPercent,
   pnlSummary,
-  pnlUsdBasis,
+  pnlUsd,
   portfolioBusy,
   portfolioLoaded,
   portfolioUpdated,
@@ -252,6 +264,8 @@ export function BoardPage({
    * borda), for the Tabela's seals. */
   feesRuleOf: (p: Position) => FeesAboveRule | undefined;
   /** "Entrada" of a position (position-entry-control.tsx). */
+  /** The unit a position counts in (use-position-unit.ts). */
+  changeUnit: (p: Position, unit: PositionUnit) => Promise<void>;
   entryControl: (p: Position) => JSX.Element;
   followBusy: string | null;
   followers: RangeFollowRule[];
@@ -272,6 +286,7 @@ export function BoardPage({
     follow?: "reposition" | "sell" | null | undefined,
   ) => boolean;
   openingOf: (position: string) => OpeningMark | undefined;
+  rebalancesOf: (position: string) => RebalanceMark[] | undefined;
   overall: { total: OverallPnl; rows: OverallRow[] };
   panelKind: PanelKind;
   placedNow: PlacedNowCard;
@@ -281,12 +296,8 @@ export function BoardPage({
     sol: { value: number | undefined; covered: number; complete: boolean };
     total: number;
   };
-  pnlUsdBasis: {
-    fromSol: boolean;
-    value: number | undefined;
-    covered: number;
-    complete: boolean;
-  };
+  /** The SOL tab's result in real dollars (position-unit.ts). */
+  pnlUsd: number | undefined;
   portfolioBusy: boolean;
   portfolioLoaded: boolean;
   portfolioUpdated: string;
@@ -338,13 +349,15 @@ export function BoardPage({
   const loosePositions = displayedPositions.filter(
     (p) => !ladderParts.has(p.address),
   );
-  // What the list shows by its size (owner, 08/12): Cards / Tabela from one
+  // What the list shows by its size: Cards / Tabela from one
   // position in the tab, the summary band from two (one position's card
   // already says its numbers), search, filter and sort from four.
   const bandShown = worldPositions.length >= 2;
   const listControls = worldPositions.length >= 1;
   const toolbarShown = worldPositions.length >= 4;
   const view: PositionView = listControls ? positionView : "cards";
+  const [columnPreset, chooseColumnPreset] = usePositionColumnPreset();
+  const columns = visiblePositionColumns(columnPreset, positionSort);
   // A search or filter left from a longer list never hides a position once
   // its fields are gone.
   useEffect(() => {
@@ -373,8 +386,7 @@ export function BoardPage({
   // A tab listing both worlds' positions (Manuais, Todas): each card says
   // its world with the SOL / US$ chip.
   const mixedWorlds =
-    filterWorld(worldPositions, "SOL").length > 0 &&
-    filterWorld(worldPositions, "USDC").length > 0;
+    new Set(worldPositions.map((p) => countedQuote(p))).size > 1;
   const renderCard = (
     p: (typeof displayedPositions)[number],
     embedded = false,
@@ -394,6 +406,7 @@ export function BoardPage({
         (r) => r.position === p.address && isExitActive(r),
       )}
       exitRule={exitRules.find((r) => r.position === p.address)}
+      onUnit={(unit) => void changeUnit(p, unit)}
       onShare={() => openPositionShare(p)}
       onFastReshape={() => void fastReshape(p)}
       onConfigureFastReshape={configureFastReshape}
@@ -425,11 +438,13 @@ export function BoardPage({
       }
       feesInRangeControl={feesInRangeControl(p)}
       feesInRangeMinSol={feesInRangeMinSol(p)}
+      feesRule={feesRuleOf(p)}
       entryControl={entryControl(p)}
       gridRule={followers.find((r) => r.position === p.address && !!r.grid)}
       dualRule={dualRuleOf(p.address)}
       binsSettling={binsSettling.has(p.address)}
       opening={openingOf(p.address)}
+      rebalances={rebalancesOf(p.address)}
       dualControl={(() => {
         const rule = dualRuleOf(p.address);
         return rule && signingMode === "vault" ? (
@@ -577,7 +592,7 @@ export function BoardPage({
                   fees={feesCard}
                   pnl={pnlSummary.sol}
                   pnlTotal={pnlSummary.total}
-                  pnlUsd={pnlUsdBasis}
+                  pnlUsd={pnlUsd}
                   pnlPercent={placedPnlPercent}
                   pnlSplit={
                     capitalSum(filterWorld(summarySol, "SOL"), "sol")?.split
@@ -652,6 +667,27 @@ export function BoardPage({
                       {uiText("Tabela")}
                     </button>
                   </div>
+                  {view === "table" && loosePositions.length > 0 && (
+                    <div
+                      className="segmented"
+                      role="group"
+                      aria-label={uiText("Colunas da tabela")}
+                    >
+                      {COLUMN_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={
+                            columnPreset === preset.id ? "active" : undefined
+                          }
+                          aria-pressed={columnPreset === preset.id}
+                          onClick={() => chooseColumnPreset(preset.id)}
+                        >
+                          {uiText(preset.label)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -691,7 +727,7 @@ export function BoardPage({
                 <PositionSortSelect
                   value={positionSort}
                   onChange={choosePositionSort}
-                  mixed={worldPositions.some((p) => p.quote === "USDC")}
+                  mixed={worldPositions.some((p) => countedQuote(p) === "USDC")}
                 />
               </div>
             )}
@@ -730,10 +766,13 @@ export function BoardPage({
               )}
             {view === "table" && loosePositions.length > 0 && (
               <div className="table-scroll">
-                <table className="positions-table">
+                <table
+                  className={`positions-table${columnPreset === "essential" ? " is-essential" : ""}`}
+                >
                   <PositionTableHead
                     sort={positionSort}
                     onSort={choosePositionSort}
+                    columns={columns}
                   />
                   <tbody>
                     {loosePositions.map((p) => {
@@ -750,7 +789,15 @@ export function BoardPage({
                       const drawerKey = rowOpen
                         ? `${cardDataKey(p, portfolioUpdated)}|${JSON.stringify([exitRule, follower, dualRuleOf(p.address)])}`
                         : "";
-                      const dollar = p.quote === "USDC";
+                      // A TOKEN-USDC pool has no add (its seals say which
+                      // automations run); the figures are in the unit the
+                      // position counts in.
+                      const dollarPool = p.quote === "USDC";
+                      const counted = countedPosition(p);
+                      const dollar = counted.quote === "USDC";
+                      // Valor agora and PnL say $ and SOL, each its own result,
+                      // whatever a SOL pool counts in.
+                      const bothUnits = dollarPool ? counted : p;
                       return (
                         <Fragment key={p.address}>
                           <tr
@@ -827,31 +874,38 @@ export function BoardPage({
                                 zero={false}
                               />
                             </td>
-                            <PositionAgeCell position={p} now={monitorClock} />
+                            {columns.includes("age") && (
+                              <PositionAgeCell
+                                position={p}
+                                now={monitorClock}
+                              />
+                            )}
                             <PositionRangeCell
                               position={p}
                               solUsd={solUsdPrice}
                             />
-                            <td>
-                              <span>
-                                <TokenAmount token={p.pool.x}>
-                                  {uiText(
-                                    veil(
-                                      `${number(Number(p.amountX), 3)} ${p.pool.x.symbol}`,
-                                    ),
-                                  )}
-                                </TokenAmount>
-                              </span>
-                              <small>
-                                <TokenAmount token={p.pool.y}>
-                                  {uiText(
-                                    veil(
-                                      `${number(Number(p.amountY), 3)} ${p.pool.y.symbol}`,
-                                    ),
-                                  )}
-                                </TokenAmount>
-                              </small>
-                            </td>
+                            {columns.includes("composition") && (
+                              <td>
+                                <span>
+                                  <TokenAmount token={p.pool.x}>
+                                    {uiText(
+                                      veil(
+                                        `${number(Number(p.amountX), 3)} ${p.pool.x.symbol}`,
+                                      ),
+                                    )}
+                                  </TokenAmount>
+                                </span>
+                                <small>
+                                  <TokenAmount token={p.pool.y}>
+                                    {uiText(
+                                      veil(
+                                        `${number(Number(p.amountY), 3)} ${p.pool.y.symbol}`,
+                                      ),
+                                    )}
+                                  </TokenAmount>
+                                </small>
+                              </td>
+                            )}
                             <td className="mono">
                               {uiText(
                                 veil(
@@ -861,14 +915,25 @@ export function BoardPage({
                                 ),
                               )}
                             </td>
-                            <PositionCapitalCell position={p} hidden={hidden} />
-                            <PositionPnlCell
-                              pnl={p.pnl}
+                            <PositionCapitalCell
+                              position={bothUnits}
                               hidden={hidden}
-                              quote={dollar ? "USDC" : "SOL"}
                             />
-                            <PositionTotalCells position={p} hidden={hidden} />
-                            <PositionAprCells position={p} hidden={hidden} />
+                            <PositionPnlCell
+                              pnl={resultPnl(bothUnits)}
+                              hidden={hidden}
+                              quote={bothUnits.quote}
+                            />
+                            <PositionTotalCells
+                              position={counted}
+                              hidden={hidden}
+                              columns={columns}
+                            />
+                            <PositionAprCells
+                              position={counted}
+                              hidden={hidden}
+                              columns={columns}
+                            />
                             <td>
                               <span
                                 className={
@@ -907,7 +972,7 @@ export function BoardPage({
                                   followRule: follower,
                                   dualRule: dualRuleOf(p.address),
                                   feesRule: feesRuleOf(p),
-                                  dollar,
+                                  dollar: dollarPool,
                                 }).map((badge) => (
                                   <span
                                     key={badge.key}
@@ -919,7 +984,7 @@ export function BoardPage({
                                 ))}
                               </div>
                               <div className="position-row-buttons">
-                                {!dollar && (
+                                {!dollarPool && (
                                   <button
                                     className="button small"
                                     onClick={() =>
@@ -973,7 +1038,8 @@ export function BoardPage({
                           </tr>
                           {rowOpen && (
                             <tr className="position-row-drawer" id={drawerId}>
-                              <td colSpan={13}>
+                              {/* The actions' column has no key. */}
+                              <td colSpan={columns.length + 1}>
                                 <PositionDrawerFrame
                                   name={p.pool.name}
                                   address={p.address}
@@ -981,7 +1047,7 @@ export function BoardPage({
                                   resetKey={drawerKey}
                                 >
                                   {/* The position's own card, as in
-                                      Cards (owner, 08/12): its chart, the
+                                      Cards: its chart, the
                                       automations, Detalhes and every
                                       action; the row already says the
                                       pool, the address and the status. */}

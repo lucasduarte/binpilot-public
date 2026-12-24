@@ -37,6 +37,8 @@ export const {
   BIN_ARRAY_FEE_BN,
   BIN_ARRAY_BITMAP_FEE_BN,
   toAmountIntoBins,
+  toAmountsBothSideByStrategy,
+  findBinsBelowMinimumLiquidity,
   resetUninvolvedLiquidityParams,
   isSupportLimitOrder,
   limitOrderFilter,

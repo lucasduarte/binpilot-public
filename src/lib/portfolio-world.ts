@@ -1,6 +1,5 @@
 import type { Quote } from "./quote";
 
-
 /** What the world of an open record is read from: its runtime `quote`, which
  * the position reading (position-pnl.ts) sets to "USDC" for the dollar world
  * only and leaves absent for SOL. */
@@ -21,8 +20,8 @@ export function filterWorld<T extends WorldCarrier>(
 }
 
 /** "Dentro da faixa" over the given positions of `world` only: the strip of
- * a tab passes the tab's positions (owner, 04/11: a dual tab with one
- * position reads 1/1, never the whole world's 7/7). A position out of range
+ * a tab passes the tab's positions.
+ * A position out of range
  * in another tab is not hidden: that tab says "N fora" on itself
  * (world-panel.ts worldTabs). World: the one asked for. */
 export function inRangeCard(

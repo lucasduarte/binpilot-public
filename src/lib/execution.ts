@@ -1,4 +1,5 @@
 import { measureRpc } from "./rpc-measurement";
+import { withBuildReads } from "./build-account-reads";
 import {
   PublicKey,
   Transaction,
@@ -119,7 +120,8 @@ export function createOperation(
       position: input?.position,
       pool: input?.pool,
     },
-    () => measureRpc(() => createOperationMeasured(...args)),
+    () =>
+      measureRpc(() => withBuildReads(() => createOperationMeasured(...args))),
   );
 }
 async function createOperationMeasured(
@@ -218,6 +220,8 @@ export type BuildContext = {
     | undefined;
 };
 export type BuildOptions = {
+  /** Set only by the server's local vault command, never from request data. */
+  vaultPlan?: boolean;
   persist?: boolean;
   reshapeRanges?: { minBin: number; maxBin: number }[];
   /** Rebuild of a reviewed plan: keep its tip if still within settings. */
@@ -258,6 +262,14 @@ async function buildOperation(
     network,
     undefined,
     options.delivery,
+    options.vaultPlan &&
+      !options.protective &&
+      !options.replan &&
+      !options.refreshOf &&
+      !options.autoGrid &&
+      !options.reshapeRanges
+      ? { input, wallet, endpoint: c.rpcEndpoint }
+      : undefined,
   );
   deliveryRead.catch((error) => {
     logSwallowed("execution:buildOperation#1", error);
@@ -444,6 +456,7 @@ async function buildOperation(
   }
   const prepare = () =>
     prepareOperation({
+      vaultPlan: options.vaultPlan,
       input,
       wallet,
       c,

@@ -123,7 +123,8 @@ export function parseTableSort<K extends string>(
 }
 
 /** Browser storage key of a table's sort. */
-export const tableSortKey = (table: string) => `binpilot-community:table-sort:${table}`;
+export const tableSortKey = (table: string) =>
+  `binpilot-community:table-sort:${table}`;
 
 /** The sort this browser remembers for `table` (undefined when none, when
  * storage is unavailable or the value is stale). */

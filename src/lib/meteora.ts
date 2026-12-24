@@ -44,6 +44,7 @@ import { list, operationVersions, operationsForPositions } from "./store";
 import type { Operation } from "./types";
 import { runtimeSettings, serverEnv } from "./runtime-config";
 import { currentRpcReadLane, scheduledRpcFetch } from "./rpc-scheduler";
+import { BuildConnection } from "./build-account-reads";
 import {
   CoalescedReader,
   FollowReadGroup,
@@ -69,6 +70,8 @@ import { isTransferHookAllowedMint } from "./transfer-hook-allowlist";
 import { isMintPrefixSymbol } from "./tokens";
 import { logSwallowed } from "./diagnostic-log";
 import { quoteOfPool } from "./quote";
+import { observePoolBins } from "./pool-bin-motion";
+import { rememberReshapeLayout } from "./reshape-prefetch";
 export const network: "devnet" | "mainnet-beta" =
   serverEnv().SOLANA_NETWORK === "devnet" ? "devnet" : "mainnet-beta";
 export const opt = { cluster: network };
@@ -78,7 +81,7 @@ export const rpc = () => {
   if (sharedConnection?.rpcEndpoint === endpoint) return sharedConnection;
   clearTransactionObservers();
   const previous = sharedConnection;
-  sharedConnection = new Connection(endpoint, {
+  sharedConnection = new BuildConnection(endpoint, {
     commitment: "confirmed",
     disableRetryOnRateLimit: true,
     fetch: scheduledRpcFetch(endpoint),
@@ -836,6 +839,7 @@ async function snapshotPositions(
   );
   const feeEpoch = needsFeeEpoch ? await epoch() : undefined;
   for (const [address, group] of map) {
+    observePoolBins(c, address, group.lbPair, snapshotSlot);
     const pool = poolFromPositionSnapshot(
       address,
       group,
@@ -845,6 +849,7 @@ async function snapshotPositions(
     );
     for (const position of group.lbPairPositionsData) {
       const d = position.positionData;
+      rememberReshapeLayout(c, key, group, position, programId);
       const address = position.publicKey.toBase58();
       const opening = operations
         .filter(

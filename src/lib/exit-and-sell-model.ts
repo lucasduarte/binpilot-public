@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import Decimal from "decimal.js";
 import {
   autoGridTransitWarning,
@@ -9,7 +10,6 @@ import { saleLadderReach } from "./sale-ladder";
 import { saleOutputOf } from "./sale-output";
 import { fmtUsdProse } from "./quote";
 import type { ExitPreview, RangeFollowRule } from "./types";
-
 
 export type ExitSellActor = "manual_panel" | "manual_bot";
 /** The price-impact limit of the sale, bps (the manual Zap Out's 3%). */
@@ -211,7 +211,7 @@ export function exitSellDetailLines(
     truth,
     ...(p.otherBlocked
       ? [
-          `${p.otherBlocked} outro(s) token(s) da posição (recompensas) não têm cotação agora: ficam na carteira.`,
+          `${countOf(p.otherBlocked, "outro token", "outros tokens")} da posição (recompensas) sem cotação agora: ${p.otherBlocked === 1 ? "fica" : "ficam"} na carteira.`,
         ]
       : []),
     `Cada tentativa de venda usa uma cotação nova. Antes de encerrar a regra o motor cota de novo e recusa se não houver rota ou se o valor do token caiu mais de ${EXIT_SELL_QUOTE_WORSE_PERCENT}% desde esta prévia. Se algo falhar depois de a regra terminar, a posição fica aberta SEM regra; nada é reaberto automaticamente e o aviso diz isso.`,
@@ -239,7 +239,9 @@ export function exitSellReviewLines(p: ExitSellPreview): string[] {
         : ""
     }`,
     ...(p.otherBlocked
-      ? [`${p.otherBlocked} outro(s) token(s) sem cotação ficam na carteira.`]
+      ? [
+          `${countOf(p.otherBlocked, "outro token sem cotação fica", "outros tokens sem cotação ficam")} na carteira.`,
+        ]
       : []),
     "⚠️ Se falhar depois de encerrar a regra, a posição fica aberta sem regra.",
   ];

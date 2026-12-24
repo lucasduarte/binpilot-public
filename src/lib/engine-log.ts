@@ -286,6 +286,15 @@ export function knownNoise(text: string) {
   return `[meteora-sdk] estimativa de computação indisponível (ignorada): ${cause || "sem detalhe"}`;
 }
 
+/** A websocket subscription the RPC refused with its own "Internal error":
+ * web3.js subscribes again and the engine keeps reading by polling, so it is
+ * a warning (Helius answers it now and then). Any other refusal (a bad
+ * key, a limit reached) stays an error. */
+export const refusedSubscription = (text: string) =>
+  /^Received JSON-RPC error calling `\w+Subscribe`/.test(text) &&
+  /code: -32603\b/.test(text) &&
+  /message: 'Internal error'/.test(text);
+
 /** Mirror console.* into the log (redacted) while keeping console output. */
 export function teeConsole(
   log: RotatingLog,
@@ -310,7 +319,9 @@ export function teeConsole(
       } catch {
         /* a line without its scope is still a line */
       }
-      log.write(noise ? "info" : level, `${noise ?? text}${scope}`);
+      const shown =
+        level === "error" && refusedSubscription(text) ? "warn" : level;
+      log.write(noise ? "info" : shown, `${noise ?? text}${scope}`);
       if (!options.quiet) target(...args);
     };
   console.log = wrap("info", original.log);

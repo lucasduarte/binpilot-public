@@ -12,7 +12,10 @@ import { assertJupiterSwapTransaction, swapLimits } from "./jupiter-swap-guard";
 import { rpc } from "./meteora";
 import { canPositionExitBroadcast } from "./position-exit-access";
 import { refreshFullReshape } from "./reshape-refresh";
-import { isRefreshableReshapeFailure } from "./reshape-build-retry";
+import {
+  isRefreshableReshapeFailure,
+  reshapeRetryEnabled,
+} from "./reshape-build-retry";
 import { reshapeEpisodeJobs } from "./reshape-episode-access";
 import {
   startRecovery,
@@ -20,6 +23,7 @@ import {
   operationIntent,
 } from "./operation-recovery";
 import { LIMIT_ORDER_NEEDS_REVIEW } from "./execution-common";
+import { checkSigningWindow, readSigningHeight } from "./blockhash-window";
 import {
   prepareOpeningBatch,
   submitOpeningBatch,
@@ -147,6 +151,13 @@ async function executeStoredOperationScoped(
     const signStarted = performance.now();
     const { assertDustBurnBeforeSign } = await import("./dust-burn-io");
     await assertDustBurnBeforeSign(op, wallet);
+    checkSigningWindow(
+      rpc(),
+      op,
+      [step],
+      "vault",
+      await readSigningHeight(rpc(), op, [step]),
+    );
     const [signed] = await signVaultTransactions(
       grant,
       wallet,
@@ -179,6 +190,13 @@ async function executeStoredOperationScoped(
     const signStarted = performance.now();
     const { assertLimitOrderBeforeSign } = await import("./limit-sale-io");
     await assertLimitOrderBeforeSign(op, wallet);
+    checkSigningWindow(
+      rpc(),
+      op,
+      [step],
+      "vault",
+      await readSigningHeight(rpc(), op, [step]),
+    );
     const [signed] = await signVaultTransactions(
       grant,
       wallet,
@@ -203,6 +221,7 @@ async function executeStoredOperationScoped(
         intent = operationIntent(op);
         prepared = await prepareOpeningBatch(id, wallet, {
           deferChecksUntilSigned: op.input.action !== "reshape",
+          vaultSigner: true,
         });
         break;
       } catch (error) {
@@ -251,7 +270,9 @@ async function executeStoredOperationScoped(
       // An atomic Zap Out's only transaction: its swap leg was composed
       // under the Jupiter route checks or the DLMM route guard
       // (atomic-zap.ts, dlmm-sale-guard.ts), its Zap held to that route.
-      atomicZapSigningScope(prepared),
+      prepared.details.v1Execution === true
+        ? { v1Operation: prepared }
+        : atomicZapSigningScope(prepared),
     );
     assertVaultUnlocked(grant, wallet);
     return startRecovery(
@@ -260,6 +281,12 @@ async function executeStoredOperationScoped(
         signMs: Math.round(performance.now() - signStarted),
       }),
       grant,
+      reshapeRetryEnabled() &&
+        prepared.input.action === "reshape" &&
+        !beforeBatchSign &&
+        signed.length === 1
+        ? signed[0]
+        : undefined,
     );
   }
   const step = op.steps.find((s) => s.status !== "confirmed");
@@ -281,6 +308,13 @@ async function executeStoredOperationScoped(
     step.transaction,
     swapLimits(op.input, wallet, op.details),
     rpc(),
+  );
+  checkSigningWindow(
+    rpc(),
+    op,
+    [step],
+    "vault",
+    await readSigningHeight(rpc(), op, [step]),
   );
   const [signed] = await signVaultTransactions(
     grant,

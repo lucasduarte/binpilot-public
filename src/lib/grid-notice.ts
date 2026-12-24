@@ -35,6 +35,7 @@ export function ptSignedPercent(value: number) {
   const text = pt(Math.abs(value), { maximumFractionDigits: 1 });
   return `${/[1-9]/.test(text) ? (value < 0 ? "−" : "+") : ""}${text}%`;
 }
+/** "+0,0123 SOL", "−0,5 SOL", "+$1,50". */
 export function ptSignedAmount(value: number, quote: "SOL" | "USDC") {
   if (!Number.isFinite(value)) return undefined;
   const text = pt(Math.abs(value), {
@@ -43,7 +44,7 @@ export function ptSignedAmount(value: number, quote: "SOL" | "USDC") {
       : { maximumFractionDigits: 4 }),
   });
   const sign = /[1-9]/.test(text) ? (value < 0 ? "−" : "+") : "";
-  return quote === "USDC" ? `${sign}US$ ${text}` : `${sign}${text} SOL`;
+  return quote === "USDC" ? `${sign}$${text}` : `${sign}${text} SOL`;
 }
 
 /** The pool price (Y per X, whole tokens) at `bin`. */
@@ -58,13 +59,14 @@ export const poolBinPrice = (
  * from the last reference, its price now and the percent since it. */
 export type PriceMove = {
   way?: NoticeWay;
+  /** "0,0412 SOL" / "$4,26" (absent: not known). */
   priceText?: string;
   /** "−5,1%" (absent: the same bin, or not known). */
   percentText?: string;
 };
 
 const quoteUnit = (price: string, quote: "SOL" | "USDC") =>
-  quote === "USDC" ? `US$ ${price}` : `${price} SOL`;
+  quote === "USDC" ? `$${price}` : `${price} SOL`;
 
 /** From the bins (the reference before and after) and the pool's price at the
  * new one (the pool's Y per X); `pool` flips both for an inverted pool. */

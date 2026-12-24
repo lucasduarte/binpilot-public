@@ -1,5 +1,15 @@
 import { measureRpc, rpcMeasurementSnapshot } from "./rpc-measurement";
+import { lateBundleReporter } from "./jito-late-bundle";
+import {
+  blocksRemaining,
+  checkSigningWindow,
+  readSigningHeight,
+  requiredBlockMargin,
+} from "./blockhash-window";
 import { VersionedTransaction } from "@solana/web3.js";
+import { assertV1Execution, refreshV1Wire } from "./transaction-v1-wire";
+import { simulateV1Wire, v1SimulationError } from "./transaction-v1-simulation";
+import { V1PreviewError } from "./transaction-v1-error";
 import { transactionFee, localTransactionFee } from "./transaction-codec";
 import { simulateWhenSynced, optimizeStep } from "./transaction-optimization";
 import {
@@ -22,7 +32,8 @@ import {
   RpcContextLag,
 } from "./transaction-rpc";
 import { assertDepositFunding } from "./operation-funding";
-import { rpc } from "./meteora";
+import { rpc, programId } from "./meteora";
+import { checkReshapeSimulation } from "./reshape-bin-check";
 import { logSwallowed } from "./diagnostic-log";
 import { operationScope, withLogContext } from "./log-context";
 import { noteSimulationRefusal } from "./operation-log";
@@ -77,6 +88,34 @@ export function deliveryHooks(
 ) {
   let queuedFor = 0;
   return {
+    onLateBundleId: lateBundleReporter(op, steps),
+    onJitoMode: (multiRegion: boolean) => {
+      steps.forEach((step, index) => {
+        // Never attribute a rebroadcast's speed/policy to the initial send.
+        if (step.broadcastAttempts !== 1) return;
+        step.metrics = {
+          ...step.metrics,
+          provider: "jito",
+          jitoDispatch: {
+            multiRegion,
+            parallelRpc: steps.length === 1 && step.parallelRpc === true,
+            ...(index > 0 ? { bundleFollower: true } : {}),
+          },
+        };
+      });
+    },
+    onFirstAccept: (via: "jito" | "rpc", elapsedMs: number) => {
+      const head = steps[0];
+      const dispatch = head?.metrics?.jitoDispatch;
+      if (
+        head?.broadcastAttempts === 1 &&
+        dispatch &&
+        !dispatch.firstAccept &&
+        Number.isFinite(elapsedMs) &&
+        elapsedMs >= 0
+      )
+        dispatch.firstAccept = { via, ms: Math.round(elapsedMs) };
+    },
     onQueue: (queueMs: number) => {
       queuedFor = queueMs;
       steps.forEach((step) => {
@@ -108,14 +147,13 @@ export function deliveryHooks(
     },
   };
 }
-// A blockhash from the build stays valid ~60 s; one fetched for a plan built
-// under 20 s ago buys nothing and invalidates its simulation.
-const KEEP_BLOCKHASH_MS = 20000;
 /** New tip for a renewal that re-signs steps already broadcast with a dynamic
  * Jito tip, or undefined (no renewal, not dynamic, would not rise, or some
  * remaining message does not end with the reviewed tip). */
 async function renewedTip(op: Operation, remaining: TxStep[]) {
   if (
+    op.details.v1Execution ||
+    op.details.reshape6004Retry === true ||
     op.delivery?.transport !== "jito" ||
     !op.delivery.tipCapLamports ||
     op.details.atomicZap ||
@@ -154,7 +192,7 @@ export function prepareOpeningBatch(
 async function prepareOpeningBatchMeasured(
   id: string,
   wallet: string,
-  options: { deferChecksUntilSigned?: boolean } = {},
+  options: { deferChecksUntilSigned?: boolean; vaultSigner?: boolean } = {},
 ): Promise<Operation> {
   const prepareStarted = performance.now();
   let op = required(
@@ -164,6 +202,13 @@ async function prepareOpeningBatchMeasured(
   assertNotCancelled(op);
   assertNoReshapeEpisodePlan(op);
   assertOperationQuote(op);
+  if (op.details.v1Execution === true) {
+    if (!options.vaultSigner || !options.deferChecksUntilSigned)
+      throw new Error("Este plano V1 exige o cofre local.");
+    assertV1Execution(op, op.steps[0].transaction);
+    if (op.delivery?.transport === "jito" && !jitoRpcFanout(op))
+      throw new Error("O envio simultâneo por RPC mudou. Prepare outro plano.");
+  }
   // A dollar-world opening not yet signed: the switches and the caps are
   // checked again against what is committed NOW (no-op for everything else).
   await assertUsdcOpeningAtSubmit(op, wallet);
@@ -271,7 +316,9 @@ async function prepareOpeningBatchMeasured(
   // A plan the local signer built moments ago and never signed keeps its
   // blockhash: the build simulation still describes these exact bytes, so
   // the send can skip a second simulateTransaction (recentlySimulated).
-  const keepBlockhash =
+  const phase =
+    options.vaultSigner || options.deferChecksUntilSigned ? "vault" : "wallet";
+  const candidate =
     !!options.deferChecksUntilSigned &&
     !op.previousAttempts?.length &&
     remaining.every(
@@ -282,20 +329,28 @@ async function prepareOpeningBatchMeasured(
         step.blockhash === first.blockhash &&
         step.lastValidBlockHeight === first.lastValidBlockHeight,
     ) &&
-    Date.now() - Date.parse(first.metrics?.optimizedAt || "") <
-      KEEP_BLOCKHASH_MS;
-  const [tipRaise, block] = await Promise.all([
+    recentlySimulated(op, first);
+  // Run the height read alongside a fresh blockhash on the normal path.
+  // A recent simulation alone says nothing about the age of its blockhash.
+  const readBlock = async () => {
+    const blockhashReadAt = new Date().toISOString();
+    const block = await c.getLatestBlockhash({
+      commitment: "confirmed",
+      ...contextOptions(op),
+    });
+    return { ...block, blockhashReadAt };
+  };
+  const [tipRaise, reading, fresh] = await Promise.all([
     tipRead,
-    keepBlockhash
-      ? {
-          blockhash: first.blockhash,
-          lastValidBlockHeight: first.lastValidBlockHeight,
-        }
-      : c.getLatestBlockhash({
-          commitment: "confirmed",
-          ...contextOptions(op),
-        }),
+    readSigningHeight(c, op, remaining),
+    candidate ? undefined : readBlock(),
   ]);
+  const block =
+    fresh ??
+    (blocksRemaining(remaining, reading.height) >=
+    requiredBlockMargin(c, op, remaining.length, phase) + 10
+      ? first
+      : await readBlock());
   op.bundle = undefined;
   // Limit fee lookups instead of flooding the RPC with wide ranges. Existing
   // estimates remain valid when only the blockhash changes.
@@ -319,16 +374,21 @@ async function prepareOpeningBatchMeasured(
           };
         }
         // Discard signatures from a definitively expired, uncompleted batch only.
-        step.transaction = Buffer.from(
-          new VersionedTransaction(tx.message).serialize(),
-        ).toString("base64");
+        step.transaction =
+          tx.version === 1
+            ? refreshV1Wire(step.transaction, block.blockhash)
+            : Buffer.from(
+                new VersionedTransaction(tx.message).serialize(),
+              ).toString("base64");
         step.blockhash = block.blockhash;
         step.lastValidBlockHeight = block.lastValidBlockHeight;
+        step.blockhashReadAt = block.blockhashReadAt;
         step.minContextSlot = contextFloor(op, step) || undefined;
         step.signature = undefined;
         step.submittedAt = undefined;
         step.lastBroadcastAt = undefined;
         step.broadcastAttempts = undefined;
+        if (step.metrics) delete step.metrics.jitoDispatch;
         step.error = undefined;
         step.status = "ready";
         step.simulation = "pending";
@@ -361,6 +421,7 @@ async function prepareOpeningBatchMeasured(
   if (
     options.deferChecksUntilSigned &&
     op.details.optimizedExecution &&
+    !(op.details.v1Execution && first.index === 0) &&
     (!first.metrics?.optimizedAt ||
       Date.now() - Date.parse(first.metrics.optimizedAt) > 15000)
   )
@@ -379,6 +440,7 @@ async function prepareOpeningBatchMeasured(
     if (
       op.input.action !== "reshape" &&
       op.delivery?.transport === "jito" &&
+      !(op.details.v1Execution && first.index === 0) &&
       op.details.optimizedExecution
     ) {
       const selected = remaining.slice(0, 5);
@@ -417,6 +479,16 @@ async function prepareOpeningBatchMeasured(
   }
   if (!options.deferChecksUntilSigned) {
     await assertDepositFunding(op, c);
+    const pool =
+      op.input.action === "reshape" &&
+      op.details.reshapeAtomic === true &&
+      remaining.length === 1
+        ? required(op.input.pool, "Pool")
+        : undefined;
+    const floor = Math.max(
+      contextFloor(op, first),
+      pool ? (first.metrics?.simulationSlot ?? 0) : 0,
+    );
     const sim = await simulateWhenSynced(
       () =>
         c.simulateTransaction(
@@ -426,10 +498,13 @@ async function prepareOpeningBatchMeasured(
           {
             sigVerify: false,
             commitment: "confirmed",
-            ...contextOptions(op, first),
+            ...(floor ? { minContextSlot: floor } : {}),
+            ...(pool
+              ? { accounts: { encoding: "base64" as const, addresses: [pool] } }
+              : {}),
           },
         ),
-      contextFloor(op, first),
+      floor,
     );
     if (sim.value.err) {
       noteSimulationRefusal("prepare-batch", sim.value, {
@@ -443,8 +518,19 @@ async function prepareOpeningBatchMeasured(
         sim.value.logs,
       );
     }
+    if (pool) {
+      first.minContextSlot = await checkReshapeSimulation(
+        c,
+        pool,
+        programId,
+        op.details.activeId,
+        sim.context.slot,
+        sim.value.accounts,
+      );
+    }
     first.simulation = "passed";
   }
+  checkSigningWindow(c, op, remaining, phase, reading);
   op.metrics = {
     ...op.metrics,
     prepareMs: Math.round(performance.now() - prepareStarted),
@@ -519,20 +605,22 @@ async function submitOpeningBatchScoped(
       "O lote não corresponde às transações pendentes da revisão.",
     );
   // Validate the entire batch before persisting or broadcasting any transaction.
+  if (
+    op.details.v1Execution &&
+    (!options.deferChecksUntilSigned || !op.localExecution)
+  )
+    throw new Error("Este plano V1 exige o cofre local.");
   const validated = remaining.map((step, i) =>
-    validateSignedTransaction(step.transaction, signed[i], wallet),
+    validateSignedTransaction(step.transaction, signed[i], wallet, op),
   );
   const connection = rpc();
-  const [, height] = await Promise.all([
+  const [, reading] = await Promise.all([
     assertDepositFunding(op, connection),
-    connection.getBlockHeight("confirmed"),
+    readSigningHeight(connection, op, remaining),
   ]);
-  if (height > remaining[0].lastValidBlockHeight)
-    throw new Error(
-      "O lote expirou durante a assinatura. Nenhuma transação foi enviada; assine um plano atualizado.",
-    );
   assertAtomicZapQuoteFresh(op);
   const before = structuredClone(op);
+  checkSigningWindow(connection, op, remaining, "signed", reading);
   remaining.forEach((step, i) => {
     step.transaction = signed[i];
     step.signature = validated[i].signature;
@@ -553,7 +641,7 @@ async function submitOpeningBatchScoped(
       (await get<Operation>("operation", id, wallet)) ?? undefined,
       "Operação",
     );
-  return advanceOpeningBatch(op, height);
+  return advanceOpeningBatch(op, reading.height);
 }
 
 export function advanceOpeningBatch(
@@ -562,6 +650,54 @@ export function advanceOpeningBatch(
   return withLogContext(operationLogScope(args[0]), () =>
     measureRpc(() => advanceOpeningBatchMeasured(...args)),
   );
+}
+// Some providers put a program refusal in a JSON-RPC error. Return the
+// same terminal decision as for value.err. Only transient outages propagate
+// to the ordinary signed-batch retry path.
+async function checkSignedV1(op: Operation, step: TxStep, endpoint: string) {
+  try {
+    assertV1Execution(op, step.transaction);
+  } catch {
+    return new V1PreviewError(
+      "invalid",
+      "Plano V1 inválido.",
+      "invalid:decode",
+    );
+  }
+  const routeAvailable = () =>
+    op.delivery?.transport !== "jito" || !!jitoRpcFanout(op);
+  const routeChanged = () =>
+    new V1PreviewError(
+      "unsupported",
+      "A rota RPC do plano V1 mudou. Nada foi enviado.",
+    );
+  if (!routeAvailable()) return routeChanged();
+  try {
+    const response = await simulateV1Wire(
+      endpoint,
+      step.transaction,
+      Math.max(contextFloor(op, step), step.metrics?.simulationSlot ?? 0),
+      true,
+      AbortSignal.timeout(4000),
+    );
+    if (!routeAvailable()) return routeChanged();
+    if (response.value.err) {
+      noteSimulationRefusal("before-send", response.value, {
+        operation: op,
+        step,
+        slot: response.context.slot,
+      });
+      return v1SimulationError(response.value);
+    }
+    return response;
+  } catch (error) {
+    if (
+      error instanceof V1PreviewError &&
+      ["rejected", "limit", "unsupported", "invalid"].includes(error.reason)
+    )
+      return error;
+    throw error;
+  }
 }
 async function advanceOpeningBatchMeasured(
   op: Operation,
@@ -598,6 +734,7 @@ async function advanceOpeningBatchMeasured(
   if (
     op.input.action !== "reshape" &&
     op.delivery?.transport === "jito" &&
+    !(op.details.v1Execution && step.index === 0) &&
     op.details.optimizedExecution
   ) {
     const bundled = await advanceJitoBundle(op, c, observedHeight);
@@ -621,6 +758,7 @@ async function advanceOpeningBatchMeasured(
     if (recoveryJobActive(op.id)) return op;
     unsentSuccessor = true;
   }
+  const v1 = op.details.v1Execution === true && step.index === 0;
   let height = observedHeight;
   if (unsentSuccessor) {
     height ??= await c
@@ -661,18 +799,28 @@ async function advanceOpeningBatchMeasured(
       step.error = undefined;
     } else {
       const simulationStarted = performance.now();
-      const sim = await c.simulateTransaction(
-        VersionedTransaction.deserialize(
-          Buffer.from(step.transaction, "base64"),
-        ),
-        {
-          sigVerify: true,
-          commitment: "confirmed",
-          ...contextOptions(op, step),
-        },
-      );
-      assertSimulationContext(sim, contextFloor(op, step));
-      if (sim.value.err) {
+      const sim = v1
+        ? await checkSignedV1(op, step, c.rpcEndpoint)
+        : await c.simulateTransaction(
+            VersionedTransaction.deserialize(
+              Buffer.from(step.transaction, "base64"),
+            ),
+            {
+              sigVerify: true,
+              commitment: "confirmed",
+              ...contextOptions(op, step),
+            },
+          );
+      if (!(sim instanceof V1PreviewError))
+        assertSimulationContext(sim, contextFloor(op, step));
+      if (sim instanceof V1PreviewError) {
+        step.status = "failed";
+        step.error =
+          "Simulação recusada antes do envio: " +
+          (sim.code?.includes(":custom:")
+            ? sim.message
+            : (sim.code ?? sim.message));
+      } else if (sim.value.err) {
         noteSimulationRefusal("before-send", sim.value, {
           operation: op,
           step,
@@ -732,7 +880,10 @@ async function advanceOpeningBatchMeasured(
       step.signature!,
       c,
       op.delivery,
-      op.details.optimizedExecution ? step.metrics?.simulationSlot : undefined,
+      op.details.optimizedExecution ||
+        op.delivery?.jupiterSubmission === "rpc-v2"
+        ? step.metrics?.simulationSlot
+        : undefined,
       deliveryHooks(op, [step], submitted),
       { parallelRpc: step.parallelRpc },
     );
@@ -760,11 +911,16 @@ async function advanceOpeningBatchMeasured(
   return op;
 }
 
-// ~10 slots: an own optimization simulation this recent (same instructions,
+// ~20 slots at the 200 ms target: an own simulation this recent (same instructions,
 // same blockhash, at/after the current context floor) stands in for the
 // pre-send simulation. External measurements never qualify.
 const RECENT_SIMULATION_MS = 4000;
 export function recentlySimulated(op: Operation, step: TxStep) {
+  // V1 must pass a signature-verifying simulation of the exact wire bytes.
+  if (op.details.v1Execution && step.index === 0) return false;
+  // Jupiter RPC skips preflight. Require a simulation with the final budget
+  // and the exact signed bytes, even with a recent sizing simulation.
+  if (op.delivery?.jupiterSubmission === "rpc-v2") return false;
   const optimizedAt = Date.parse(step.metrics?.optimizedAt || "");
   const age = Date.now() - optimizedAt;
   const slot = step.metrics?.simulationSlot;
@@ -901,6 +1057,12 @@ async function advanceParallelOpening(op: Operation): Promise<Operation> {
       };
     }),
   );
+  // One shared RPC scope for the group. Recording it on every member would
+  // multiply the cost of the parallel simulations by the number of sends.
+  selected[0].metrics = {
+    ...selected[0].metrics,
+    rpc: rpcMeasurementSnapshot(),
+  };
   if (!(await replace("operation", op.id, op.wallet, reserved, op)))
     return (await get<Operation>("operation", op.id, op.wallet))!;
   return op;
@@ -994,6 +1156,10 @@ async function advanceJitoBundle(
       sendMs: Math.round(performance.now() - started),
     };
   });
+  selected[0].metrics = {
+    ...selected[0].metrics,
+    rpc: rpcMeasurementSnapshot(),
+  };
   if (!(await replace("operation", op.id, op.wallet, reserved, op)))
     return (await get<Operation>("operation", op.id, op.wallet))!;
   return op;

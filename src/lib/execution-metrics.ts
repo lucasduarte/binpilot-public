@@ -1,9 +1,11 @@
 import type { Operation, TxStep } from "./types";
 
 // Tag only newly built operations. Missing historical versions stay unknown.
-export const EXECUTION_ENGINE_VERSION = "dlmm-v3";
-export const SWAP_ENGINE_VERSION = "jupiter-v1";
+export const EXECUTION_ENGINE_VERSION = "dlmm-v5";
+export const SWAP_ENGINE_VERSION = "jupiter-v2";
 export const UNVERSIONED_ENGINE = "unversioned";
+// With nearest-rank P95, fewer than 20 observations give only the maximum.
+export const MIN_P95_SAMPLES = 20;
 
 const validDuration = (value: number | undefined): value is number =>
   value !== undefined && Number.isFinite(value) && value >= 0;
@@ -53,15 +55,27 @@ export function measuredExecutionSteps(operations: Operation[]) {
   return [...unique.values()];
 }
 
+/** Group signatures by the strategy used, never by the provider that
+ * happened to answer first. Historical settings cannot be reconstructed. */
+function measuredTransport(step: TxStep) {
+  if (step.metrics?.provider !== "jito") return step.metrics?.provider;
+  const dispatch = step.metrics.jitoDispatch;
+  if (!dispatch) return step.parallelRpc ? "jito-rpc-unknown" : "jito-unknown";
+  if (dispatch.parallelRpc)
+    return dispatch.multiRegion ? "jito-multi-rpc" : "jito-rpc";
+  return dispatch.multiRegion ? "jito-multi" : "jito";
+}
+
 export function executionIdentity(op: Operation) {
   const submitted = measuredExecutionSteps([op]);
   const providers = new Set(
     submitted
-      .map((step) => step.metrics?.provider)
+      .map(measuredTransport)
       .filter(
         (provider): provider is NonNullable<typeof provider> => !!provider,
       ),
   );
+  const planned = op.delivery?.transport ?? op.steps[0]?.metrics?.provider;
   const transport =
     providers.size > 1
       ? "mixed"
@@ -70,9 +84,9 @@ export function executionIdentity(op: Operation) {
         ? [...providers][0]
         : submitted.length
           ? "unknown"
-          : (op.delivery?.transport ??
-            op.steps[0]?.metrics?.provider ??
-            "unknown");
+          : planned === "jito"
+            ? "jito-unknown"
+            : (planned ?? "unknown");
   const action =
     op.input?.action === "close" && op.input.zapOut
       ? "zap-out"
@@ -128,15 +142,16 @@ export function executionMetrics(input: Operation[]) {
       .filter((s) => s.status === "confirmed")
       .map((s) => s.metrics?.confirmationMs),
   );
+  // Jito reports one acceptance for a whole bundle. Only the first
+  // signature represents that request. The rest still count confirmations.
+  const dispatches = unique
+    .flatMap((step) => step.metrics?.jitoDispatch ?? [])
+    .filter((d) => !d.bundleFollower);
   const providers = [
-    ...new Set(
-      unique
-        .map((step) => step.metrics?.provider)
-        .filter((provider) => !!provider),
-    ),
+    ...new Set(unique.map(measuredTransport).filter((provider) => !!provider)),
   ].map((provider) => {
     const samples = unique.filter(
-      (step) => step.metrics?.provider === provider,
+      (step) => measuredTransport(step) === provider,
     );
     const confirmed = durationSummary(
       samples
@@ -174,6 +189,17 @@ export function executionMetrics(input: Operation[]) {
         unique.map((step) => step.metrics?.simulationMs),
       ),
       queue: durationSummary(unique.map((step) => step.metrics?.queueMs)),
+      firstAccept: durationSummary(dispatches.map((d) => d.firstAccept?.ms)),
+      firstAcceptJito: durationSummary(
+        dispatches
+          .filter((d) => d.firstAccept?.via === "jito")
+          .map((d) => d.firstAccept?.ms),
+      ),
+      firstAcceptRpc: durationSummary(
+        dispatches
+          .filter((d) => d.firstAccept?.via === "rpc")
+          .map((d) => d.firstAccept?.ms),
+      ),
       send: durationSummary(unique.map((step) => step.metrics?.sendMs)),
       total: durationSummary(operations.map((op) => op.metrics?.totalMs)),
       workflow: durationSummary(
@@ -210,6 +236,60 @@ export function executionMetrics(input: Operation[]) {
   };
 }
 
+// Only receipts with verified costs contribute lamports. Count each
+// signature once, including failed transactions that really paid a fee.
+export function executionResources(operations: Operation[]) {
+  const ops = uniqueOperations(operations);
+  const steps = measuredExecutionSteps(ops);
+  const receipts = new Map(
+    ops.flatMap((op) =>
+      (op.events ?? [])
+        .filter(
+          (event) =>
+            event.receiptVerified &&
+            event.costsComplete &&
+            event.signature &&
+            [
+              event.feeLamports,
+              event.tipLamports,
+              event.rentLockedLamports,
+              event.rentReturnedLamports,
+            ].every((n) => Number.isSafeInteger(n) && n! >= 0),
+        )
+        .map(
+          (event) =>
+            [JSON.stringify([op.network, event.signature]), event] as const,
+        ),
+    ),
+  );
+  const summary = (values: (number | undefined)[]) => {
+    const { samples, p50Ms, p95Ms } = durationSummary(values);
+    return { samples, p50: p50Ms, p95: p95Ms };
+  };
+  const actual = [...receipts.values()];
+  return {
+    receipts: actual.length,
+    feeLamports: actual.reduce((sum, e) => sum + e.feeLamports, 0),
+    tipLamports: actual.reduce((sum, e) => sum + e.tipLamports!, 0),
+    rentLockedLamports: actual.reduce(
+      (sum, e) => sum + e.rentLockedLamports!,
+      0,
+    ),
+    rentReturnedLamports: actual.reduce(
+      (sum, e) => sum + e.rentReturnedLamports!,
+      0,
+    ),
+    bytes: summary(steps.map((s) => s.metrics?.bytes)),
+    simulatedUnits: summary(steps.map((s) => s.metrics?.unitsConsumed)),
+    requestedUnits: summary(steps.map((s) => s.metrics?.unitsRequested)),
+    blocksAtSubmit: summary(steps.map((s) => s.metrics?.blocksAtSubmit)),
+    expired: steps.filter((s) => s.status === "expired").length,
+    v1Simulated: ops.filter((o) => o.details.v1Preview === "simulated").length,
+    v1Unavailable: ops.filter((o) => o.details.v1Preview === "unavailable")
+      .length,
+  };
+}
+
 export function executionCohorts(
   operations: Operation[],
   filters: ExecutionFilters = {},
@@ -238,6 +318,7 @@ export function executionCohorts(
             (!op.input?.zapOut || op.zapOut?.state === "completed"),
         ).length,
         attempts: steps.length,
+        resources: executionResources(group.operations),
         confirmation: durationSummary(
           steps
             .filter((step) => step.status === "confirmed")
@@ -274,7 +355,9 @@ export function compareExecutionCohorts(
       );
       const validIdentity =
         current.network !== "unknown" &&
-        !["unknown", "mixed"].includes(current.transport) &&
+        !["unknown", "mixed", "jito-unknown", "jito-rpc-unknown"].includes(
+          current.transport,
+        ) &&
         current.action !== "unknown";
       const compare = (
         before: ReturnType<typeof durationSummary> | undefined,
@@ -302,6 +385,10 @@ export function compareExecutionCohorts(
         current,
         baseline,
         confirmation: compare(baseline?.confirmation, current.confirmation),
+        firstAccept: compare(
+          baseline?.phases.firstAccept,
+          current.phases.firstAccept,
+        ),
         total: compare(baseline?.phases.total, current.phases.total),
         workflow: compare(baseline?.phases.workflow, current.phases.workflow),
       };

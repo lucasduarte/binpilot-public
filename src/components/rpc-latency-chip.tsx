@@ -25,7 +25,7 @@ export function rpcLatencyView(status: Status | undefined) {
     return {
       text: "RPC sem resposta",
       tone: "bad" as const,
-      title: `${failed} chamada${failed === 1 ? "" : "s"} ao RPC falhou nos últimos 5 min e nenhuma respondeu.`,
+      title: `${failed} ${failed === 1 ? "chamada ao RPC falhou" : "chamadas ao RPC falharam"} nos últimos 5 min e nenhuma respondeu.`,
     };
   }
   const tone =

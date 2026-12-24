@@ -136,7 +136,7 @@ export function FollowLimitsFields({
         </label>
         {quote === "USDC" ? (
           <label>
-            {uiText("Preço máximo · US$/token")}
+            {uiText("Preço máximo · USD/token")}
             <input
               type="number"
               min="0"

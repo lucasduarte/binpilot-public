@@ -116,6 +116,9 @@ export const markAllText = (count: number) =>
 
 /** What privacy mode shows instead of what carries amounts. */
 export const HIDDEN_ALERT_TEXT = "valores ocultos";
+/** A SOL or dollar amount inside a title: "0,85 SOL", "+0,0123 SOL",
+ * "$1,234.56", "1,5 USDC", and the "−$12.34" of notices kept from
+ * before the app wrote only "$". */
 const AMOUNT =
   /[+−-]?(?:US\$|\$)\s?\d[\d.,]*|[+−-]?\d[\d.,]*\s?(?:SOL|USDC)\b/g;
 /** The title with its SOL and dollar amounts veiled (the panel's "••••••"):
@@ -123,7 +126,7 @@ const AMOUNT =
 export const hideAmounts = (text: string) =>
   text.replace(AMOUNT, (amount) => {
     const unit = /SOL|USDC/.exec(amount)?.[0];
-    return unit ? `•••••• ${unit}` : "US$ ••••••";
+    return unit ? `•••••• ${unit}` : "$••••••";
   });
 
 /** The start of a position alert, while its record is about the same

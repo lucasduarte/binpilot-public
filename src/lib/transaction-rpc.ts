@@ -6,6 +6,7 @@ import type {
 } from "@solana/web3.js";
 import type { Operation, TxStep } from "./types";
 import { scheduledRpcFetch } from "./rpc-scheduler";
+import { qualifySimulationError } from "./dlmm-error";
 
 export class RpcContextLag extends Error {}
 // The RPC answered from an acceptable bank, but the transaction itself was
@@ -18,7 +19,7 @@ export class SimulationRejected extends Error {
     readonly err?: unknown,
     readonly logs?: readonly string[] | null,
   ) {
-    super(message);
+    super(qualifySimulationError(message, logs));
   }
 }
 export function contextFloor(op: Operation, step?: TxStep) {
@@ -378,18 +379,20 @@ const priorityReads = new WeakMap<
   Map<
     string,
     {
-      until: number;
+      loadedAt?: number;
       value: Promise<unknown>;
     }
   >
 >();
-// Fee estimates share a 10s cache (one sample set serves a whole batch).
+// Share reads in flight and keep the normal ten-second budget. Protective
+// exits and renewals can refresh a slow-moving market after 1.5 seconds.
 // Confirmation and expiry proofs must keep using fresh reads; cached fee
 // samples never authorize a replacement.
 function cachedPriorityRead<T>(
   owner: object,
   key: string,
   read: () => Promise<T>,
+  urgent = false,
 ): Promise<T> {
   let map = priorityReads.get(owner);
   if (!map) {
@@ -397,14 +400,20 @@ function cachedPriorityRead<T>(
     priorityReads.set(owner, map);
   }
   let entry = map.get(key);
-  if (!entry || entry.until <= Date.now()) {
-    const fresh = { until: Infinity, value: read() as Promise<unknown> };
+  const ttl = urgent ? 1500 : 10_000;
+  if (
+    !entry ||
+    (entry.loadedAt !== undefined && Date.now() - entry.loadedAt >= ttl)
+  ) {
+    const fresh: NonNullable<typeof entry> = {
+      value: read() as Promise<unknown>,
+    };
     entry = fresh;
     map.set(key, fresh);
     if (map.size > 128) map.delete(map.keys().next().value!);
     void fresh.value.then(
       () => {
-        fresh.until = Date.now() + 10000;
+        fresh.loadedAt = Date.now();
       },
       () => {
         if (map!.get(key) === fresh) map!.delete(key);
@@ -426,6 +435,7 @@ function canonicalAccounts(accounts: PublicKey[]) {
 export async function recentPrioritySamples(
   connection: Connection,
   accounts: PublicKey[],
+  urgent = false,
 ): Promise<PrioritySample[]> {
   const unique = canonicalAccounts(accounts);
   const samples = await cachedPriorityRead(
@@ -435,6 +445,7 @@ export async function recentPrioritySamples(
       connection.getRecentPrioritizationFees({
         lockedWritableAccounts: unique.map(([, account]) => account),
       }),
+    urgent,
   );
   return samples.map((sample) => ({ ...sample }));
 }
@@ -455,15 +466,22 @@ export async function recentPriorityFees(
 export function recentFeeMarket(
   samples: PrioritySample[],
   recentPercentile = 0.75,
+  knownSlot = 0,
 ) {
-  const valid = samples.filter(
+  const observed = samples.filter(
     (s) =>
       Number.isSafeInteger(s.slot) &&
+      s.slot >= 0 &&
       Number.isSafeInteger(s.prioritizationFee) &&
-      s.prioritizationFee > 0,
+      s.prioritizationFee >= 0,
+  );
+  // Zero fees are real clock readings. The last positive reading can be
+  // many slots older than the latest sample, or than our plan's bank.
+  const newest = Math.max(knownSlot, ...observed.map((s) => s.slot));
+  const valid = observed.filter(
+    (s) => s.prioritizationFee > 0 && s.slot > newest - 150,
   );
   if (!valid.length) return undefined;
-  const newest = Math.max(...valid.map((s) => s.slot));
   const percentile = (values: number[], p: number) => {
     const sorted = [...values].sort((a, b) => a - b);
     return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
@@ -497,7 +515,7 @@ const HELIUS_RETRY_MS = 60_000;
 export type PriorityLevel = "High" | "VeryHigh";
 /** µL/CU from Helius getPriorityFeeEstimate, or undefined (not Helius, the
  * method failed recently, or the answer is malformed). Goes through the same
- * endpoint scheduler as every other read; cached 10 s per account set. */
+ * endpoint scheduler as every other read; shorter cache for VeryHigh. */
 export async function heliusPriorityEstimate(
   connection: Pick<Connection, "rpcEndpoint">,
   accounts: PublicKey[],
@@ -537,6 +555,7 @@ export async function heliusPriorityEstimate(
           throw new Error("Estimativa de prioridade indisponível.");
         return Math.ceil(value);
       },
+      level === "VeryHigh",
     );
   } catch {
     heliusDown.set(endpoint, Date.now() + HELIUS_RETRY_MS);

@@ -21,7 +21,6 @@ import {
 } from "./split-ladder-model";
 export * from "./split-ladder-model";
 
-
 /** Why these settings make no ladder in this bin step (pt-BR), or undefined. */
 export function splitLadderSettingsProblem(
   settings: SplitLadderSettings,

@@ -2,6 +2,7 @@ import { timingSafeEqual, createPublicKey, verify } from "node:crypto";
 import { VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 import { localTransactionFee } from "./transaction-codec";
+import { assertV1Execution, decodeV1Wire } from "./transaction-v1-wire";
 import { simulateWhenSynced, optimizeStep } from "./transaction-optimization";
 import {
   contextFloor,
@@ -51,16 +52,35 @@ export function validateSignedTransaction(
   reviewed: string,
   signed: string,
   wallet: string,
+  operation?: Operation,
 ) {
   const raw = Buffer.from(signed, "base64");
-  if (raw.length > 1232)
+  if (raw.length > (raw[0] === 0x81 ? 4096 : 1232))
     throw new Error("Transação acima do limite da Solana.");
   const expected = VersionedTransaction.deserialize(
     Buffer.from(reviewed, "base64"),
   );
   const tx = VersionedTransaction.deserialize(raw);
-  const message = tx.message.serialize();
-  if (!sameMessage(expected.message.serialize(), message))
+  const v1 = expected.version === 1;
+  if (
+    tx.version !== expected.version ||
+    (operation?.details.v1Execution === true &&
+      (reviewed === operation.steps[0]?.transaction) !== v1)
+  )
+    throw new Error("A versão da transação não corresponde à revisão.");
+  if (v1) {
+    if (
+      !operation?.localExecution ||
+      operation.steps[0]?.transaction !== reviewed
+    )
+      throw new Error("V1 exige uma abertura ou depósito autorizado no cofre.");
+    assertV1Execution(operation, reviewed);
+  }
+  const message = v1 ? decodeV1Wire(signed).message : tx.message.serialize();
+  const expectedMessage = v1
+    ? decodeV1Wire(reviewed).message
+    : expected.message.serialize();
+  if (!sameMessage(expectedMessage, message))
     throw new Error("A transação assinada não corresponde à revisão.");
   if (tx.message.staticAccountKeys[0].toBase58() !== wallet)
     throw new Error("Carteira pagadora diferente da sessão.");
@@ -148,6 +168,7 @@ export async function simulateStep(
   const tx = VersionedTransaction.deserialize(
     Buffer.from(step.transaction, "base64"),
   );
+  if (!freshBlock) step.blockhashReadAt = new Date().toISOString();
   const block =
     freshBlock ??
     (await c.getLatestBlockhash({

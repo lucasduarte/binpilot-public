@@ -13,7 +13,7 @@
   display: flex;
   align-items: center;
 }
-/* Visual pass A: the page heading above says "Scanner" (as
+/* The page heading above says "Scanner" (as
    on every page); this row holds the categories and the refresh. */
 .scan-topline {
   flex-wrap: wrap;
@@ -105,7 +105,7 @@
   background: var(--deck);
 }
 .scan-controls .scan-search {
-  flex: 1 1 320px;
+  flex: 1 1 220px;
   margin: 0;
 }
 .scan-sort {
@@ -146,6 +146,9 @@
   align-items: center;
   gap: 4px;
   margin-top: var(--s-3);
+}
+.scan-controls .scan-volume-window {
+  margin-top: 0;
 }
 .scan-volume-window > span {
   display: inline-flex;
@@ -309,6 +312,11 @@
   color: var(--muted);
   font-size: var(--fs-12);
 }
+.scan-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
 .scan-filters label {
   display: grid;
   gap: 4px;
@@ -396,6 +404,7 @@
 /* Pool cards */
 .scan-grid {
   display: grid;
+  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s-3);
 }
@@ -638,10 +647,23 @@
   margin-top: auto;
   padding-top: var(--s-3);
 }
-.scan-card > .scan-token-risk:last-of-type + .scan-card-footer,
-.scan-card > p + .scan-card-footer {
+/* "Mais": what the four figures leave out, closed until asked. */
+.scan-card-more > summary {
   margin-top: var(--s-3);
-  border-top: 1px solid var(--rule);
+}
+.scan-card-more > .scan-parameters {
+  flex-wrap: wrap;
+  gap: 4px var(--s-4);
+  margin: 6px 0 var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.scan-card-more > .scan-market-caps {
+  margin-bottom: var(--s-2);
+}
+.scan-card-more > .scan-card-links {
+  display: flex;
+  margin-top: var(--s-3);
 }
 .scan-card-links {
   flex: 1;
@@ -844,6 +866,15 @@
   .scan-sort {
     flex: 1;
   }
+  /* The search and the period each on a line of their own, the order and
+     the filters between them. */
+  .scan-controls .scan-search {
+    flex-basis: 100%;
+  }
+  .scan-controls .scan-volume-window {
+    order: 1;
+    flex-basis: 100%;
+  }
   .scan-sort > span {
     display: none;
   }
@@ -876,9 +907,16 @@
 /* Quality gate chip: warn for suspect data, neutral for cautions. */
 .scan-parameters .scan-quality-chip {
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 20px;
-  padding: 0 6px;
+  padding: 2px 6px;
   font-size: var(--fs-12);
+  text-align: left;
+  white-space: normal;
+}
+.scan-parameters .scan-quality-chip > svg {
+  flex: none;
 }
 .scan-quality-chip:not(.warn):hover {
   border-color: var(--quiet);
@@ -896,7 +934,8 @@
   gap: 6px;
   margin: calc(var(--s-1) * -1) 0 var(--s-3);
   padding: var(--s-2) var(--s-3);
-  border-left: 2px solid var(--rule-strong);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
   background: var(--well);
   color: var(--muted);
   font-size: var(--fs-12);
@@ -914,7 +953,7 @@
   font-weight: var(--w-medium);
 }
 .scan-quality-list:has(li.suspect) {
-  border-left-color: var(--warn);
+  border-color: var(--warn-line);
 }
 .scan-flag-level {
   display: inline-block;
@@ -1025,7 +1064,7 @@
 .scan-table > table > tbody > tr.expanded > td.scan-row-actions {
   background: var(--deck-2);
 }
-/* Visual pass B: one bright button at a time. Every row's "Abrir posição"
+/* One bright button at a time. Every row's "Abrir posição"
    is a quiet outline; the row under the pointer, in focus or open fills it
    with the accent (the one primary action of what you are looking at). */
 .button.scan-row-open,
@@ -1114,9 +1153,6 @@
   border-bottom-color: transparent;
   background: var(--deck-2);
 }
-.scan-table > table > tbody > tr.expanded > td:first-child {
-  box-shadow: inset 2px 0 0 var(--brass);
-}
 .scan-row-pool {
   display: flex;
   align-items: center;
@@ -1150,7 +1186,7 @@
   color: var(--muted);
   line-height: 17px;
 }
-/* Visual pass B: the pool's facts (gmgn, bin step, fees) read
+/* The pool's facts (gmgn, bin step, fees) read
    as one line of text split by "·", not a box each. Only what can be
    clicked or warns (risks, "+N pools", Surge) keeps a tinted chip. */
 .scan-row-chips > span:not(.scan-surge) {
@@ -1306,7 +1342,6 @@ body:has(.floating-monitors > *)
   gap: var(--s-4) var(--s-5);
   width: 100cqw;
   padding: var(--s-4);
-  box-shadow: inset 2px 0 0 var(--brass);
 }
 .scan-detail > section {
   display: grid;
@@ -1555,8 +1590,7 @@ body:has(.floating-monitors > *)
   color: var(--info);
 }
 
-/* The volume against the stretch before it, under the value (HawkFi
-   review, package 4). */
+/* The volume against the stretch before it, under the value. */
 .scan-volume-change {
   display: block;
   color: var(--quiet);

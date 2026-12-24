@@ -414,7 +414,7 @@ export function createBotWizard(bot: BotContext) {
       if (d.now() > prompt.expiresAt) return expired();
       const read = readEntryAmount(value, prompt.currency);
       const placeholder =
-        prompt.currency === "usd" ? "Valor em US$" : "Valor em SOL";
+        prompt.currency === "usd" ? "Valor em USD" : "Valor em SOL";
       if ("error" in read)
         return wrong(
           `${escapeHtml(read.error)} Ex.: <code>${prompt.currency === "usd" ? "2000" : "12,5"}</code>, <code>2.000</code> ou <code>2.000,50</code>.`,
@@ -432,7 +432,7 @@ export function createBotWizard(bot: BotContext) {
         { amount, currency: prompt.currency },
         (screen) => bot.show(chatId, prompt.card, screen),
       );
-      // The value as read (e.g. "2.000" → US$ 2,000.00), said back.
+      // The value as read (e.g. "2.000" → $2,000.00), said back.
       await bot.send(chatId, entrySavedToast(saved));
       return;
     }
@@ -448,7 +448,7 @@ export function createBotWizard(bot: BotContext) {
       if (state.dollar) {
         const amountUsd = parseUsdAmount(value);
         if (!amountUsd)
-          return wrong(`${BAD_VALUE} ${USD_HINT}`, "Valor em US$");
+          return wrong(`${BAD_VALUE} ${USD_HINT}`, "Valor em USD");
         bot.answered(chatId, prompt, answer);
         return bot.writeCommand(
           chatId,

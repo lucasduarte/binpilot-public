@@ -136,7 +136,7 @@
 }
 .smart-add {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
   align-items: end;
   gap: var(--s-2);
   padding-top: var(--s-4);
@@ -167,17 +167,25 @@
   align-items: start;
   gap: var(--s-4);
 }
+/* The two columns open the same way: the title, then the box. */
 .smart-feed {
-  margin-bottom: 0;
-  padding: var(--s-4);
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
 }
-.smart-feed > h2 {
-  margin-bottom: var(--s-3);
+.smart-feed > .button {
+  justify-content: center;
+}
+.wallet-form-full {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--fs-12);
 }
 .smart-feed ul {
   display: grid;
   margin: 0;
-  padding: 0;
+  padding: var(--s-4);
   list-style: none;
 }
 .smart-event {
@@ -325,8 +333,11 @@
   padding: var(--s-2) 0 4px;
   color: var(--quiet);
   font: var(--w-medium) var(--fs-12) var(--font-ui);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+}
+.smart-pool-step {
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  white-space: nowrap;
 }
 .smart-holder small {
   display: block;

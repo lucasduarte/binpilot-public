@@ -1,9 +1,12 @@
+import { countOf } from "./plural";
 import { viewBin, viewTransit } from "./grid-mirror";
 import { amountSlippageError, priceMovedError } from "./opening-reanchor";
 import {
+  BELOW_MINIMUM,
   classifyFollowFailure,
   solShortText,
   type FollowFailure,
+  type StandingRefusal,
 } from "./follow-failure";
 import { QUOTE_DECIMALS, QUOTE_NAME, ruleQuote, type Quote } from "./quote";
 import { PublicKey } from "@solana/web3.js";
@@ -310,9 +313,29 @@ export const tooLargeLimit = (cause: "size" | "compute") =>
  * read of the pool). */
 export const FOLLOW_TOO_LARGE_PAUSE_AT = 3;
 export const TOO_LARGE_RETRY_MS = 60_000;
-/** Why a large move is held while it is confirmed (the rule's message). */
-export const tooLargeReason = (cause: "size" | "compute") =>
-  `O movimento não cabe em uma transação da Solana (${tooLargeLimit(cause)}). Nada foi enviado e a posição está como estava. Confiro de novo em 1 minuto; se não couber de novo, o acompanhamento pausa e diz o que fazer.`;
+/** Why such a move is held while it is confirmed (the rule's message). */
+export const tooLargeReason = (cause: StandingRefusal) =>
+  cause === "minimum"
+    ? `O movimento foi recusado: ${BELOW_MINIMUM}. Nada foi enviado e a posição está como estava. Confiro de novo em 1 minuto; se for recusado de novo, o acompanhamento pausa e diz o que fazer.`
+    : `O movimento não cabe em uma transação da Solana (${tooLargeLimit(cause)}). Nada foi enviado e a posição está como estava. Confiro de novo em 1 minuto; se não couber de novo, o acompanhamento pausa e diz o que fazer.`;
+/** The pause of a rule whose move Meteora refuses for a bin under the
+ * minimum liquidity: what the position holds is split over too many bins. */
+function belowMinimumPause(rule: RangeFollowRule, refusals: number) {
+  const width = rule.maxBin - rule.minBin + 1;
+  const name = rule.grid ? gridName(rule.grid) : undefined;
+  const what = name ? "O rebalanceamento" : "O movimento";
+  const way =
+    "Para seguir: adicione liquidez à posição e retome, ou feche a posição e abra de novo com menos bins.";
+  return {
+    message: `${what} foi recusado: ${BELOW_MINIMUM}. ${name ?? "Acompanhamento"} pausado; nada foi enviado e a posição está como estava. ${way}`,
+    stop: "pausado: um bin ficaria abaixo da liquidez mínima",
+    details: [
+      `${what} foi recusado ${refusals} vezes em poucos minutos: ${BELOW_MINIMUM}. Nada foi assinado nem enviado; a posição está como estava.`,
+      `Acontece quando o valor da posição é pouco para os ${width} bins da faixa.`,
+      way,
+    ],
+  };
+}
 /** The pause of a rule whose move does not fit in one transaction: its
  * message and the owner's one notice. The width is what makes the move
  * large (it withdraws every bin of the range and deposits as many), so the
@@ -321,9 +344,10 @@ export const tooLargeReason = (cause: "size" | "compute") =>
  * rebuild keeps the width, so it cannot work at that width any more. */
 export function tooLargePause(
   rule: RangeFollowRule,
-  cause: "size" | "compute",
+  cause: StandingRefusal,
   refusals: number,
 ) {
+  if (cause === "minimum") return belowMinimumPause(rule, refusals);
   const width = rule.maxBin - rule.minBin + 1;
   const limit = tooLargeLimit(cause);
   if (rule.grid) {
@@ -357,8 +381,25 @@ export function endTooLargeRun(job: Job, rule: RangeFollowRule) {
   job.tooLarge = undefined;
   if (!run) return;
   const width = rule.maxBin - rule.minBin + 1;
-  const limit = tooLargeLimit(run.cause);
   const name = rule.grid ? gridName(rule.grid) : undefined;
+  if (run.cause === "minimum") {
+    followNotice(
+      rule,
+      "follow-failed",
+      name
+        ? `${name}: a Meteora recusou o rebalanceamento`
+        : "Acompanhamento: a Meteora recusou o movimento",
+      [
+        `${name ? "O rebalanceamento" : "O movimento"} foi recusado: ${BELOW_MINIMUM}. Nada foi assinado nem enviado; a posição está como estava.`,
+        `O preço saiu do gatilho antes de eu confirmar: ${name ? `o ${name}` : "o acompanhamento"} segue. Se for recusado ${FOLLOW_TOO_LARGE_PAUSE_AT} vezes em poucos minutos, ${name ? "ele" : "o acompanhamento"} pausa.`,
+        "Para seguir sem isso: adicione liquidez à posição, ou feche e abra de novo com menos bins.",
+      ],
+      undefined,
+      { level: "warning", subject: `${rule.position}:below-minimum` },
+    );
+    return;
+  }
+  const limit = tooLargeLimit(run.cause);
   followNotice(
     rule,
     "follow-failed",
@@ -619,6 +660,8 @@ export function rebalanceNowEndText(
     const failure = classifyFollowFailure(trace.error);
     if (failure?.kind === "too-large")
       return `O ${name} está largo demais para rebalancear em uma transação da Solana (${tooLargeLimit(failure.cause)}${rule ? `: a faixa tem ${rule.maxBin - rule.minBin + 1} bins` : ""}). Nada foi assinado nem enviado. Para seguir: feche a posição e abra de novo com uma faixa mais estreita (até ${AUTO_GRID_MAX_BINS} bins).`;
+    if (failure?.kind === "below-minimum")
+      return `O rebalanceamento foi recusado: ${BELOW_MINIMUM}. Nada foi assinado nem enviado. Para seguir: adicione liquidez à posição, ou feche e abra de novo com menos bins.`;
     // The simulation saw the pool move between the build and it (6004, or
     // 6003: the rebalance is signed with no drift and exact amounts): said
     // in his words, never the program's code, and asked again at the price
@@ -677,7 +720,7 @@ export function budgetShortLines(rule: RangeFollowRule, op: Operation) {
         : []),
       ...(Number.isSafeInteger(arrays) && arrays > 0
         ? [
-            `${solText(rent - bitmap)} de aluguel de ${arrays} bin array(s) novo(s) (contas da pool que a faixa nova ocupa pela primeira vez)`,
+            `${solText(rent - bitmap)} de aluguel de ${countOf(arrays, "bin array novo", "bin arrays novos")} (contas da pool que a faixa nova ocupa pela primeira vez)`,
           ]
         : rent - bitmap > 0n
           ? [

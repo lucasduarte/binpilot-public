@@ -1,3 +1,4 @@
+import { accountRent, type RentReader } from "./account-rent";
 import { list } from "./store";
 import { noteRefusal } from "./operation-log";
 import type {
@@ -111,8 +112,8 @@ export const approvedPriorityCapLamports = (
 
 /** What one other exit may take from the wallet besides its priority fee:
  * the token accounts its withdrawal can create (the token, the two rewards,
- * and the temporary wrapped SOL one, which it closes again), 2,039,280
- * lamports each. Its receipts only add lamports, and are not counted. */
+ * and the temporary wrapped SOL one, which it closes again). The legacy
+ * upper bound is used only if the RPC cannot provide current rent. Its receipts only add lamports, and are not counted. */
 export const OTHER_EXIT_ALLOWANCE_LAMPORTS = 4 * 2_039_280;
 const BASE_FEE_LAMPORTS = 5000;
 
@@ -134,14 +135,15 @@ export async function protectiveReserveLamports(
   total: number,
   rules: (wallet: string) => Promise<PositionExitRule[]> = (wallet) =>
     list<PositionExitRule>("position-exit", wallet),
+  reader?: RentReader,
 ): Promise<number> {
   let reserve = 0;
+  let accounts = 0;
   for (const other of op.steps) {
     if (other.index === step.index || other.status === "confirmed") continue;
     const fee = Number.isSafeInteger(other.feeLamports) ? other.feeLamports : 0;
-    reserve +=
-      Math.max(fee, BASE_FEE_LAMPORTS + op.input.priorityFeeLamports) +
-      OTHER_EXIT_ALLOWANCE_LAMPORTS;
+    reserve += Math.max(fee, BASE_FEE_LAMPORTS + op.input.priorityFeeLamports);
+    accounts++;
   }
   let stored: PositionExitRule[];
   try {
@@ -163,10 +165,25 @@ export async function protectiveReserveLamports(
     const own = Number(rule.config?.priorityFeeLamports);
     reserve +=
       BASE_FEE_LAMPORTS +
-      Math.max(Number.isSafeInteger(own) && own > 0 ? own : 0, total) +
-      OTHER_EXIT_ALLOWANCE_LAMPORTS;
+      Math.max(Number.isSafeInteger(own) && own > 0 ? own : 0, total);
+    accounts++;
   }
-  return Math.min(reserve, Number.MAX_SAFE_INTEGER);
+  let allowance = OTHER_EXIT_ALLOWANCE_LAMPORTS;
+  if (accounts && reader?.getMinimumBalanceForRentExemption) {
+    try {
+      // Cover three possible Token-2022 accounts up to the policy size
+      // limit and one SPL WSOL account, never price all four as plain SPL.
+      const [spl, extended] = await Promise.all([
+        accountRent(reader, 165),
+        accountRent(reader, 512),
+      ]);
+      allowance = spl + 3 * Math.max(extended, spl);
+    } catch (error) {
+      logSwallowed("protective-priority:rent", error);
+      return Number.MAX_SAFE_INTEGER;
+    }
+  }
+  return Math.min(reserve + accounts * allowance, Number.MAX_SAFE_INTEGER);
 }
 
 const SYSTEM_TRANSFER_SHORT = /Transfer: insufficient lamports \d+, need \d+/;

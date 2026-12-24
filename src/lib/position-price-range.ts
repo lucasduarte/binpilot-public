@@ -6,7 +6,6 @@ import { SOL } from "./tokens";
 import { pricedInDollars, tokenIsInverted, tokenPrice } from "./token-side";
 import type { Position } from "./types";
 
-
 type Shape = Pick<Position, "pool" | "minBin" | "maxBin"> &
   Partial<Pick<Position, "quote">>;
 
@@ -58,12 +57,14 @@ export function positionPriceRange(p: Shape): PositionPriceRange | undefined {
   if (!usable(low) || !usable(high)) return undefined;
   const token = inverted ? y : x;
   return dollar
-    ? { low, high, kind: "usd", token: token.symbol, unit: "US$" }
+    ? { low, high, kind: "usd", token: token.symbol, unit: "USD" }
     : y.mint === SOL || inverted
       ? { low, high, kind: "sol", token: token.symbol, unit: "SOL" }
       : { low, high, kind: "pair", token: token.symbol, unit: y.symbol };
 }
 
+/** Below it a price is written with its zeros in subscript (cardPrice). */
+const SUBSCRIPT_BELOW = 0.01;
 /** Fraction digits that show a price with enough precision for its size:
  * whole dollars from 1,000, cents up to there, four significant digits below
  * 1 ("0.2034", "0.01234"). */
@@ -78,17 +79,34 @@ const plain = (value: number, decimals: number) =>
     maximumFractionDigits: decimals,
   });
 
+/** "$1,119 – $1,316" (dollar world) or "0.0123 – 0.0145 SOL": plain decimals
+ * sized to the price, the same on both edges, and widened when a narrow range
+ * would show two equal edges. Below 0.01 the leading zeros are counted in
+ * subscript, as in every other price ("0.0₄1234"). */
 export function formatPriceRange(range: PositionPriceRange): string {
+  const [low, high] = priceRangeEdges(range);
+  return `${low} – ${high}${range.kind === "usd" ? "" : ` ${range.unit}`}`;
+}
+/** The two edges of formatPriceRange, low and high, without the unit of a
+ * pool that is not in dollars. */
+export function priceRangeEdges(range: PositionPriceRange): [string, string] {
   const { low, high } = range;
   const prefix = range.kind === "usd" ? "$" : "";
-  const suffix = range.kind === "usd" ? "" : ` ${range.unit}`;
-  if (Math.min(low, high) < 1e-6)
-    return `${prefix}${cardPrice(low)} – ${prefix}${cardPrice(high)}${suffix}`;
+  if (Math.min(low, high) < SUBSCRIPT_BELOW)
+    return [`${prefix}${cardPrice(low)}`, `${prefix}${cardPrice(high)}`];
   let decimals = Math.max(priceDecimals(low), priceDecimals(high));
+  // Dollars from 1 up in cents at most, whatever the other edge needs.
+  const cents = (value: number) =>
+    range.kind === "usd" && value >= 1 ? Math.min(decimals, 2) : decimals;
+  const short = [low, high].map((v) => `${prefix}${plain(v, cents(v))}`);
+  if (short[0] !== short[1]) return [short[0], short[1]];
   const limit = decimals + 4;
   while (plain(low, decimals) === plain(high, decimals) && decimals < limit)
     decimals++;
-  return `${prefix}${plain(low, decimals)} – ${prefix}${plain(high, decimals)}${suffix}`;
+  return [
+    `${prefix}${plain(low, decimals)}`,
+    `${prefix}${plain(high, decimals)}`,
+  ];
 }
 
 /** The hover that goes with the price range: what the prices are and, only
@@ -133,7 +151,7 @@ export function formatCurrentPriceUsd(
   if (!bin || bin.kind !== "sol") return;
   const value = Math.sqrt(bin.low * bin.high) * solUsd;
   if (!Number.isFinite(value) || value <= 0) return;
-  return formatTokenPrice({ kind: "usd", unit: "US$" }, value);
+  return formatTokenPrice({ kind: "usd", unit: "USD" }, value);
 }
 
 export function formatTokenPrice(
@@ -143,7 +161,9 @@ export function formatTokenPrice(
   const prefix = range.kind === "usd" ? "$" : "";
   const suffix = range.kind === "usd" ? "" : ` ${range.unit}`;
   const text =
-    value < 1e-6 ? cardPrice(value) : plain(value, priceDecimals(value));
+    value < SUBSCRIPT_BELOW
+      ? cardPrice(value)
+      : plain(value, priceDecimals(value));
   return `${prefix}${text}${suffix}`;
 }
 

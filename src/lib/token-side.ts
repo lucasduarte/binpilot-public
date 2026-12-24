@@ -1,6 +1,5 @@
 import { MAJOR_MINTS, SOL, USDC, USDT } from "./tokens";
 
-
 type Sides = { x: { mint: string }; y: { mint: string } };
 
 /** The token's price is 1 / the pool price (SOL is X, the token Y). */

@@ -102,8 +102,8 @@ export function PnlAccounting({
           {h.status === "ready" ? (
             <>
               <p>
-                {uiText("Baseline:")} {uiText(h.baselineX)} {symbols[0]}{" "}
-                + {uiText(h.baselineY)} {symbols[1]}.
+                {uiText("Baseline:")} {uiText(h.baselineX)} {symbols[0]} +{" "}
+                {uiText(h.baselineY)} {symbols[1]}.
               </p>
               <dl className="position-card-metrics">
                 <div>

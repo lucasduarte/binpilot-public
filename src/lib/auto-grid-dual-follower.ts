@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import Decimal from "decimal.js";
 import {
   DUAL_DAILY_BUDGET_DEFAULT_SOL,
@@ -47,7 +48,11 @@ import {
   followBudgetDay,
   followCostReservation,
 } from "./range-follow-budget";
-import { classifyFollowFailure } from "./follow-failure";
+import {
+  BELOW_MINIMUM,
+  BELOW_MINIMUM_RUN_MS,
+  classifyFollowFailure,
+} from "./follow-failure";
 import { newBinArrayRefusal } from "./bin-array-rule";
 import { autoGridEpisodeReserveLamports } from "./auto-grid-policy";
 import { episodeHasTransit, episodeProgress } from "./block-episode";
@@ -70,7 +75,6 @@ import type { NotificationEvent } from "./notify";
 import type { AuditInput } from "./audit-model";
 import { claimedFeesLines } from "./claimed-fees";
 import type { Operation, OperationInput } from "./types";
-
 
 export type DualRead = {
   /** The position is proven gone (closed or not found at a final read). */
@@ -680,7 +684,7 @@ export function dualBudgetShortLines(
       rent > 0n
         ? [
             Number.isSafeInteger(arrays) && arrays > 0
-              ? `${solText(rent)} de aluguel de ${arrays} bin array(s) novo(s) (contas da pool que a faixa ocupa pela primeira vez)`
+              ? `${solText(rent)} de aluguel de ${countOf(arrays, "bin array novo", "bin arrays novos")} (contas da pool que a faixa ocupa pela primeira vez)`
               : `${solText(rent)} de aluguel de contas novas da pool que a faixa ocupa pela primeira vez`,
           ]
         : [];
@@ -1166,7 +1170,7 @@ async function failure(
  * built for hours (a refusal by the price at another bin is the market
  * moving: never counted, the half is finished when it lets it), and the
  * triggers inside the band act again (the next move or rebalance that lands
- * makes the position whole). The window the half had before #258. The RPC
+ * makes the position whole). The window the half had before the current rules. The RPC
  * failing is not a refusal of the plan: it neither counts nor ends the run.
  * A send that reached the chain (the brake of paid sends counts it), a
  * pause, the owner's Retomar and the price out of the band end it. ("Already
@@ -1481,8 +1485,11 @@ const tooLargeLimit = (cause: "size" | "compute") =>
   cause === "size"
     ? "passa do tamanho máximo de 1232 bytes"
     : "passa do limite de computação de 1.4 milhão de unidades";
-/** The move or the automatic rebalance did not fit one transaction (the Auto
- * Grid's tooLargeRefused): confirmed quietly a minute later, and the third
+const belowMinimum = (error: unknown) =>
+  classifyFollowFailure(error)?.kind === "below-minimum";
+/** The move or the automatic rebalance did not fit one transaction, or left
+ * a bin under Meteora's minimum liquidity (the Auto Grid's
+ * tooLargeRefused): confirmed quietly a minute later, and the third
  * refusal in a row pauses the rule with what to do. */
 async function tooLarge(
   rule: AutoGridDualRule,
@@ -1493,16 +1500,44 @@ async function tooLarge(
   extra: Partial<AutoGridDualRule> = {},
 ) {
   const classified = classifyFollowFailure(error);
-  const cause = classified?.kind === "too-large" ? classified.cause : "size";
-  const limit = tooLargeLimit(cause);
-  const refusals = (rule.tooLargeRefusals ?? 0) + 1;
+  const minimum = classified?.kind === "below-minimum";
+  const run = minimum
+    ? d.now() - (rule.belowMinimumAt ?? 0) <= BELOW_MINIMUM_RUN_MS
+    : rule.belowMinimumAt === undefined;
+  const refusals = (run ? (rule.tooLargeRefusals ?? 0) : 0) + 1;
   const width = rule.maxBin - rule.minBin + 1;
   const name = what.kind === "move" ? "O movimento" : "O rebalanceamento";
+  if (minimum) {
+    d.trace?.("below-minimum", { rule: rule.id, refusals });
+    if (refusals < DUAL_TOO_LARGE_PAUSE_AT)
+      return d.save(rule, {
+        ...extra,
+        tooLargeRefusals: refusals,
+        belowMinimumAt: d.now(),
+        retryAfter: d.now() + DUAL_TOO_LARGE_RETRY_MS,
+        message: `${name} foi recusado: ${BELOW_MINIMUM}. Nada foi enviado e a posição está como estava. Confiro de novo em 1 minuto; se for recusado de novo, o Auto Grid dual pausa e diz o que fazer.`,
+      });
+    return pauseRule(
+      rule,
+      d,
+      `${name} foi recusado ${refusals} vezes em poucos minutos: ${BELOW_MINIMUM}. Auto Grid dual pausado; nada foi enviado e a posição está como estava.`,
+      {
+        extra: { ...extra, tooLargeRefusals: undefined },
+        details: [
+          `Acontece quando o valor da posição é pouco para os ${width} bins da faixa.`,
+          "Para seguir: adicione liquidez à posição e retome, ou feche a posição e abra de novo com menos bins.",
+        ],
+      },
+    );
+  }
+  const cause = classified?.kind === "too-large" ? classified.cause : "size";
+  const limit = tooLargeLimit(cause);
   d.trace?.("too-large", { rule: rule.id, refusals, cause });
   if (refusals < DUAL_TOO_LARGE_PAUSE_AT)
     return d.save(rule, {
       ...extra,
       tooLargeRefusals: refusals,
+      belowMinimumAt: undefined,
       retryAfter: d.now() + DUAL_TOO_LARGE_RETRY_MS,
       message: `${name} não cabe em uma transação da Solana (${limit}). Nada foi enviado e a posição está como estava. Confiro de novo em 1 minuto; se não couber de novo, o Auto Grid dual pausa e diz o que fazer.`,
     });
@@ -2800,8 +2835,8 @@ async function watch(rule: AutoGridDualRule, grant: string, d: DualDeps) {
   if (decision.kind === "wait") {
     // Out of the band on a side whose direction is OFF, with the automatic
     // rebalance ON: the position is redistributed ONCE in the same band, with
-    // what it holds (the Auto Grid's redistribution under the floor, PR
-    // #201); only a real movement rearms it.
+    // what it holds;
+    // only a real movement rearms it.
     const out = dualOutRedistributionDue(rule, read);
     if (decision.why === "off" && out) {
       await act(
@@ -3075,6 +3110,8 @@ export async function launch(
       return { ok: false, message };
     }
     if (finishing) await halfRefused(rule, d, error, {}, { price: false });
+    else if (belowMinimum(error) && !rule.halfRebalance)
+      await tooLarge(rule, d, error, what, read);
     else await failure(rule, d, error);
     return { ok: false, message };
   }
@@ -3225,6 +3262,8 @@ export async function launch(
         });
       else if (finishing)
         await halfRefused(linked, d, error, back, { price: false });
+      else if (belowMinimum(error) && !linked.halfRebalance)
+        await tooLarge(linked, d, error, what, read, back);
       else await failure(linked, d, error, back);
     }
     // Signed, or may be: left linked; the next look settles it.

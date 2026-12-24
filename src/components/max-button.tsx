@@ -1,4 +1,5 @@
 "use client";
+import Decimal from "decimal.js";
 import { uiText } from "@/lib/i18n";
 import type { MaxAmount } from "./max-amount";
 
@@ -24,13 +25,14 @@ export function MaxButton({
   hidden?: boolean;
   title: string;
   unknownTitle?: string;
-  /** Also offer "Metade": half of the same largest amount. */
-  half?: boolean;
+  /** Also offer "Metade": half of the same largest amount, in this many
+   * decimals (the token's: one more is refused at the send). */
+  half?: number;
 }) {
   const usable = max.kind === "ok" && Number(max.amount) > 0;
   return (
     <>
-      {half && (
+      {half !== undefined && (
         <button
           type="button"
           className="button small"
@@ -46,7 +48,7 @@ export function MaxButton({
                   ? uiText(unknownTitle)
                   : uiText("Nada disponível para depositar")
           }
-          onClick={() => usable && onChange(halfAmount(max.amount))}
+          onClick={() => usable && onChange(halfAmount(max.amount, half))}
         >
           {uiText("Metade")}
         </button>
@@ -81,8 +83,11 @@ export function MaxButton({
   );
 }
 
-/** Half of a decimal amount, at most 9 decimals, without trailing zeros. */
-export function halfAmount(amount: string) {
-  const half = Math.floor((Number(amount) / 2) * 1e9) / 1e9;
-  return half.toFixed(9).replace(/\.?0+$/, "");
+/** Half of a decimal amount, rounded down to `decimals`, without trailing
+ * zeros. */
+export function halfAmount(amount: string, decimals: number) {
+  return new Decimal(amount)
+    .div(2)
+    .toDecimalPlaces(decimals, Decimal.ROUND_DOWN)
+    .toFixed();
 }

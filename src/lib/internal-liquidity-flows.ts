@@ -691,7 +691,7 @@ export function externalLiquidityFlows(input: {
       // an earlier block handed it over. The deposits lose the redeposit as
       // recorded (the basis is what the owner put in, exactly); the
       // withdrawals lose it at the prices of its release, never more than
-      // they hold (the two valuations come from separate reads: the #259
+      // they hold (the two valuations come from separate reads: the
       // drift of cents never leaves them below zero); the difference is
       // the transit's change in value, added to the PnL (transitChange).
       const change = episodeTransitChange(blocks, tokenX, tokenY, rates);

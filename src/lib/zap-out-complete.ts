@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import Decimal from "decimal.js";
 import { isFeesAboveSale } from "./fees-above-policy";
 import { leftUnsold } from "./sale-dust";
@@ -13,7 +14,7 @@ export async function completeZapOut(c: ZapCycle): Promise<Operation> {
     throw new ZapOutPause(
       pending.every(onLadder)
         ? // The reason reaches the phone, not only the panel.
-          `${protective ? "Venda de proteção" : "Venda"} pausada com ${pending.length} token(s) na carteira. ${pending
+          `${protective ? "Venda de proteção" : "Venda"} pausada com ${countOf(pending.length, "token", "tokens")} na carteira. ${pending
             .map(
               (t) =>
                 `${t.mint.slice(0, 4)}…${t.mint.slice(-4)}: ${t.pauseReason || "pausado"}`,

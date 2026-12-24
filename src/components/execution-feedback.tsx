@@ -9,6 +9,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import type { Operation } from "@/lib/types";
+import { countOf } from "@/lib/plural";
 import {
   executionFeedback,
   executionStepLabel,
@@ -84,8 +85,13 @@ export function ExecutionFeedback({
         <>
           <div className="execution-live-count">
             <span>
-              {uiText(view.done)} {uiText("de")} {view.total}{" "}
-              {uiText("transações confirmadas")}
+              {uiText(
+                `${view.done} de ${countOf(
+                  view.total,
+                  "transação confirmada",
+                  "transações confirmadas",
+                )}`,
+              )}
             </span>
             <small>
               {operation?.network === "devnet"

@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { isExitActive, isFollowActive } from "./rule-state";
 import { z } from "zod";
 import { create, get, list, replace } from "./store";
@@ -391,7 +392,7 @@ export function createAutomationSafety(d: AutomationSafetyDependencies) {
                 "TP/SL e acompanhamentos pausados; operações manuais continuam liberadas.",
               ]),
           failures.length
-            ? `Falha ao pausar ${failures.length} automação(ões); confira o painel Serviços.`
+            ? `Falha ao pausar ${countOf(failures.length, "automação", "automações")}; confira o painel Serviços.`
             : "",
         ],
       });

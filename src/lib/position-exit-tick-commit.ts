@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { ruleQuote } from "./quote";
 import { exitStartText, keptLines } from "./kept-tokens";
 import { exitRetryDelayMs, isProtectiveExit } from "./position-exit-policy";
@@ -286,7 +287,7 @@ export async function commitTickExit(
       // Written on this exit at the trigger; with the amount read now.
       ...keptLines(op),
       op.details.exitBlockedTokens
-        ? `${op.details.exitBlockedTokens} token(s) sem cotação dentro dos limites agora: a venda será tentada de novo depois da retirada.`
+        ? `${countOf(Number(op.details.exitBlockedTokens), "token", "tokens")} sem cotação dentro dos limites agora: a venda será tentada de novo depois da retirada.`
         : "",
     ],
     subject: op.id,

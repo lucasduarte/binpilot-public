@@ -41,6 +41,7 @@ import {
   stopServerServices,
 } from "./server-services";
 import { appendSystemEvent, closeStore, list, remove } from "./store";
+import { drainV1Samples } from "./transaction-v1-sample";
 import {
   LOCKED_START_SUBJECT,
   countWaitingAutomations,
@@ -899,6 +900,9 @@ export async function startEngine(options: EngineOptions) {
         subject: `stop:${lease.instanceId}`,
         details: [`${reason} · ${formatLocalStamp(Date.now())}`],
       });
+      // No new work can be signed. Finish pending diagnostic inserts before
+      // closing SQLite and exiting, without waiting on an unresponsive RPC.
+      await drainV1Samples();
       await lease
         .release(heartbeatStatus("stopped"))
         .catch((error) =>

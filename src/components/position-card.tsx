@@ -6,9 +6,9 @@ import { PositionActions, PositionUtilityActions } from "./position-actions";
 import { automationLine } from "./position-automation-line";
 import { positionAges } from "../lib/age-format";
 import {
-  formatPriceRange,
   formatRangeWidth,
   positionPriceRange,
+  priceRangeEdges,
   priceRangeTitle,
 } from "../lib/position-price-range";
 import { BinLiquidityChart } from "./bin-liquidity-chart";
@@ -24,7 +24,7 @@ import {
   positionMetrics,
   positionSplit,
 } from "@/lib/position-monitor";
-import { displayedPnlPercent } from "@/lib/position-pnl-display";
+import { positionPnlPercent } from "@/lib/position-pnl-display";
 import { pnlSplit, positionCapital } from "@/lib/position-capital";
 import { binLevel, levelText, signedPercent } from "@/lib/range-level";
 import { entryLine } from "@/lib/position-entry";
@@ -32,12 +32,14 @@ import {
   capitalAmount,
   capitalParts,
   capitalTitle,
-  pnlTitle,
+  resultTitle,
 } from "./position-capital-view";
 import { SOL } from "@/lib/tokens";
 import type { AutoGridDualRule } from "@/lib/auto-grid-dual-policy";
 import { strategyLabels } from "@/lib/strategies";
+import { isExitActive } from "@/lib/rule-state";
 import type {
+  FeesAboveRule,
   Position,
   Action,
   PositionExitRule,
@@ -49,6 +51,12 @@ import { useCardCurrency } from "./card-currency";
 import { depegWarning } from "@/lib/portfolio-usd-totals";
 import { QuoteChip } from "./quote-chip";
 import { positionWorld, quoteSigned, rowCurrency } from "./usdc-ui";
+import { PositionUnitSwitch } from "./position-unit-switch";
+import {
+  countedUnit,
+  positionIn,
+  type PositionUnit,
+} from "@/lib/position-unit";
 import { fmtQuoteAmount } from "@/lib/quote";
 import { cardAmount, cardNumber as number } from "@/lib/card-format";
 import { PnlAccounting } from "./pnl-accounting";
@@ -60,13 +68,13 @@ import {
   marketCapToken,
   poolMarketCap,
   poolValueScale,
-  valueScaleLabel,
   valueScaleText,
   type PoolMarketCap,
 } from "@/lib/market-cap-scale";
 import { formatNumber } from "@/lib/display-format";
 import { autoGridTriggerMarkers } from "@/lib/auto-grid-policy";
 import { openingView, type OpeningMark } from "@/lib/position-opening";
+import { averageCostOf, type RebalanceMark } from "@/lib/price-chart-marks";
 import { triggerExplanation, triggerLevel } from "@/lib/auto-grid-trigger-view";
 import { dualChartView, type DualChartRule } from "@/lib/auto-grid-dual-chart";
 import {
@@ -74,7 +82,7 @@ import {
   rangeDirectionTitle,
   tokenRangeDirection,
 } from "@/lib/range-direction";
-import { pricedInDollars, tokenGauge } from "@/lib/token-side";
+import { pricedInDollars, tokenGauge, tokenIsInverted } from "@/lib/token-side";
 import { useTokenMarketCap } from "./use-token-market-cap";
 import { useValueScale, ValueScaleSwitch } from "./value-scale";
 import { PanelBlock, PanelErrorBoundary } from "./panel-error-boundary";
@@ -113,13 +121,16 @@ export function PositionCard({
   exitRule,
   feesInRangeControl,
   feesInRangeMinSol,
+  feesRule,
   entryControl,
   autoGridControl,
   autoGridActivation,
   dualControl,
   dualRule,
   opening,
+  rebalances,
   gridRule,
+  onUnit,
   showWorldChip = false,
   sell = false,
   exitArmed = false,
@@ -159,6 +170,9 @@ export function PositionCard({
   feesInRangeControl?: ReactNode;
   /** That rule is on, from this amount. */
   feesInRangeMinSol?: string;
+  /** The same rule whole: its TP em escada and troca de forma na borda, for
+   * the line of "Automações". */
+  feesRule?: FeesAboveRule;
   /** "Entrada" (position-entry-control.tsx): the money the owner says he
    * put in; the PnL counts from it when set. */
   entryControl?: ReactNode;
@@ -183,9 +197,15 @@ export function PositionCard({
    * draws a fixed "Abertura" marker and a line says how far the price is
    * from it. Absent for a position the bot has no record of. */
   opening?: OpeningMark;
+  /** The rebalances the bot made of it (price-chart-marks.ts). */
+  rebalances?: RebalanceMark[];
   /** The grid rule of this position: its next rebalance bins are drawn on
    * the chart while it watches or moves. */
   gridRule?: RangeFollowRule;
+  /** Changes the unit this position counts in (position-unit.ts): with it
+   * the card has its "SOL | USD" and is written in that unit. Without it (a
+   * watched wallet) the card follows the panel's "Fechadas em". */
+  onUnit?: (unit: PositionUnit) => void;
   /** The panel lists both worlds: a SOL card also says "SOL" (a dollar-world
    * card always says "US$"). Absent while there is no dollar position, so a
    * SOL-only panel renders as it always did. */
@@ -219,12 +239,19 @@ export function PositionCard({
     valueScale,
   );
   const [chosenCurrency] = useCardCurrency();
-  // The dollar world is always in US$: the SOL choice never converts it.
-  const dollar = positionWorld(p) === "USDC";
+  // The pool's world, which every control goes by.
+  const dollarPool = positionWorld(p) === "USDC";
+  // The position's figures in the unit it counts in (position-unit.ts), and
+  // only them; a watched wallet's follow the panel's "Fechadas em".
+  const counted = positionIn(
+    p,
+    onUnit ? countedUnit(p) : rowCurrency(p, chosenCurrency),
+  );
+  const dollar = positionWorld(counted) === "USDC";
   // The controls that SELL the token: hidden on a dollar card unless the
   // `sell` switch is on (they sell in USDC then).
-  const sellHidden = dollar && !sell;
-  const currency = rowCurrency(p, chosenCurrency);
+  const sellHidden = dollarPool && !sell;
+  const currency: PositionUnit = dollar ? "usd" : "sol";
   const m = positionMetrics(p),
     bars = positionBars(p),
     split = positionSplit(p);
@@ -256,7 +283,7 @@ export function PositionCard({
     : undefined;
   // The explanation is worded for the SOL grid; the dollar world's quote in
   // the bids is USDC.
-  const triggersText = dollar
+  const triggersText = dollarPool
     ? triggersExplained?.replace(
         "o SOL fica em ordens",
         "o USDC fica em ordens",
@@ -284,16 +311,22 @@ export function PositionCard({
           ? `${Math.floor(age / 60)}h ${age % 60}min`
           : `${Math.floor(age / 1440)} ${age < 2880 ? "dia" : "dias"}`;
   const poolAge = positionAges(p.pool.createdAt, undefined, now).pool;
-  const alternate = currency === "sol" ? "usd" : "sol";
+  // The other unit's figures beside them (a USDC pool counted in USD has
+  // none: Meteora keeps no SOL history of it).
+  const other =
+    dollarPool && dollar ? undefined : positionIn(p, dollar ? "sol" : "usd");
+  const otherUnit: PositionUnit = dollar ? "sol" : "usd";
   const priceNote = poolPriceNote(p);
-  const pnl = p.pnl?.[currency];
   // "Valor agora": the whole sum (pool + pending fees + fees already collected
   // + what already went back to the wallet), so capital - placed = PnL.
-  const capital = positionCapital(p, currency);
-  const alternateCapital = dollar ? undefined : positionCapital(p, alternate);
-  const alternatePnl = p.pnl?.[alternate];
-  const percentage = displayedPnlPercent(p, currency);
-  const pnlPercent = percentage?.percent;
+  const capital = positionCapital(counted, currency);
+  const otherCapital = other && positionCapital(other, otherUnit);
+  // "Resultado em $" and "Resultado em SOL", each against what was put in in
+  // that unit: the unit it counts in first.
+  const results = [
+    { unit: currency, view: counted },
+    ...(other ? [{ unit: otherUnit, view: other }] : []),
+  ];
   const compositionClass = (composition: BinComposition) =>
     binClass(p.pool, composition);
   const outside = !p.inRange;
@@ -314,14 +347,14 @@ export function PositionCard({
     !((dualControl || sellHidden) && !exitArmed) &&
     !!exitControl;
   // The TP/SL levels the price chart draws: a rule that is on.
-  const chartLevels =
-    exitRule && !["completed", "disabled"].includes(exitRule.state)
-      ? exitRule.config?.levels
-      : undefined;
+  // Only levels that are being watched: a paused rule sells at none.
+  const chartLevels = isExitActive(exitRule)
+    ? exitRule?.config?.levels
+    : undefined;
   const followShown =
     !autoGridControl && !dualControl && (!!followRule || p.pool.y.mint === SOL);
   const feesShown =
-    !autoGridControl && !dualControl && !dollar && !!feesInRangeControl;
+    !autoGridControl && !dualControl && !dollarPool && !!feesInRangeControl;
   const activationShown =
     !autoGridControl && !dualControl && !!autoGridActivation;
   const automations = !readOnly && !manualSigning;
@@ -338,9 +371,10 @@ export function PositionCard({
     gridRule: autoGridControl ? gridRule : undefined,
     dualRule: dualControl ? dualRule : undefined,
     feesInRangeMinSol: feesShown ? feesInRangeMinSol : undefined,
-    dollar,
+    feesRule: feesShown ? feesRule : undefined,
+    dollar: dollarPool,
   });
-  // The card's tabs (HawkFi review, package 2): Visão geral (the charts),
+  // The card's tabs: Visão geral (the charts),
   // Automações and Detalhes. Every panel stays mounted (an edit of a TP/SL
   // or of the Entrada in progress stays when another tab is shown). It
   // opens on Visão geral, but on Automações when a rule stopped or waits
@@ -416,13 +450,21 @@ export function PositionCard({
       {uiText("PnL parcial")}
     </span>
   );
+  const unitSwitch = onUnit && !readOnly && (
+    <PositionUnitSwitch position={p} onChange={onUnit} />
+  );
   return (
     <article
       className={`position-card${embedded ? " is-embedded" : ""}`}
       aria-label={uiText(`Posição ${p.pool.name} ${p.address}`)}
     >
       {embedded ? (
-        partial && <div className="pool-card-controls">{uiText(partial)}</div>
+        (partial || unitSwitch) && (
+          <div className="pool-card-controls">
+            {partial}
+            {unitSwitch}
+          </div>
+        )
       ) : (
         <header className="position-card-heading">
           <div className="pool-cell">
@@ -450,9 +492,11 @@ export function PositionCard({
             </div>
           </div>
           <div className="pool-card-controls">
-            {uiText(partial)}
-            {/* The world chip only while the panel lists both worlds. */}
-            {showWorldChip && <QuoteChip quote={dollar ? "USDC" : "SOL"} />}
+            {partial}
+            {/* The world chip only while the panel lists both worlds, and
+                never beside the switch that already says it. */}
+            {unitSwitch ??
+              (showWorldChip && <QuoteChip quote={dollar ? "USDC" : "SOL"} />)}
             <span
               className={`range-pill ${p.inRange ? "badge green" : "badge red"}`}
               title={uiText(pillTitle)}
@@ -479,7 +523,9 @@ export function PositionCard({
           />
         </PanelBlock>
       </div>
-      <div className="position-card-metrics position-primary-metrics">
+      <div
+        className={`position-card-metrics position-primary-metrics${results.length > 1 ? " has-two-results" : ""}`}
+      >
         <div>
           <small>
             {uiText("Valor agora")}
@@ -515,22 +561,20 @@ export function PositionCard({
           )}
           {/* With an "Entrada" applied the base is the entry, which the line
               above says beside the calculated one: no "colocado" here. */}
-          <span hidden={dollar && p.entry?.status === "applied"}>
+          <span
+            hidden={dollar && !otherCapital && p.entry?.status === "applied"}
+          >
             {uiText(
               veil(
-                dollar
-                  ? `colocado ${fmtQuoteAmount("USDC", p.pnl?.depositsUsd ?? NaN)}`
-                  : [
-                      alternateCapital
-                        ? cardAmount(alternateCapital.total, alternate)
-                        : "—",
-                      capital?.placed !== undefined &&
-                      p.entry?.status !== "applied"
-                        ? `colocado ${currency === "usd" ? "≈ " : ""}${cardAmount(capital.placed, currency)}`
-                        : undefined,
-                    ]
-                      .filter(Boolean)
-                      .join(" · "),
+                [
+                  otherCapital && cardAmount(otherCapital.total, otherUnit),
+                  p.entry?.status === "applied"
+                    ? undefined
+                    : capital?.placed !== undefined &&
+                      `colocado ${dollar ? fmtQuoteAmount("USDC", capital.placed) : cardAmount(capital.placed, currency)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
               ),
             )}
           </span>
@@ -540,61 +584,62 @@ export function PositionCard({
             </span>
           )}
         </div>
-        <div>
-          <small title={uiText(pnlTitle(p.pnl, dollar, hidden))}>
-            {p.entry?.status === "applied"
-              ? uiText("PnL sobre a Entrada")
-              : uiText("PnL")}
-          </small>
-          <strong className={pnlTone(pnl)}>
-            {uiText(
-              veil(
-                dollar
-                  ? quoteSigned("USDC", pnl)
-                  : cardAmount(pnl, currency, true),
-              ),
-            )}
-          </strong>
-          <span className="position-pnl-secondary">
-            {!dollar && (
-              <span className={pnlTone(alternatePnl)}>
-                {uiText(veil(cardAmount(alternatePnl, alternate, true)))}
+        {results.map(({ unit, view }, i) => {
+          const value = view.pnl?.[unit];
+          const percent = positionPnlPercent(view, unit);
+          return (
+            <div key={unit} data-result={unit}>
+              <small
+                title={uiText(resultTitle(unit, p.pnl?.reason, dollarPool))}
+              >
+                {uiText(
+                  `Resultado em ${unit === "usd" ? "$" : "SOL"}${p.entry?.status === "applied" ? " sobre a Entrada" : ""}`,
+                )}
+              </small>
+              <strong className={pnlTone(value)}>
+                {uiText(
+                  veil(
+                    unit === "usd"
+                      ? quoteSigned("USDC", value)
+                      : cardAmount(value, "sol", true),
+                  ),
+                )}
+              </strong>
+              <span className={`position-pnl-secondary ${pnlTone(percent)}`}>
+                {uiText(
+                  veil(
+                    percent === undefined
+                      ? "—%"
+                      : `${percent > 0 ? "+" : ""}${number(percent)}%`,
+                  ),
+                )}
               </span>
-            )}
-            <span className={pnlTone(pnlPercent)}>
-              {uiText(
-                veil(
-                  pnlPercent === undefined
-                    ? "—%"
-                    : `${pnlPercent > 0 ? "+" : ""}${number(pnlPercent)}% em ${dollar ? "US$" : percentage!.unit.toUpperCase()}`,
-                ),
+              {i === 0 && pnlParts && (
+                // What the fees made and the rest (price, rebalances): the
+                // closed PnL card's own words.
+                <span
+                  className="position-pnl-split"
+                  title={uiText(
+                    "Taxas = a coletar + já coletadas. Liquidez = o resto do resultado: preço e rebalanceamentos.",
+                  )}
+                >
+                  <span>
+                    {uiText("taxas")}{" "}
+                    <b className={pnlTone(pnlParts.fees)}>
+                      {uiText(veil(signedAmount(pnlParts.fees)))}
+                    </b>
+                  </span>
+                  <span>
+                    {uiText("liquidez")}{" "}
+                    <b className={pnlTone(pnlParts.liquidity)}>
+                      {uiText(veil(signedAmount(pnlParts.liquidity)))}
+                    </b>
+                  </span>
+                </span>
               )}
-            </span>
-          </span>
-          {pnlParts && (
-            // What the fees made and the rest (price, rebalances): the closed
-            // PnL card's own words.
-            <span
-              className="position-pnl-split"
-              title={uiText(
-                "Taxas = a coletar + já coletadas. Liquidez = o resto do PnL: preço e rebalanceamentos.",
-              )}
-            >
-              <span>
-                {uiText("taxas")}{" "}
-                <b className={pnlTone(pnlParts.fees)}>
-                  {uiText(veil(signedAmount(pnlParts.fees)))}
-                </b>
-              </span>
-              <span>
-                {uiText("liquidez")}{" "}
-                <b className={pnlTone(pnlParts.liquidity)}>
-                  {uiText(veil(signedAmount(pnlParts.liquidity)))}
-                </b>
-              </span>
-            </span>
-          )}
-        </div>
+            </div>
+          );
+        })}
         <div>
           <small>{uiText("Taxas a coletar")}</small>
           <div className="position-fees-value">
@@ -604,7 +649,11 @@ export function PositionCard({
                   dollar
                     ? fmtQuoteAmount("USDC", p.feesUsd ?? NaN)
                     : cardAmount(
-                        currency === "sol" ? m.feesSol : p.feesUsd,
+                        currency === "sol"
+                          ? dollarPool
+                            ? counted.feesSol
+                            : m.feesSol
+                          : p.feesUsd,
                         currency,
                       ),
                 ),
@@ -645,7 +694,7 @@ export function PositionCard({
           {uiText("Taxas do beneficiário")} {p.feeOwner?.slice(0, 6)}…
         </p>
       )}
-      {dollar && p.quoteDepeg && (
+      {dollarPool && p.quoteDepeg && (
         <p className="position-pnl-note amber-text" role="status">
           {uiText(depegWarning(p.quoteDepeg))}
         </p>
@@ -760,6 +809,10 @@ export function PositionCard({
             position={p}
             marketCap={marketCap}
             levels={chartLevels}
+            openedAt={opening?.at ?? p.openedAt}
+            openedPrice={openingShown?.poolPrice}
+            rebalances={rebalances}
+            averageCost={hidden ? undefined : averageCostOf(gridRule, p.pool)}
           />
         </PanelBlock>
       </div>
@@ -910,8 +963,8 @@ export function PositionCard({
             )}
           </section>
           <PositionPerformance
-            position={p}
-            currency={currency}
+            position={dollarPool ? p : counted}
+            currency={dollarPool ? "usd" : currency}
             hidden={hidden}
           />
           <div className="position-details">
@@ -919,7 +972,7 @@ export function PositionCard({
               accounting={p.accounting}
               hidden={hidden}
               symbols={[p.pool.x.symbol, p.pool.y.symbol]}
-              dollar={dollar}
+              dollar={dollar || dollarPool}
             />
           </div>
           <footer className="position-card-foot">
@@ -943,12 +996,15 @@ export function PositionCard({
           </footer>
         </PanelBlock>
       </div>
+      {/* Phone: how much of the card shows before its actions stick to the
+          foot of the screen (position.css). */}
+      <div className="position-actions-room" aria-hidden="true" />
       <div className="position-card-actions">
         {readOnly ? (
           uiText(utility)
         ) : (
           <PositionActions
-            dollar={dollar}
+            dollar={dollarPool}
             sell={sell}
             onAction={onAction}
             onZapOut={autoGridControl || sellHidden ? undefined : onZapOut}
@@ -956,10 +1012,12 @@ export function PositionCard({
               autoGridControl || sellHidden ? undefined : onClaimSell
             }
             onNextFloor={
-              dollar || autoGridControl || dualControl ? undefined : onNextFloor
+              dollarPool || autoGridControl || dualControl
+                ? undefined
+                : onNextFloor
             }
             onFastReshape={
-              autoGridControl || dollar || dualControl
+              autoGridControl || dollarPool || dualControl
                 ? undefined
                 : onFastReshape
             }
@@ -1016,13 +1074,12 @@ export function binClass(
     : `bin-${composition}`;
 }
 
-/** The title row of the card's chart ("Faixa"): the range in the card's
- * scale (market cap or US$ price when known, else the token's price), its
- * width and bins, and on the right "tudo em ZEC" out of the range or the
- * distances to the floor and the top inside it, both from the price now in
- * the token's direction (an inverted pool reads against its bins); the
- * MC | US$ switch when the token has a market cap. The bins stay in the
- * hover and in Detalhes. */
+/** The title of the card's chart ("Faixa"): the range's width and bins, how
+ * much of it the price already went through and the MC | US$ switch when the
+ * token has a market cap; under it the range itself as a bar, its floor and
+ * its top at the ends in the card's scale (market cap or US$ price when
+ * known, else the token's price), each with its distance from the price now.
+ * All in the token's direction (an inverted pool reads against its bins). */
 export function PositionRangeHeading({
   position: p,
   metrics: m,
@@ -1039,13 +1096,36 @@ export function PositionRangeHeading({
   const priceRange = positionPriceRange(p);
   const capLow = marketCap?.at(gauge.lowEdge);
   const capHigh = marketCap?.at(gauge.highEdge);
-  const rangeText =
+  const capped =
     marketCap && capLow !== undefined && capHigh !== undefined
-      ? `${valueScaleLabel(marketCap.scale)} ${valueScaleText(Math.min(capLow, capHigh), marketCap.scale)} – ${valueScaleText(Math.max(capLow, capHigh), marketCap.scale)}`
-      : priceRange
-        ? formatPriceRange(priceRange)
+      ? marketCap.scale
+      : undefined;
+  const ends = capped
+    ? [
+        valueScaleText(Math.min(capLow!, capHigh!), capped),
+        valueScaleText(Math.max(capLow!, capHigh!), capped),
+      ]
+    : priceRange && priceRangeEdges(priceRange);
+  const unit =
+    capped === "mc"
+      ? "MC"
+      : !capped && priceRange && priceRange.kind !== "usd"
+        ? priceRange.unit
         : undefined;
-  const widthText = priceRange ? formatRangeWidth(p, priceRange) : "";
+  const about = [
+    priceRange && formatRangeWidth(p, priceRange),
+    `bin ativo ${p.activeId}`.replace("-", "−"),
+  ].filter(Boolean);
+  // The pool's tokens in the token's direction: what is above the price is
+  // in the token, what is below it in SOL or USDC.
+  const [token, quote] = tokenIsInverted(p.pool)
+    ? (["y", "x"] as const)
+    : (["x", "y"] as const);
+  const used = 100 - gauge.marker;
+  const usedText = `${formatNumber(used, { maximumFractionDigits: 0 })}%`;
+  const [floorBin, topBin] = tokenIsInverted(p.pool)
+    ? [p.maxBin, p.minBin]
+    : [p.minBin, p.maxBin];
   // One token only (out of the range): "tudo em ZEC · 6.09 ZEC".
   const held =
     Number(p.amountX) > 0 && !(Number(p.amountY) > 0)
@@ -1053,40 +1133,75 @@ export function PositionRangeHeading({
       : Number(p.amountY) > 0 && !(Number(p.amountX) > 0)
         ? "y"
         : undefined;
+  const end = (name: string, text: string, away?: number, bin?: number) => (
+    <span title={uiText(`${name} da faixa: bin ${bin}`)}>
+      {uiText(name)} <b>{text}</b>
+      {unit && ` ${unit}`}
+      {away !== undefined && <small>{signedPercent(away)}</small>}
+    </span>
+  );
   return (
-    <div className="position-liquidity-heading">
-      <h4>{uiText("Faixa")}</h4>
-      {rangeText && (
+    <>
+      <div className="position-liquidity-heading">
+        <h4>{uiText("Faixa")}</h4>
         <span
           className="position-range-text"
           title={uiText(priceRangeTitle(p, priceRange))}
         >
-          {uiText(rangeText)}
-          {widthText && uiText(` · ${widthText}`)}
+          {uiText(about.join(" · "))}
         </span>
-      )}
-      <span className="position-range-side">
-        {outside && held ? (
-          <>
-            <i className={binClass(p.pool, held)} aria-hidden="true" />
-            {uiText("tudo em")} {p.pool[held].symbol}
-            {!hidden &&
-              uiText(
-                ` · ${number(Number(held === "x" ? p.amountX : p.amountY))} ${p.pool[held].symbol}`,
+        <span className="position-range-side">
+          {outside && held ? (
+            <>
+              <i className={binClass(p.pool, held)} aria-hidden="true" />
+              {uiText("tudo em")} {p.pool[held].symbol}
+              {!hidden &&
+                ` · ${number(Number(held === "x" ? p.amountX : p.amountY))} ${p.pool[held].symbol}`}
+            </>
+          ) : !outside ? (
+            <span
+              title={uiText(
+                `Quanto da faixa ficou acima do preço, contando do teto: esses bins estão em ${p.pool[token].symbol}, os de baixo em ${p.pool[quote].symbol}.`,
               )}
-          </>
-        ) : !outside &&
-          gauge.toLower !== undefined &&
-          gauge.toUpper !== undefined ? (
-          uiText(
-            `${signedPercent(-gauge.toLower)} até o piso · ${signedPercent(gauge.toUpper)} até o teto`,
-          )
-        ) : null}
-      </span>
-      {marketCapToken(p.pool) && !pricedInDollars(p.pool) && (
-        <ValueScaleSwitch />
+            >
+              <b>{usedText}</b> {uiText("usada")}
+            </span>
+          ) : null}
+        </span>
+        {marketCapToken(p.pool) && !pricedInDollars(p.pool) && (
+          <ValueScaleSwitch />
+        )}
+      </div>
+      {ends && (
+        <div className="position-range-gauge">
+          <div className="range-gauge-ends">
+            {end(
+              "Mín.",
+              ends[0],
+              gauge.toLower === undefined ? undefined : -gauge.toLower,
+              floorBin,
+            )}
+            {end("Máx.", ends[1], gauge.toUpper, topBin)}
+          </div>
+          <div
+            className="range-gauge-track"
+            role="img"
+            aria-label={uiText(
+              outside
+                ? `Preço ${gauge.side === "below" ? "abaixo" : "acima"} da faixa`
+                : `Preço dentro da faixa, ${usedText} dela usada`,
+            )}
+          >
+            <span
+              className={binClass(p.pool, quote)}
+              style={{ width: `${gauge.marker}%` }}
+            />
+            <span className={`${binClass(p.pool, token)} is-used`} />
+            <i style={{ left: `${gauge.marker}%` }} aria-hidden="true" />
+          </div>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 

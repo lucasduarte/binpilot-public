@@ -2,6 +2,7 @@ import { cardAmount, cardSol } from "./card-format";
 import { capitalSum } from "./position-capital";
 import type { PlacedNowCard } from "./portfolio-pnl-totals";
 import { filterWorld } from "./portfolio-world";
+import { positionIn } from "./position-unit";
 import { fmtQuoteAmount } from "./quote";
 import type { Position } from "./types";
 
@@ -41,7 +42,10 @@ export function valueNowCard(
   const lines: string[] = [];
   if (sum.placed !== undefined) lines.push(`colocado ${money(sum.placed)}`);
   if (!dollar) {
-    const usd = capitalSum(positions, "usd");
+    const usd = capitalSum(
+      positions.map((p) => positionIn(p, "usd")),
+      "usd",
+    );
     if (usd) lines.push(`≈ ${floor}${cardAmount(usd.total, "usd")}`);
   }
   return {

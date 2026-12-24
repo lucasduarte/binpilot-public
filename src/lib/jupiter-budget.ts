@@ -93,7 +93,7 @@ export const JUPITER_PROTECTIVE_REPEAT_REFUSALS = 4;
 export const JUPITER_PROTECTIVE_RETRIES = 5;
 export const JUPITER_PROTECTIVE_MAX_WAIT_MS = 5_000;
 export const JUPITER_NEXT_PLAN =
-  "Developer: US$ 25 por mês, 10 consultas por segundo";
+  "Developer: $25 por mês, 10 consultas por segundo";
 export const JUPITER_PORTAL_URL = "https://developers.jup.ag";
 
 export class JupiterDeferredError extends Error {
@@ -438,6 +438,7 @@ const ORIGIN_LABEL: Record<JupiterOrigin, string> = {
   scanner: "scanner",
   images: "imagens de token",
   execute: "envio de swap",
+  submission: "envio de transação",
 };
 function watch(s: State, now: number, io: JupiterBudgetIo) {
   const { limit, windowMs, used: counted } = bucket(s, now);
@@ -701,6 +702,8 @@ export async function jupiterFetch(
   meta: {
     origin: JupiterOrigin;
     operation?: string;
+    /** Signed sends are retried only after the caller reconciles the signature. */
+    signedSubmission?: boolean;
   },
   io: JupiterBudgetIo = defaults,
 ): Promise<Response> {
@@ -863,6 +866,7 @@ export async function jupiterFetch(
     }
     const wait =
       response.status === 429 &&
+      !meta.signedSubmission &&
       meta.origin === "protective-exit" &&
       attempt <= JUPITER_PROTECTIVE_RETRIES &&
       !init?.signal?.aborted

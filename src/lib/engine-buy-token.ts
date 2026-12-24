@@ -23,6 +23,42 @@ import {
 } from "./wallet-sweep";
 import { SELL_TOKEN_ACTOR } from "./engine-sell-token";
 
+/** `POST /engine/control/buy-token`: the owner's local, narrow way to BUY ONE
+ * token with USDC from the command line: the mirror image of `sell-token`.
+ * It was made to test the dollar world's sale route (buy a little of a token,
+ * then `sell-token --to usdc`). It is deliberately NOT a trading tool: the
+ * input is always USDC, the output is never SOL/USDC/USDT, and nothing here
+ * ever touches a rule, the 🔒 "Não vender" list or the sweeps.
+ *
+ * The amount has NO fixed ceiling: it
+ * is bounded by the wallet's USDC balance, by the SOL kept for fees, by the
+ * price-impact limit, checked on the live quote of the very amount that is
+ * bought (the larger the amount, the more the impact matters: a quote above
+ * the limit is refused before anything is signed), and by the owner's own
+ * optional cap per purchase (`maxBuyUsd`, usdc-flag.ts; off by default). It
+ * runs only with the dollar world on.
+ *
+ * Two steps, so nothing is bought without a look at it first: a simulation
+ * (`dryRun`) builds, simulates and cancels the swap and hands back a code that
+ * lives BUY_TOKEN_CONFIRM_MS; the real purchase needs that code (`confirm`),
+ * for the same wallet, token, amount and impact limit, once. It quotes again,
+ * and a quote that moved beyond the slippage since the simulation, or whose
+ * minimum is under the simulation's, is refused before anything is signed. The command line simulates unless `--send` is
+ * given (the real purchase, with `--confirm <code>`). Every real purchase is
+ * audited (amount, token, impact) and told on Telegram.
+ *
+ * It reuses the sale machinery: the same Jupiter swap quote (quoteSwap, via
+ * `planVaultOperation`) with its impact limit, the same vault signing path
+ * (`executeVaultOperation`: the swap guard checks the route arguments against
+ * the reviewed quote right before the key touches the bytes), the same audit
+ * and log style, the same actor. The pure decisions and the order of the steps
+ * live here; all I/O comes in through `BuyTokenDependencies`, so tests run
+ * offline.
+ *
+ * "Venda nunca travada": this module never takes the sweeps' hold and
+ * never takes a lock a sale needs; it yields to a protective exit and to the
+ * Jupiter quota exactly as the sales do. Its own single-flight flag is only
+ * read by other buys. */
 export const BUY_TOKEN_ACTOR = SELL_TOKEN_ACTOR;
 export const BUY_TOKEN_DEFAULT_IMPACT_BPS = 100;
 export const BUY_TOKEN_MAX_IMPACT_BPS = 300;
@@ -61,7 +97,7 @@ export const BUY_CONFIRM_EXPIRED =
 export const BUY_CONFIRM_MISMATCH =
   "O código da simulação é de outra compra (token, valor ou limite de impacto diferentes): simule de novo (sem --send). Nada foi comprado.";
 export const buyCapRefusal = (usdc: string, cap: number) =>
-  `O valor de US$ ${usdc} passa do limite de US$ ${cap} por compra que você escolheu nas configurações das pools em dólar. Nada foi comprado.`;
+  `O valor de $${usdc} passa do limite de $${cap} por compra que você escolheu nas configurações das pools em dólar. Nada foi comprado.`;
 
 export type BuyTokenRequest = {
   mint: string;
@@ -142,7 +178,7 @@ export function parseBuyTokenBody(raw: unknown): BuyTokenParsed {
     return {
       ok: false,
       message:
-        "usdc deve ser um valor em US$ (texto, até 6 casas), maior que zero.",
+        "usdc deve ser um valor em USD (texto, até 6 casas), maior que zero.",
     };
   if (!/[1-9]/.test(body.usdc))
     return { ok: false, message: "usdc deve ser maior que zero." };
@@ -174,7 +210,7 @@ export function parseBuyTokenBody(raw: unknown): BuyTokenParsed {
 }
 
 export const BUY_TOKEN_USAGE =
-  "Uso: buy-token.ts <mint> --usdc <US$, até o saldo de USDC da carteira> [--max-impact-bps N (1 a 300)] [--send --confirm <código da simulação>] (sem --send, só simula e mostra o código)";
+  "Uso: buy-token.ts <mint> --usdc <USD, até o saldo de USDC da carteira> [--max-impact-bps N (1 a 300)] [--send --confirm <código da simulação>] (sem --send, só simula e mostra o código)";
 /** The command line as the route's body, or why it is refused (nothing is
  * sent). Only these flags exist: a SOL unit or another input is never
  * accepted. It simulates (`dryRun`, which prints the code) unless `--send` is
@@ -429,7 +465,7 @@ export function createBuyToken(d: BuyTokenDependencies) {
     // direct caller may not have).
     if (!AMOUNT.test(request.usdc) || !/[1-9]/.test(request.usdc))
       return refuse(
-        "Valor inválido: use um valor em US$ maior que zero (até 6 casas). Nada foi comprado.",
+        "Valor inválido: use um valor em USD maior que zero (até 6 casas). Nada foi comprado.",
       );
     const amountAtomic = BigInt(toAtomic(request.usdc, 6));
     // The dollar world on, and the owner's cap (if any), before anything.
@@ -716,7 +752,7 @@ export function createBuyToken(d: BuyTokenDependencies) {
         `Impacto de preço ${impactPercent}% (limite ${request.maxImpactBps / 100}%) · slippage ${BUY_TOKEN_SLIPPAGE_BPS / 100}%`,
         `Taxa de prioridade até ${settings.priorityFeeLamports / 1e9} SOL${hasTokenAccount ? "" : " · aluguel da conta do token ~" + (rent / 1e9).toFixed(4) + " SOL"}`,
         ...(world.maxBuyUsd !== undefined
-          ? [`Seu limite por compra: US$ ${world.maxBuyUsd}`]
+          ? [`Seu limite por compra: $${world.maxBuyUsd}`]
           : []),
         "Não mexe em 🔒 Não vender nem em nenhuma regra.",
       ];
@@ -787,7 +823,7 @@ export function createBuyToken(d: BuyTokenDependencies) {
         });
         await tell(
           (symbol) =>
-            `Compra de ${symbol} com US$ ${request.usdc} pelo canal de controle ainda em andamento`,
+            `Compra de ${symbol} com $${request.usdc} pelo canal de controle ainda em andamento`,
           "warning",
           [
             "Não reenvie: acompanhe em Operações.",
@@ -815,7 +851,7 @@ export function createBuyToken(d: BuyTokenDependencies) {
         if (signature)
           await tell(
             (symbol) =>
-              `Compra de ${symbol} com US$ ${request.usdc} pelo canal de controle falhou depois do envio`,
+              `Compra de ${symbol} com $${request.usdc} pelo canal de controle falhou depois do envio`,
             "warning",
             [
               "Confira em Operações antes de repetir: algo pode ter sido enviado.",
@@ -867,7 +903,7 @@ export function createBuyToken(d: BuyTokenDependencies) {
           : undefined;
       await tell(
         (symbol) =>
-          `Compra de ${receivedText ?? "?"} ${symbol} com US$ ${request.usdc} pelo canal de controle`,
+          `Compra de ${receivedText ?? "?"} ${symbol} com $${request.usdc} pelo canal de controle`,
         "info",
         [
           `Impacto de preço ${impactPercent}% (limite ${request.maxImpactBps / 100}%)`,

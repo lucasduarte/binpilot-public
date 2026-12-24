@@ -63,7 +63,7 @@ export async function readTokenRisk(
       mint,
       source: "Solana Tracker",
       updatedAt: new Date().toISOString(),
-      message: "Configure a chave Solana Tracker nos settings.",
+      message: "Configure a chave Solana Tracker em Sistema → Configurações.",
     };
   async function read(suffix = "") {
     return bounded(async () => {

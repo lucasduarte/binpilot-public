@@ -1,3 +1,5 @@
+import { countOf } from "./plural";
+import { serverEnv } from "./runtime-config";
 import { randomUUID } from "node:crypto";
 import type {
   AddressLookupTableAccount,
@@ -6,6 +8,7 @@ import type {
 } from "@solana/web3.js";
 import type { BorshInstructionCoder } from "@coral-xyz/anchor";
 import { rpcMeasurementSnapshot } from "./rpc-measurement";
+import { recordV1Preview, v1Plan, v1Sampler } from "./transaction-v1-sample";
 import { packOptimizedTransactions } from "./transaction-packing";
 import { compileTransaction } from "./transaction-codec";
 import { EXECUTION_ENGINE_VERSION } from "./execution-metrics";
@@ -26,7 +29,7 @@ import type { Quote } from "./quote";
 import { assertSolReserveForUsdcOpen } from "./usdc-limits";
 import type { OperationInput, Operation, TxStep, ExitPreview } from "./types";
 import type { BuildContext, BuildOptions } from "./execution";
-import { planTtlMs, simulateStep } from "./execution-common";
+import { jitoRpcFanout, planTtlMs, simulateStep } from "./execution-common";
 
 /** A reshape's step labels and blocks, in transaction order. */
 export type ReshapeSteps = {
@@ -128,7 +131,7 @@ export function layoutReshapeSteps({
   if (reshapeGroups.mode !== "full") details.reshapeBlockCount = groups.length;
   details.originalTransactionCount = transactions.length;
   if (setupCount)
-    summary += ` ${setupCount} etapa(s) prepara(m) contas sem retirar liquidez.`;
+    summary += ` ${countOf(setupCount, "etapa prepara", "etapas preparam")} contas sem retirar liquidez.`;
   return { transactions, summary };
 }
 
@@ -137,6 +140,7 @@ export function layoutReshapeSteps({
  * of its first step (and of a reshape's independent blocks). Run again by
  * the caller over the withdrawal plan when an atomic Zap Out fails here. */
 export async function prepareOperation({
+  vaultPlan = false,
   input,
   wallet,
   c,
@@ -156,6 +160,7 @@ export async function prepareOperation({
   atomicPreview,
   atomicReuse,
 }: {
+  vaultPlan?: boolean;
   input: OperationInput;
   wallet: string;
   c: ReturnType<typeof rpc>;
@@ -206,15 +211,12 @@ export async function prepareOperation({
   details.transactionCount = transactions.length;
   // What the review's "several transactions" note counts: those that
   // deposit, as they go (after packing), never the setup ones.
-  if (input.action === "open" || input.action === "add")
-    details.depositTransactions = depositTransactionCount(
-      transactions,
-      programId,
-      (data) =>
-        (dlmmProgram(c).coder.instruction as BorshInstructionCoder).decode(
-          data,
-        ),
+  const depositCount = (groups: Pick<Transaction, "instructions">[]) =>
+    depositTransactionCount(groups, programId, (data) =>
+      (dlmmProgram(c).coder.instruction as BorshInstructionCoder).decode(data),
     );
+  if (input.action === "open" || input.action === "add")
+    details.depositTransactions = depositCount(transactions);
   if (input.action === "reshape" && transactions.length !== reshapeSteps.length)
     throw new Error(
       "O empacotamento alterou os blocos de redistribuição. Prepare outra revisão.",
@@ -239,6 +241,9 @@ export async function prepareOperation({
     if (delivery.tipCapped) details.tipCapped = true;
   }
   details.lookupTable = executionTables.length > 0;
+  const blockhashReadAt = atomicReuse?.block
+    ? atomicReuse.block.blockhashReadAt
+    : new Date().toISOString();
   const block = atomicReuse?.block ?? (await c.getLatestBlockhash("confirmed"));
   const steps: TxStep[] = transactions.map((tx, index) => {
     tx.feePayer = user;
@@ -275,6 +280,7 @@ export async function prepareOperation({
       status: "ready",
       blockhash: block.blockhash,
       lastValidBlockHeight: block.lastValidBlockHeight,
+      blockhashReadAt,
       feeLamports: 0,
       simulation: "pending",
       balanceChanges: [],
@@ -331,6 +337,123 @@ export async function prepareOperation({
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;
   }
+  // A vault build can choose a new plan only here, before the review hash,
+  // persistence, approval or any signature. External clients have no opt-in.
+  const action =
+    details.atomicZap === true
+      ? "zap-out"
+      : input.action === "open" ||
+          input.action === "add" ||
+          input.action === "reshape"
+        ? input.action
+        : undefined;
+  const config = serverEnv();
+  const previewMode = action ? config.BINPILOT_V1_PREVIEW : "off";
+  const adaptive =
+    vaultPlan &&
+    config.BINPILOT_V1_EXECUTION === "adaptive" &&
+    (action === "open" || action === "add") &&
+    !details.parallelOpening &&
+    steps.length > 1 &&
+    (delivery.transport === "rpc" || !!jitoRpcFanout(operation));
+  if (action && (adaptive || previewMode !== "off")) {
+    try {
+      const baseline = (count: number) => ({
+        planId: operation.id,
+        ...v1Plan(
+          wallet,
+          network,
+          action,
+          details,
+          steps.slice(0, count),
+          EXECUTION_ENGINE_VERSION,
+        ),
+        ...(count < steps.length ? { partial: true } : {}),
+      });
+      const endpoint = c.rpcEndpoint;
+      if (adaptive) {
+        const { adaptiveV1 } = await import("./transaction-v1-adaptive");
+        return await adaptiveV1({
+          operation,
+          payer: user,
+          endpoint,
+          diagnostics: previewMode !== "off",
+          transactions,
+          tip,
+          plan: baseline,
+          depositCount,
+        });
+      }
+      const plan = baseline(steps.length);
+      const slot = Math.max(
+        ...steps.map((step) => step.metrics?.simulationSlot ?? 0),
+      );
+      const priorityLamports =
+        steps.length === 1 &&
+        steps[0].metrics?.unitsRequested &&
+        steps[0].metrics?.priorityMicroLamports
+          ? Number(
+              (BigInt(steps[0].metrics.priorityMicroLamports) *
+                BigInt(steps[0].metrics.unitsRequested) +
+                999999n) /
+                1000000n,
+            )
+          : input.priorityFeeLamports;
+      const candidate = (count = steps.length) => ({
+        payer: user,
+        priorityLamports,
+        // Drop only the exact extra per-packet tips appended by our packer.
+        instructions: transactions
+          .slice(0, count)
+          .flatMap((t, i) =>
+            tip && i < count - 1 && t.instructions.at(-1) === tip
+              ? t.instructions.slice(0, -1)
+              : t.instructions,
+          ),
+        tipLamports: delivery.tipLamports,
+      });
+      if (previewMode === "sample") {
+        const count = steps.length === 2 ? 1 : 2;
+        const group =
+          steps.length > 1 && (action === "open" || action === "add")
+            ? { plan: baseline(count), candidate: candidate(count) }
+            : undefined;
+        const whole = candidate();
+        v1Sampler.schedule(
+          () => ({
+            endpoint,
+            slot,
+            planBytes: plan.planBytes,
+            steps: plan.steps,
+            candidate: whole,
+            group: group ? () => group : undefined,
+          }),
+          plan,
+        );
+      } else {
+        const preview = await recordV1Preview(plan, async () => {
+          const { previewV1, rpcPreview } = await import(
+            "./transaction-v1-preview"
+          );
+          return previewV1(
+            candidate(),
+            rpcPreview(endpoint, slot || undefined),
+          );
+        });
+        Object.assign(details, {
+          v1Preview: "simulated",
+          v1Bytes: preview.bytes,
+          v1Accounts: preview.accounts,
+          v1Units: preview.units,
+          v1Limit: preview.limit,
+          v1DataLimit: preview.dataLimit,
+          v1ComparedSteps: transactions.length,
+        });
+      }
+    } catch {
+      if (previewMode === "on") details.v1Preview = "unavailable";
+    }
+  }
   return operation;
 }
 
@@ -378,7 +501,14 @@ export async function finishOperation({
     const estimate =
       (Number.isFinite(rentLamports) ? rentLamports : 0) +
       Number(operation.details.tipTotalLamports ?? 0) +
-      operation.steps.length * (input.priorityFeeLamports + 5000);
+      operation.steps.reduce(
+        (sum, step) =>
+          sum +
+          (operation.details.v1Execution && step.index === 0 && step.feeLamports
+            ? step.feeLamports
+            : input.priorityFeeLamports + 5000),
+        0,
+      );
     assertSolReserveForUsdcOpen(
       await c.getBalance(user, "confirmed"),
       estimate,

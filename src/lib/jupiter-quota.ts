@@ -1,4 +1,3 @@
-
 /** Assumed until the headers say otherwise. */
 export const JUPITER_FALLBACK_LIMIT = 60;
 export const JUPITER_FALLBACK_WINDOW_MS = 60_000;

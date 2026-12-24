@@ -34,7 +34,6 @@ import {
 export const USDC_TELEGRAM_PLAIN_OPEN =
   'No Telegram as pools em dólar (USDC) só abrem Auto Grid: abra pelo link "Abrir no Telegram" da Classificação. A posição comum, com os 2 tokens, abre pelo painel. Nada foi aberto.';
 
-
 /** "/abrir": an Auto Grid opening (prepareGridOpening) or a Zap In,
  * with the dollar world's checks first. */
 export async function prepareOpen(
@@ -52,7 +51,7 @@ export async function prepareOpen(
   if (command.amountUsd !== undefined && !dollarPool)
     throw new RefusalError(
       "limit",
-      "O valor em US$ só vale em pools TOKEN-USDC. Esta pool não é em dólar (USDC): informe o valor em SOL.",
+      "O valor em USD só vale em pools TOKEN-USDC. Esta pool não é em dólar (USDC): informe o valor em SOL.",
     );
   if (dollarPool) {
     // A SOL amount, or an amount without its unit, never opens a pool in

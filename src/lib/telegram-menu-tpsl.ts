@@ -10,7 +10,7 @@ import {
   exitUnitLabel,
   formatSignedPercent,
   pairName,
-  pnlText,
+  pnlBothText,
   quote,
   tpslText,
   exitCostLines,
@@ -205,10 +205,10 @@ export function tpslScreen(input: {
         // TP/SL judges by the calculated base, never by the "Entrada".
         ...(input.position.entry
           ? [
-              `📈 PnL (base do TP/SL, colocado calculado) ${pnlText(calculatedOf(input.position))}`,
+              `📈 PnL (base do TP/SL, colocado calculado) ${pnlBothText(calculatedOf(input.position))}`,
               `💵 ${ENTRY_TPSL_NOTE}`,
             ]
-          : [`📈 PnL ${pnlText(input.position)}`]),
+          : [`📈 PnL ${pnlBothText(input.position)}`]),
         ...exitCostLines(input.exitCost, {
           realizablePnl: realizable,
           stopLossPercent: sl,

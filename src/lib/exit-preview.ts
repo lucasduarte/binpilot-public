@@ -220,7 +220,7 @@ export async function buildExitPreview(
     wallet,
     pool: input.pool!,
     position: input.position!,
-    quotedAt: new Date().toISOString(),
+    quotedAt: new Date(Date.now()).toISOString(),
     status: blockedTokens
       ? tokens.some((t) => t.status !== "blocked")
         ? "partial"
@@ -339,7 +339,7 @@ export async function previewPositionExit(
           // Never sell what does not pay for its own swap.
           keepBelowLamports:
             world === "USDC"
-              ? // The dollar world's threshold is in US$ (the swap's own
+              ? // The dollar world's threshold is in USD (the swap's own
                 // fee is SOL and is paid apart).
                 CLAIM_DUST_USDC_ATOMIC
               : [

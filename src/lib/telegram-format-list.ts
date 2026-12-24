@@ -3,11 +3,15 @@ import { positionPnlPercent } from "./position-pnl-display";
 import { filterWorld, worldOf } from "./portfolio-world";
 import { depegWarning, portfolioUsdTotals } from "./portfolio-usd-totals";
 import type { Position } from "./types";
-import { TELEGRAM_MESSAGE_LIMIT } from "./telegram-format-basics";
+import {
+  TELEGRAM_MESSAGE_LIMIT,
+  formatSignedUsd,
+} from "./telegram-format-basics";
 import { type PositionRules, known } from "./telegram-format-rules";
 import {
   firstFit,
   listPnl,
+  portfolioDollarPnl,
   portfolioPnl,
   portfolioValue,
   ptPercent,
@@ -26,7 +30,8 @@ import {
  * the positions that have data (the list shows "—" for the others); the
  * worlds are never summed. "≥" marks a partial value; a PnL figure that
  * leaves positions of its world out says how many, in every form
- * ("◎ SOL +3,00% · 1,03 de 1 (1 sem PnL)"). Each line fits a phone line
+ * ("◎ SOL +3,00% · 1,03 de 1 (1 sem PnL)"). The SOL line ends with the
+ * same positions' result in real dollars, where it fits. Each line fits a phone line
  * by construction (`firstFit`). */
 export function totalsLine(positions: Position[]) {
   const lines: string[] = [];
@@ -37,6 +42,8 @@ export function totalsLine(positions: Position[]) {
     percent?: number,
     /** Positions of the world the PnL figure leaves out. */
     left = 0,
+    /** The same positions' result in dollars, where it fits. */
+    dollars = "",
   ) => {
     const pct = percent === undefined ? "" : ` ${ptPercent(percent)}`;
     if (worth === "—" && !pct) return `${head} valor indisponível`;
@@ -45,6 +52,12 @@ export function totalsLine(positions: Position[]) {
     // "◎ SOL +0,90% · 9,08 de 9"; without a percent "◎ SOL 3,12".
     const sep = pct ? `${pct} · ` : " ";
     return firstFit([
+      ...(dollars && pct
+        ? [
+            `${head}${sep}${worth}${of}${out} · ${dollars}`,
+            `${head}${sep}${worth}${out} · ${dollars}`,
+          ]
+        : []),
       `${head}${sep}${worth}${of}${out}`,
       `${head}${sep}${worth}${out}`,
       pct ? `${head}${pct}${out}` : `${head} ${worth}`,
@@ -57,8 +70,21 @@ export function totalsLine(positions: Position[]) {
         ? shortNumber(pnl.deposits + pnl.sol)
         : totalText(portfolioValue(positions).sol, shortNumber);
     const placed = pnl.deposits === undefined ? "" : shortNumber(pnl.deposits);
+    // Only over the same positions as the percent beside it.
+    const dollars = portfolioDollarPnl(
+      positions.filter((p) => known(p.pnl?.sol)),
+    );
     lines.push(
-      world("◎ SOL", worth, placed, pnl.percent, pnl.total - pnl.covered),
+      world(
+        "◎ SOL",
+        worth,
+        placed,
+        pnl.percent,
+        pnl.total - pnl.covered,
+        dollars.usd !== undefined && dollars.covered === pnl.covered
+          ? formatSignedUsd(dollars.usd)
+          : "",
+      ),
     );
   }
   if (filterWorld(positions, "USDC").length) {
@@ -75,7 +101,7 @@ export function totalsLine(positions: Position[]) {
         : `${totals.depositsComplete ? "" : "≥ "}${shortNumber(totals.deposits)}`;
     lines.push(
       world(
-        "💵 US$",
+        "💵 USD",
         worth,
         placed,
         totals.percent,

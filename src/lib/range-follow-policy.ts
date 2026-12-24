@@ -987,7 +987,7 @@ export function followSpeedToleranceBins(binsPerSecond: number) {
 export const FOLLOW_REFUSED_RETRY_MS = [5_000, 10_000, 20_000] as const;
 /** Refused sends in a row from which each notice also tells the owner how
  * long the streak is and how to stop it (the follower keeps trying, its
- * spacing growing: #95). */
+ * spacing growing). */
 export const FOLLOW_REFUSED_STREAK_ALERT = 6;
 export const followRefusedRetryMs = (refusedSends: number) =>
   refusedSends >= 4

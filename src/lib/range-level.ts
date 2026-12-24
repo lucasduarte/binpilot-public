@@ -10,7 +10,6 @@ import { formatTokenPrice, positionPriceRange } from "./position-price-range";
 import { tokenPrice } from "./token-side";
 import type { Position } from "./types";
 
-
 type Shape = Pick<Position, "pool" | "minBin" | "maxBin"> &
   Partial<Pick<Position, "quote">>;
 

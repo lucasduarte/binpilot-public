@@ -28,7 +28,7 @@
   border-color: var(--brass-line);
 }
 .audit-filters {
-  padding: 0 18px;
+  padding: 0 18px 14px;
 }
 .audit-filters label {
   display: flex;
@@ -51,6 +51,7 @@
   line-height: 1.6;
 }
 .audit-console {
+  position: relative;
   background: var(--well);
   min-height: 260px;
   max-height: 65vh;

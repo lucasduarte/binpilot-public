@@ -130,8 +130,8 @@ export function PositionEntryControl({
             disabled={busy || disabled}
             aria-label={uiText("Moeda da entrada")}
           >
-            <option value="usd">{uiText("US$")}</option>
-            <option value="sol">{uiText("SOL")}</option>
+            <option value="usd">USD</option>
+            <option value="sol">SOL</option>
           </select>
         </label>
         <button

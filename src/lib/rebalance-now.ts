@@ -16,7 +16,6 @@ import { followMoveHoldUntil } from "./range-follow-policy";
 import { realRange, viewBin } from "./grid-mirror";
 import type { RangeFollowRule } from "./types";
 
-
 /** Who asks, as the operation history and the logs name it. */
 export type RebalanceNowActor = "manual_panel" | "manual_bot";
 
@@ -527,6 +526,8 @@ export function rebalancePreviewLines(
   const cost = p.cost;
   const quote = p.quote ?? "SOL";
   const dollar = quote === "USDC";
+  // The position's quote side: "1,5 SOL" as always, "$1,50" in the dollar
+  // world (the fees and the rent below are SOL in both).
   const money = (value: string) =>
     dollar ? fmtUsdProse(Number(value)) : `${comma(value)} SOL`;
   const costLine = `Custo estimado: ${comma(solText(cost.feesLamports))} SOL de taxas (rede, prioridade e gorjeta)${

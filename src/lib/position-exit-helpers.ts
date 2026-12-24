@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { isExitActive } from "./rule-state";
 import { fmtQuoteAmount } from "./quote";
 import { saleOutputOf } from "./sale-output";
@@ -18,7 +19,7 @@ import { formatPercent, formatSol, type NotificationEvent } from "./notify";
 import { historyFingerprint } from "./closed-history-cache";
 import { RENT_UNPROVEN_NOTE } from "./zap-out";
 import { poolPriceConfirmed, priceTrailFields } from "./pool-price";
-import { formatNumber } from "./display-format";
+import { usdPrice } from "./card-format";
 import type {
   ExitPreview,
   ExitTriggerConfig,
@@ -66,7 +67,7 @@ export function exitTriggersText(config: ExitTriggerConfig) {
       ? `saída após ${config.maxAgeHours} h de posição`
       : "",
     config.feeDecay
-      ? `saída com as fees abaixo de ${config.feeDecay.fractionPercent}% da taxa de entrada e do normal de 24 h (${feeDecayReadings(config.feeDecay)} leitura(s) seguidas, ao longo de pelo menos ${FEE_DECAY_MIN_SPAN_MS / 60_000} min)`
+      ? `saída com as fees abaixo de ${config.feeDecay.fractionPercent}% da taxa de entrada e do normal de 24 h (${countOf(feeDecayReadings(config.feeDecay), "leitura", "leituras seguidas")}, ao longo de pelo menos ${FEE_DECAY_MIN_SPAN_MS / 60_000} min)`
       : "",
   ]
     .filter(Boolean)
@@ -159,8 +160,7 @@ export function takeProfitHeldNotice(
       : mint === position.pool.y.mint
         ? position.pool.y.symbol
         : `${mint.slice(0, 5)}…`;
-  const usd = (value: number) =>
-    `$${formatNumber(value, { maximumSignificantDigits: 4 })}`;
+  const usd = usdPrice;
   // The take profit is reached by the reference PnL; with the rule's
   // realizable option `percent` may be the realizable value or its estimate.
   const pnl = decision.referencePercent ?? decision.percent;

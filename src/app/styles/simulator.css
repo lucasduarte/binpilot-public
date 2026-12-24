@@ -45,9 +45,10 @@
   font-size: var(--fs-12);
   font-weight: var(--w-medium);
 }
-.sim-field input,
-.sim-field select {
-  min-height: 32px;
+/* One height for the fields and the switches: the labels of a row line up. */
+.sim-field :is(input, select, .segmented) {
+  height: var(--ctl-h);
+  min-height: var(--ctl-h);
 }
 .sim-pool {
   flex: 1 1 320px;
@@ -61,6 +62,14 @@
 }
 .sim-pct input {
   width: 5rem;
+}
+.sim-form .pool-choices {
+  max-height: 320px;
+  margin: 0;
+  overflow-y: auto;
+}
+.sim-form .pool-choice:hover {
+  background: var(--deck-2);
 }
 .sim-picks {
   display: flex;
@@ -113,20 +122,17 @@
 }
 .sim-tile {
   display: grid;
+  align-content: start;
   gap: 2px;
   padding: var(--s-3);
   border: 1px solid var(--rule);
-  border-top: 2px solid var(--rule-strong);
   border-radius: var(--r-panel);
   background: var(--deck-2);
 }
-.sim-tile.is-run {
-  border-top-color: var(--brass);
-}
-.sim-tile.is-idle {
-  border-top-color: var(--info);
-}
 .sim-tile h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-12);
@@ -259,10 +265,6 @@
   fill: var(--quiet);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  paint-order: stroke;
-  stroke: var(--deck);
-  stroke-width: 3px;
-  stroke-linejoin: round;
 }
 .sim-tag.is-run {
   fill: var(--brass);
@@ -312,7 +314,7 @@
   fill: var(--info);
 }
 .sim-band {
-  fill: var(--brass-soft);
+  fill: color-mix(in srgb, var(--brass) 5%, transparent);
   stroke: var(--brass-line);
   stroke-width: 1;
 }
@@ -401,7 +403,7 @@
   margin-top: var(--s-2);
 }
 
-/* Package 5 (HawkFi review): on a wide screen, once there is a result, the
+/* On a wide screen, once there is a result, the
    form at the left (it stays in view) and the result at the right. */
 .sim-columns,
 .sim-output {
@@ -431,10 +433,10 @@
 /* Composição no tempo: the quote below, the token on top, a 2 px seam in
    the surface colour between them, a thin rule at each rebalance. */
 .sim-area.is-token {
-  fill: color-mix(in srgb, var(--side-x) 55%, transparent);
+  fill: color-mix(in srgb, var(--side-x) 30%, transparent);
 }
 .sim-area.is-quote {
-  fill: color-mix(in srgb, var(--side-y) 55%, transparent);
+  fill: color-mix(in srgb, var(--side-y) 30%, transparent);
 }
 .sim-seam {
   fill: none;

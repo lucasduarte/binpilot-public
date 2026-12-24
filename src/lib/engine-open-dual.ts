@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import type { AuditInput } from "./audit-model";
@@ -942,7 +943,7 @@ export function dualReviewLines(c: {
       : []),
     op.details.parallelOpening === false
       ? `Abertura em ${op.steps.length} transações, uma depois da outra (a faixa passa do que cabe em pacotes independentes: a primeira cria a posição e cada seguinte a estende e deposita mais um bloco de até 70 bins). Um lado com mais de ${DUAL_MAX_SIDE_BINS} bins rebalanceia em blocos.`
-      : `Abertura em ${Number(op.details.depositTransactions ?? op.steps.length)} transação(ões) independentes (o SDK corta em blocos de até 70 bins).${Number(op.details.dualAboveBins) > DUAL_MAX_SIDE_BINS || Number(op.details.dualBelowBins) > DUAL_MAX_SIDE_BINS ? ` Um lado com mais de ${DUAL_MAX_SIDE_BINS} bins rebalanceia em blocos.` : ""}`,
+      : `Abertura em ${countOf(Number(op.details.depositTransactions ?? op.steps.length), "transação independente", "transações independentes")} (o SDK corta em blocos de até 70 bins).${Number(op.details.dualAboveBins) > DUAL_MAX_SIDE_BINS || Number(op.details.dualBelowBins) > DUAL_MAX_SIDE_BINS ? ` Um lado com mais de ${DUAL_MAX_SIDE_BINS} bins rebalanceia em blocos.` : ""}`,
     ...toleranceLines(c.tolerance, pool.binStep),
     `Taxas/aluguel: ~${solCostText(networkSol(op) + (Number.isFinite(rent) ? rent : 0), c.solUsd)}`,
     `Orçamento diário do Auto Grid dual: ${c.dailyBudgetSol ?? DUAL_DAILY_BUDGET_DEFAULT_SOL} SOL de taxas e contas novas dos movimentos e rebalanceamentos (sem ele, a regra pausa até o dia virar; muda em Ajustar).`,

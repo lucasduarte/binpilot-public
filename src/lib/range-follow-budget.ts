@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { formatNumber } from "./display-format";
@@ -268,7 +269,7 @@ export function followChurnDecision(
   if (!cap || moves.length < cap) return {};
   const retryAt = moves[moves.length - cap] + FOLLOW_CHURN_WINDOW_MS;
   return {
-    reason: `Movimento adiado: limite de ${cap} movimento(s) por pool em 24 h atingido. Nova tentativa a partir de ${new Date(retryAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`,
+    reason: `Movimento adiado: limite de ${countOf(cap, "movimento", "movimentos")} por pool em 24 h atingido. Nova tentativa a partir de ${new Date(retryAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`,
     retryAt,
   };
 }
@@ -443,7 +444,7 @@ export function followCostGate(input: {
     : { allowed: true };
 }
 const usd = (value: Decimal.Value) =>
-  `US$ ${new Decimal(value).toDecimalPlaces(4).toFixed()}`;
+  `$${new Decimal(value).toDecimalPlaces(4).toFixed()}`;
 /** Cost gate of the dollar world: ONE unit. The move's cost is SOL (network
  * fees, rent, tips) converted at `solUsd` to US$ and compared with the fees
  * the position earns in the same US$ per hour. Fails closed (the move is

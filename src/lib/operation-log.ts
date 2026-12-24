@@ -120,6 +120,12 @@ function stepMarks(before: TxStep | undefined, after: TxStep): Mark[] {
               tipLamports: m.tipLamports,
               bundle: after.bundleId,
               lastValidBlockHeight: after.lastValidBlockHeight,
+              sendUntilBlockHeight: after.sendUntilBlockHeight,
+              blockhashReadAt: after.blockhashReadAt,
+              blocksBeforeSigning: m.blocksBeforeSigning,
+              signingMarginBlocks: m.signingMarginBlocks,
+              blocksAtSubmit: m.blocksAtSubmit,
+              submitMarginBlocks: m.submitMarginBlocks,
             }
           : {}),
         ...(after.status === "confirmed"

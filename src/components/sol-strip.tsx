@@ -52,8 +52,9 @@ export function SolStrip({
   /** dashboard.ts portfolioPnl(...).sol of the tab. */
   pnl: PortfolioTotal;
   pnlTotal: number;
-  /** The US$ beside the SOL PnL; `fromSol`: SOL PnL × the SOL price now. */
-  pnlUsd: { value: number | undefined; fromSol: boolean };
+  /** The same positions' result in dollars, each deposit at the price of its
+   * day (position-unit.ts dollarResultSum), never the SOL one converted. */
+  pnlUsd: number | undefined;
   pnlPercent: number | undefined;
   closed: ClosedPnlCard;
   /** Closed rows the count link opens (0: not a link). */
@@ -70,9 +71,9 @@ export function SolStrip({
     <InstrumentStrip label={label}>
       <Instrument
         label="Valor agora"
+        short={more ? undefined : "Valor"}
         card="placed-now"
         icon={<Stack size={17} weight="duotone" />}
-        accent="sky"
         value={veil(placedNow.value)}
         sub={
           placedNow.lines.length ? (
@@ -98,6 +99,11 @@ export function SolStrip({
         card="pnl"
         icon={<ChartLineUp size={17} weight="duotone" />}
         label={`PnL${!pnl.complete && loaded && positionCount ? " · parcial" : ""}`}
+        short={
+          more
+            ? undefined
+            : `PnL${!pnl.complete && loaded && positionCount ? "*" : ""}${hidden || pnlPercent === undefined ? "" : ` ${percentText(pnlPercent)}`}`
+        }
         tone={
           hidden || !pnl.value
             ? undefined
@@ -112,19 +118,15 @@ export function SolStrip({
           loaded && positionCount ? (
             <span
               className="instrument-sub-lines"
-              title={
-                pnlUsd.fromSol
-                  ? uiText(
-                      "PnL em USD = PnL em SOL × preço atual do SOL. Inclui as taxas já coletadas.",
-                    )
-                  : uiText("Inclui as taxas já coletadas.")
-              }
+              title={uiText(
+                "Em SOL: contra o SOL colocado. Em dólar: contra os dólares colocados, cada aporte ao preço do dia. Inclui as taxas já coletadas.",
+              )}
             >
               <span>
                 {hidden
                   ? uiText("valores ocultos")
                   : uiText(
-                      `${pnlUsd.value === undefined ? "—" : cardAmount(pnlUsd.value, "usd", true)} · ${percentText(pnlPercent)}`,
+                      `${percentText(pnlPercent)} · ${pnlUsd === undefined ? "—" : cardAmount(pnlUsd, "usd", true)} em dólar`,
                     )}
               </span>
               {pnlSplit && (
@@ -150,13 +152,17 @@ export function SolStrip({
       />
       <Instrument
         label="Taxas a coletar"
+        short={more ? undefined : "Taxas"}
         card="fees"
         icon={<Coins size={17} weight="duotone" />}
-        accent="brass"
         value={veil(fees.value)}
         sub={fees.usd ? veil(fees.usd) : undefined}
       />
-      <InRangeInstrument card={inRange} presence={performance} />
+      <InRangeInstrument
+        card={inRange}
+        presence={performance}
+        short={more ? undefined : "Na faixa"}
+      />
       {more && (
         <>
           <Instrument

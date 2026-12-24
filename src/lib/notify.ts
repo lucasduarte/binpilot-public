@@ -441,6 +441,10 @@ export function rememberPair(pool: string | undefined, name?: string) {
 export { solscanUrl, formatLocalStamp };
 /** The bot's formatters, so every channel reads the same numbers. */
 export const formatSol = (value: number | undefined) => formatSolAmount(value);
+/** An amount in the unit of its world: SOL ("1.6 SOL") or, for the dollar
+ * world (TOKEN-USDC), US$ ("$12,34"). A figure of a USDC ledger is never
+ * printed with `formatSol` (it would read as SOL): events of the dollar world
+ * use this one. Network costs stay SOL in both worlds (`formatSol`). */
 export const formatQuote = (quote: Quote, value: number | undefined) =>
   quote === "USDC" ? usdText(value) : formatSolAmount(value);
 export const formatPercent = (value: number | undefined) =>

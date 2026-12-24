@@ -49,17 +49,17 @@ export function usdcWorldSavePayload(draft: UsdcWorldDraft): UsdcWorldSave {
   const maxOpenUsd = capOf(draft.maxOpen);
   if (maxOpenUsd === undefined)
     throw new Error(
-      "Limite por posição: deixe vazio (sem limite) ou informe um valor em US$ maior que zero.",
+      "Limite por posição: deixe vazio (sem limite) ou informe um valor em USD maior que zero.",
     );
   const maxTotalUsd = capOf(draft.maxTotal);
   if (maxTotalUsd === undefined)
     throw new Error(
-      "Limite total: deixe vazio (sem limite) ou informe um valor em US$ maior que zero.",
+      "Limite total: deixe vazio (sem limite) ou informe um valor em USD maior que zero.",
     );
   const maxBuyUsd = capOf(draft.maxBuy);
   if (maxBuyUsd === undefined)
     throw new Error(
-      "Limite por compra: deixe vazio (sem limite) ou informe um valor em US$ maior que zero.",
+      "Limite por compra: deixe vazio (sem limite) ou informe um valor em USD maior que zero.",
     );
   return {
     enabled: draft.enabled,
@@ -140,7 +140,7 @@ export function UsdcWorldSettings({
       >
         <p className="muted">
           {uiText(
-            "Pools TOKEN-USDC, só Auto Grid, tudo em US$ e separado do mundo SOL (taxas e aluguel continuam em SOL). Desligadas por padrão e fica em teste: 5 a 10 dólares primeiro.",
+            "Pools TOKEN-USDC, só Auto Grid, tudo em USD e separado do mundo SOL (taxas e aluguel continuam em SOL). Desligadas por padrão e fica em teste: 5 a 10 dólares primeiro.",
           )}
         </p>
         <label className="checkbox-label">
@@ -176,7 +176,7 @@ export function UsdcWorldSettings({
         </label>
         <div className="form-grid">
           <label className="field-label">
-            {uiText("Limite por posição (US$, opcional)")}
+            {uiText("Limite por posição (USD, opcional)")}
             <DecimalTextInput
               value={draft.maxOpen}
               min={0}
@@ -186,7 +186,7 @@ export function UsdcWorldSettings({
             />
           </label>
           <label className="field-label">
-            {uiText("Limite total (US$, opcional)")}
+            {uiText("Limite total (USD, opcional)")}
             <DecimalTextInput
               value={draft.maxTotal}
               min={0}
@@ -196,7 +196,7 @@ export function UsdcWorldSettings({
             />
           </label>
           <label className="field-label">
-            {uiText("Limite por compra no comando buy-token (US$, opcional)")}
+            {uiText("Limite por compra no comando buy-token (USD, opcional)")}
             <DecimalTextInput
               value={draft.maxBuy}
               min={0}
@@ -223,17 +223,11 @@ export function UsdcWorldSettings({
         <p className="muted" role="status">
           {uiText("Agora:")} {uiText(usdcWorldStatusLine(state))}{" "}
           {uiText("· limite por posição")}{" "}
-          {state.maxOpenUsd
-            ? uiText(`US$ ${state.maxOpenUsd}`)
-            : uiText("sem limite")}{" "}
+          {state.maxOpenUsd ? `$${state.maxOpenUsd}` : uiText("sem limite")}{" "}
           {uiText("· total")}{" "}
-          {state.maxTotalUsd
-            ? uiText(`US$ ${state.maxTotalUsd}`)
-            : uiText("sem limite")}{" "}
+          {state.maxTotalUsd ? `$${state.maxTotalUsd}` : uiText("sem limite")}{" "}
           {uiText("· por compra")}{" "}
-          {state.maxBuyUsd
-            ? uiText(`US$ ${state.maxBuyUsd}`)
-            : uiText("sem limite")}{" "}
+          {state.maxBuyUsd ? `$${state.maxBuyUsd}` : uiText("sem limite")}{" "}
           {uiText("· estratégia: Auto Grid · venda em USDC")}{" "}
           {state.sell ? uiText("ligada") : uiText("desligada")}
         </p>

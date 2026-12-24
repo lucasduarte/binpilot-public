@@ -8,6 +8,9 @@ export type Quote = "SOL" | "USDC";
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
+/** Stablecoin mints (USDC, USDT, USDS,
+ * PYUSD, USD1, USDe, USDG, FDUSD, EURC). EURC is a euro coin (about $1.12),
+ * so the price band alone would miss it: the mint rule matters. */
 export const STABLE_MINTS: ReadonlySet<string> = new Set([
   USDC_MINT,
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
@@ -48,7 +51,7 @@ export const QUOTE_DECIMALS: Readonly<Record<Quote, number>> = {
 /** Short tag for amounts, and name for prose. */
 export const QUOTE_TAG: Readonly<Record<Quote, string>> = {
   SOL: "SOL",
-  USDC: "US$",
+  USDC: "USD",
 };
 export const QUOTE_NAME: Readonly<Record<Quote, string>> = {
   SOL: "SOL",
@@ -93,6 +96,14 @@ export type QuotePoolLike = {
   price?: number;
 };
 
+/** How the world of a pool is judged.
+ * - default (`admitting` false/absent): by MINTS and SYMBOL only, never by
+ *   price. Everything already in the system (a position, a rule, an
+ *   operation and its retries, the PnL, the history) is classified this way,
+ *   so a token that wanders across the 0.97-1.03 band never changes world
+ *   (a grid opened at $0.50 stays a dollar-world grid at $0.99).
+ * - `admitting: true`: the ADMISSION of a NEW dollar-world opening
+ *   additionally refuses a token_x priced inside the stable band. */
 export interface QuoteJudging {
   admitting?: boolean;
 }
@@ -181,23 +192,26 @@ const usdFormat = new Intl.NumberFormat("en-US", {
 });
 /** An amount in its world. SOL: the panel's SOL text (`cardSol`, unchanged).
  * USDC: two decimals with the dot the rest of the panel and the bot write
- * numbers with, `US$ 1,234.56` (negative: `−US$ 1.00`, the panel's minus
+ * numbers with, `$1,234.56` (negative: `−$1.00`, the panel's minus
  * sign). */
 export function fmtQuoteAmount(quote: Quote, value: number): string {
   if (quote === "SOL") return cardSol(value);
   if (!Number.isFinite(value)) return "—";
   const text = usdFormat.format(Math.abs(value));
-  return `${value < 0 && /[1-9]/.test(text) ? "−" : ""}US$ ${text}`;
+  return `${value < 0 && /[1-9]/.test(text) ? "−" : ""}$${text}`;
 }
 
 const usdFormatPt = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+/** A US$ amount for the notices written as prose, which keep their numbers
+ * in pt-BR throughout ("$1.234,56", next to "0,00003 SOL" and "0,4%"):
+ * the cards and the panel use fmtQuoteAmount. */
 export function fmtUsdProse(value: number): string {
   if (!Number.isFinite(value)) return "—";
   const text = usdFormatPt.format(Math.abs(value));
-  return `${value < 0 && /[1-9]/.test(text) ? "−" : ""}US$ ${text}`;
+  return `${value < 0 && /[1-9]/.test(text) ? "−" : ""}$${text}`;
 }
 
 /** Atomic units (a decimal integer string) of ONE world's quote token: lamports

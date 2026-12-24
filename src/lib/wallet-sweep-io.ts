@@ -325,7 +325,7 @@ export async function sweepChainRefusal(
   if (!signature) return undefined;
   const tx = await connection.getTransaction(signature, {
     commitment: "finalized",
-    maxSupportedTransactionVersion: 0,
+    maxSupportedTransactionVersion: 1,
   });
   if (!tx?.meta?.err) return undefined;
   return `Swap recusado na rede no degrau de ${slippageBps / 100}% de slippage: ${simulationRefusal(tx.meta.err, tx.meta.logMessages)}`;

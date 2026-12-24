@@ -14,7 +14,6 @@ import {
 } from "./auto-grid-dual-auto-rebalance";
 import { quoteStrictOfPool, SOL_MINT } from "./quote";
 
-
 /** The query keys of the link (read once, then dropped from the address).
  * Not `advice`: it is the Auto Grid's key too (OPENING_LINK_KEYS), and a link
  * that asks for both must not lose the Auto Grid's marker to the dual. */

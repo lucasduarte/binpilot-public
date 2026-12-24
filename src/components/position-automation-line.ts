@@ -25,6 +25,7 @@ export function automationLine({
   gridRule,
   dualRule,
   feesInRangeMinSol,
+  feesRule,
   dollar = false,
 }: {
   dollar?: boolean;
@@ -45,6 +46,9 @@ export function automationLine({
     >;
   /** "Coletar taxas na faixa" on, from this amount. */
   feesInRangeMinSol?: string;
+  /** The TP em escada and the troca de forma na borda of the position. They
+   * sell part of a gain or reshape: neither protects. */
+  feesRule?: Partial<Pick<FeesAboveRule, "ladder" | "edgeFlip" | "endedAt">>;
 }) {
   const parts: string[] = [];
   let running = false;
@@ -90,6 +94,14 @@ export function automationLine({
   if (feesInRangeMinSol) {
     parts.push(`Coletar taxas a partir de ${feesInRangeMinSol} SOL`);
   }
+  if (feesRule && tpLadderOn(feesRule)) {
+    // Stopped until the owner arms it again: what it has to say is inside.
+    const stopped = !!feesRule.ladder?.review;
+    parts.push(`TP em escada ${stopped ? "parado" : "ligado"}`);
+    if (stopped) attention = true;
+  }
+  if (feesRule && edgeFlipOn(feesRule))
+    parts.push("Troca de forma na borda ligada");
   return {
     text: `Automações: ${parts.join(" · ") || "nada ligado"}`,
     unprotected: !running,
@@ -106,7 +118,7 @@ export type AutomationBadge = {
   tone: "on" | "attention" | "quiet";
 };
 
-/** The Tabela's seals (HawkFi review, package 2): which automations a row
+/** The Tabela's seals: which automations a row
  * has, without opening its card. One each, in the card's order; a rule that
  * stopped or waits for the owner in amber; "Sem proteção" when no TP/SL,
  * Acompanhar or Auto Grid runs (collecting fees protects nothing), as the
@@ -178,8 +190,10 @@ export function automationBadges({
       badges.push({
         key: "ladder",
         label: "TP escada",
-        title: "TP em escada ligado",
-        tone: "on",
+        title: feesRule.ladder?.review
+          ? `TP em escada parado · ${feesRule.ladder.review}`
+          : "TP em escada ligado",
+        tone: feesRule.ladder?.review ? "attention" : "on",
       });
     if (edgeFlipOn(feesRule))
       badges.push({

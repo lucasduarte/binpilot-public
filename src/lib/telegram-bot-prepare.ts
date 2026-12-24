@@ -180,7 +180,7 @@ export function createBotPrepare(bot: BotContext) {
             ? [`⚠️ ${OPEN_LINK_NOT_RECOMMENDED}`]
             : []),
           ...(dollar
-            ? ["💵 Pool em dólar (USDC): tudo em US$, nunca misturado com SOL"]
+            ? ["💵 Pool em dólar (USDC): tudo em USD, nunca misturado com SOL"]
             : []),
           `📏 ${settings.widthPercent}% abaixo${
             Number.isFinite(bins) && bins > 0 ? ` · ${bins} bins` : ""
@@ -339,7 +339,7 @@ export function createBotPrepare(bot: BotContext) {
         lines: [
           ...hookLines(op),
           `💰 +${usdAmountText(amountText)} (USDC)`,
-          "💵 Pool em dólar (USDC): tudo em US$, nunca misturado com SOL",
+          "💵 Pool em dólar (USDC): tudo em USD, nunca misturado com SOL",
           ...positionLines(position, cap),
           `🧩 ${MENU_STRATEGY_LABELS[strategy]} · mesma faixa${
             position.strategy && position.strategy !== strategy

@@ -37,12 +37,18 @@ export function localTransactionFee(message: VersionedMessage) {
   for (const ix of message.compiledInstructions) {
     const program = keys[ix.programIdIndex]?.toBase58();
     if (!program || PRECOMPILES.has(program)) return undefined;
-    if (program !== COMPUTE_BUDGET) continue;
+    // On v1, budget instructions are no-ops. Priority is a total in lamports.
+    if (program !== COMPUTE_BUDGET || message.version === 1) continue;
     const data = Buffer.from(ix.data);
     if (data[0] === 2 && data.length === 5) units = data.readUInt32LE(1);
     else if (data[0] === 3 && data.length === 9)
       price = data.readBigUInt64LE(1);
     else if (data[0] === 2 || data[0] === 3) return undefined;
+  }
+  if (message.version === 1) {
+    const priority = message.transactionConfig.priorityFee ?? 0;
+    const fee = message.header.numRequiredSignatures * 5000 + priority;
+    return Number.isSafeInteger(fee) && priority >= 0 ? fee : undefined;
   }
   if (price > 0n && units === undefined) return undefined;
   const priority = (BigInt(units ?? 0) * price + 999999n) / 1000000n;

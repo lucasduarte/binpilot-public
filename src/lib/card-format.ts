@@ -49,11 +49,36 @@ export function cardAmount(
     : `${sign}${cardNumber(value)} SOL`;
 }
 
-// Count the leading decimal zeros in subscript, keeping four significant
-// digits, with the dot decimal: 0.0₄5117.
+/** A price in US$: cents from $1 up ("$70.56", "$1,154.59"),
+ * four digits below ("$0.7763", "$0.0123"), and from $0.01 down the leading
+ * zeros counted in subscript ("$0.0₅6253"). The one form of a dollar price,
+ * in the panel and in the bot. */
+export function usdPrice(value: number | undefined) {
+  if (value === undefined || !Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  const text =
+    abs >= 1
+      ? formatNumber(abs, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })
+      : cardPrice(abs);
+  return `${value < 0 ? "−" : ""}$${text}`;
+}
+
+// Two decimals from 1 up, four significant digits below ("0.0123", never
+// "0.01"), with the leading decimal zeros counted in subscript from 0.01
+// down, and the dot decimal: 0.0₄5117.
 export function cardPrice(value: number) {
-  if (!Number.isFinite(value) || value === 0 || Math.abs(value) >= 0.01)
+  const abs = Math.abs(value);
+  if (!Number.isFinite(value) || value === 0 || abs >= 1)
     return cardNumber(value);
+  if (abs >= 0.01) {
+    const text = formatNumber(Number(abs.toPrecision(4)), {
+      maximumFractionDigits: 6,
+    });
+    return value < 0 ? `−${text}` : text;
+  }
   const [mantissa, exponent] = Math.abs(value).toExponential(3).split("e");
   const zeros = -Number(exponent) - 1;
   if (zeros < 2) return cardNumber(Number(value.toPrecision(4)));

@@ -2,7 +2,6 @@ import Decimal from "decimal.js";
 import { pricedSide } from "./token-side";
 import type { Operation } from "./types";
 
-
 /** Raw amounts of the pool's real X and Y (never the mirrored view). */
 export type ClaimedFees = { x: string; y: string };
 /** How a notice names the pool's tokens. */

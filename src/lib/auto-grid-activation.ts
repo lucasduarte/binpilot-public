@@ -32,7 +32,6 @@ import { followDecision, holdsTokenX } from "./range-follow-policy";
 import { SOL } from "./tokens";
 import type { RangeFollowRule } from "./types";
 
-
 /** What the owner picks: the width is the range's own (autoGridWidthOfRange),
  * the rest has the opening's choices, defaults and checks. */
 export type AutoGridActivationChoice = Pick<

@@ -1,3 +1,4 @@
+import { usdPrice } from "./card-format";
 import Decimal from "decimal.js";
 import { binPrice } from "./math";
 import { compactUsd, formatNumber } from "./display-format";
@@ -224,7 +225,7 @@ export function rangeText(
     return `${valueScaleLabel(cap.scale)} ${valueScaleText(cap.low, cap.scale)} – ${valueScaleText(cap.high, cap.scale)}`;
   const { min, max } = rangeEdges(position);
   if (pricedInDollars(position.pool))
-    return `Preço US$ ${formatPrice(min)} – US$ ${formatPrice(max)}`;
+    return `Preço ${usdPrice(min)} – ${usdPrice(max)}`;
   if (tokenIsInverted(position.pool))
     return `${formatPrice(1 / max)} – ${formatPrice(1 / min)}`;
   return `${formatPrice(min)} – ${formatPrice(max)}`;
@@ -242,7 +243,7 @@ export function rangeLine(position: Position, marketCapUsd?: TokenValue) {
   }
   const { min, max } = rangeEdges(position);
   if (pricedInDollars(position.pool))
-    return `📏 US$ ${formatPrice(min)} ${rangeTrack(position.minBin, position.maxBin, position.activeId)} US$ ${formatPrice(max)}`;
+    return `📏 ${usdPrice(min)} ${rangeTrack(position.minBin, position.maxBin, position.activeId)} ${usdPrice(max)}`;
   if (tokenIsInverted(position.pool))
     return `📏 ${formatPrice(tokenPrice(position.pool, max))} ${rangeTrack(-position.maxBin, -position.minBin, -position.activeId)} ${formatPrice(tokenPrice(position.pool, min))}`;
   return `📏 ${formatPrice(min)} ${rangeTrack(position.minBin, position.maxBin, position.activeId)} ${formatPrice(max)}`;
@@ -257,7 +258,7 @@ export const marketCapLine = (
 ) => {
   const usd = tokenValueUsd(marketCapUsd);
   if (!positiveNumber(usd))
-    return `💲 Preço ${quote === "USDC" ? "US$ " : ""}${formatPrice(price)}`;
+    return `💲 Preço ${quote === "USDC" ? usdPrice(price) : formatPrice(price)}`;
   const scale = tokenValueScale(marketCapUsd);
   return scale === "usd"
     ? `💲 Preço ${valueScaleText(usd, scale)}`

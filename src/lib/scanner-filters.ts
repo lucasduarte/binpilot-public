@@ -155,8 +155,8 @@ export function activeFilterCount(filters: ScannerFilters) {
     Number(filters.minOrganic > 0)
   );
 }
-/** One chip per cut that is on, for the results bar (HawkFi review,
- * package 4): what it keeps, and what turns only it off. */
+/** One chip per cut that is on, for the results bar:
+ * what it keeps, and what turns only it off. */
 export type FilterChip = {
   key: string;
   label: string;
@@ -256,8 +256,8 @@ export function activeFilterChips(filters: ScannerFilters): FilterChip[] {
   return chips;
 }
 
-/** The rungs the − and + of a filter step through (HawkFi review,
- * package 4): round values a cut is usually set to. */
+/** The rungs the − and + of a filter step through:
+ * round values a cut is usually set to. */
 export const FILTER_STEPS = {
   usd: [
     100, 500, 1e3, 5e3, 1e4, 2.5e4, 5e4, 1e5, 2.5e5, 5e5, 1e6, 2.5e6, 5e6, 1e7,

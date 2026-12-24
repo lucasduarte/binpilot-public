@@ -13,7 +13,7 @@ import {
 import { RefusalError } from "./refusal";
 import { logDiscardedError, logSwallowed } from "./diagnostic-log";
 import { cachedDepth } from "./lp-concentration";
-import { BIN_ARRAY_BITMAP_FEE_BN, BIN_ARRAY_FEE_BN } from "./sdk";
+import { newPoolAccountRent } from "./bin-array-rule";
 import { SOL, USDC, USDT } from "./tokens";
 import {
   entryLimitRefusal,
@@ -706,9 +706,7 @@ export async function newAccountRent(
   const created = [...accounts.keys()].filter((id) => !existing.has(id));
   const binArrays = created.filter((id) => id !== bitmap).length;
   const newBitmap = bitmap !== undefined && created.includes(bitmap);
-  const lamports =
-    BigInt(binArrays) * BigInt(BIN_ARRAY_FEE_BN.toString()) +
-    (newBitmap ? BigInt(BIN_ARRAY_BITMAP_FEE_BN.toString()) : 0n);
+  const lamports = newPoolAccountRent(binArrays, newBitmap);
   return { binArrays, bitmap: newBitmap, lamports };
 }
 /** DLMM instructions that put liquidity in the position. */

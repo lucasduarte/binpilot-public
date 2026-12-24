@@ -3,11 +3,16 @@ import type { DualOperationInput } from "./auto-grid-dual-policy";
 import type { ReshapeEpisode } from "./reshape-episode-view";
 import type { BlockTarget } from "./reshape-blocks";
 import type { LimitOrderIntent } from "./limit-sale";
-export interface RpcMeasurement {
+import type { Quote } from "./quote";
+export interface RpcCounters {
   requests: number;
   rateLimits: number;
   queueMs: number;
   requestMs: number;
+}
+export interface RpcMeasurement extends RpcCounters {
+  combinedReads?: number;
+  methods?: Record<string, RpcCounters>;
 }
 
 export type Strategy = "spot" | "curve" | "bidask" | "bidask-spot";
@@ -73,12 +78,19 @@ export interface IntegrationSettings {
   jitoRpcFanout?: boolean;
   senderSwqosOnly?: boolean;
   senderTipLamports?: number;
-  /** Tip of each Jupiter-sent transaction (configurable only in the file). */
+  /** Jupiter RPC sends have no tip. Historical plans retain their own. */
   jupiterTipLamports?: number;
   /** Hostnames only; backup RPC URLs (with keys) never leave the server. */
   backupRpcHosts?: string[];
   /** Sale route of the atomic Zap Out (default "jupiter"). */
   zapOutSaleRoute?: "jupiter" | "meteora" | "best";
+  /** What the configuration file turned on (read at the start of the engine):
+   * shown in the panel, never changed there. */
+  executionFlags?: {
+    v1: boolean;
+    adaptiveTip: boolean;
+    reshapeRetry: boolean;
+  };
   bundleSimulationConfigured?: boolean;
   bundleSimulationHost?: string;
   rpcConfigured: boolean;
@@ -225,9 +237,22 @@ export interface Position {
   feesUsd?: number;
   valueSol?: number;
   feesSol?: number;
-  quote?: "USDC";
+  /** Dollar world (TOKEN-USDC pool), RUNTIME ONLY: set by the position
+   * reading (position-pnl.ts) and never stored. Present only for USDC and
+   * absent for SOL, so every SOL object and JSON stays byte-identical. With
+   * it the base is US$: every `*Sol` field of the position and of its
+   * `pnl`/`accounting`/HODL is undefined, `pnl.usd` is the real-dollar PnL
+   * (equal to `pnl.usdHistorical`) and `valueUsd`/`feesUsd` are the pair
+   * priced in dollars (USDC by its own Jupiter price, never assumed 1.0).
+   * "SOL" is said only by a `countedPosition` (position-unit.ts), never by
+   * a read. */
+  quote?: Quote;
+  /** The owner's "Conta em SOL | USD" (position-unit.ts), DISPLAY ONLY: set
+   * on the panel's read of his own positions, never on the engine's or the
+   * bot's. Absent: no choice, the position counts in its pool's unit. */
+  unit?: "sol" | "usd";
   /** Dollar world only: the verified Jupiter price of USDC when it is more
-   * than 0.5% away from US$ 1. The values stay priced at that real price;
+   * than 0.5% away from $1. The values stay priced at that real price;
    * this is the warning that "a dollar" is not exactly one. */
   quoteDepeg?: { price: number };
   /** Dollar world only: the verified Jupiter price of SOL (US$ per SOL), only
@@ -929,6 +954,7 @@ export type JupiterOrigin =
   | "opening"
   | "scanner"
   | "images"
+  | "submission"
   | "execute";
 
 export type JupiterUsage = {
@@ -1199,11 +1225,22 @@ export interface TxStep {
     rpc?: RpcMeasurement;
     confirmedSlot?: number;
     provider?: "rpc" | "jito" | "jupiter" | "sender" | "jupiter-execute";
+    /** Actual dispatch policy of the first send. One acknowledgement per
+     * request, even for a bundle. This does not identify the landing route. */
+    jitoDispatch?: {
+      multiRegion: boolean;
+      parallelRpc: boolean;
+      bundleFollower?: true;
+      firstAccept?: { via: "jito" | "rpc"; ms: number };
+    };
     queueMs?: number;
     bytes?: number;
     unitsConsumed?: number;
     unitsRequested?: number;
     priorityMicroLamports?: string;
+    /** Market-relative increase requested for recent bin motion; the
+     * approved total can still trim it. Absent when it had no effect. */
+    binMotionPriorityPct?: number;
     /** Protective withdrawal only (protective-priority.ts): the total in
      * lamports this bid was bounded by, proven payable by its simulation. */
     priorityCapLamports?: number;
@@ -1216,6 +1253,10 @@ export interface TxStep {
     simulationSlot?: number;
     /** Blockhash of the exact-message simulation behind simulationSlot. */
     simulationBlockhash?: string;
+    blocksBeforeSigning?: number;
+    signingMarginBlocks?: number;
+    blocksAtSubmit?: number;
+    submitMarginBlocks?: number;
     optimizedAt?: string;
     sendMs?: number;
     confirmationMs?: number;
@@ -1230,6 +1271,10 @@ export interface TxStep {
   transaction: string;
   blockhash: string;
   lastValidBlockHeight: number;
+  /** Quoted sending limit, separate from the conservative expiry proof. */
+  sendUntilBlockHeight?: number;
+  /** Omitted for legacy plans and external quotes without a known acquisition time. */
+  blockhashReadAt?: string;
   signature?: string;
   feeLamports: number;
   simulation: "passed" | "pending";
@@ -1409,6 +1454,9 @@ export interface Operation {
   delivery?: {
     transport: "rpc" | "jito" | "jupiter" | "sender";
     tipLamports: number;
+    tipAdaptiveFromLamports?: number;
+    /** Absent for already pinned legacy Jupiter plans with an embedded tip. */
+    jupiterSubmission?: "rpc-v2";
     jitoRegion?: "mainnet" | "ny" | "amsterdam" | "frankfurt" | "tokyo";
     /** How tipLamports was chosen (review display; not part of the policy). */
     tipSource?: "fixed" | "fallback" | "p50" | "p75" | "p95" | "p99" | "ultra";
@@ -1551,8 +1599,7 @@ export interface IsolatedTx {
   };
   /** Tokens a `close` moves back to the wallet's own account (atomic). */
   returnsAtomic?: string;
-  /** Tip inside this transaction for tx.jup.ag (paid only if it enters a
-   * block): every sale, the creation, and a return being tried again. */
+  /** Historical tip embedded in a transaction of the retired Jupiter channel. */
   tipLamports?: number;
   /** Absent while the network has not settled it. `unsent`: recorded and
    * never signed or sent (its blockhash is proven expired). */

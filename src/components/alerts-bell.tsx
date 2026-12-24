@@ -1,7 +1,7 @@
 "use client";
 import { uiText } from "@/lib/i18n";
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Bell,
@@ -11,7 +11,7 @@ import {
   Warning,
 } from "@phosphor-icons/react";
 import { terminalRoutes } from "@/lib/terminal-routes";
-import { sinceText } from "@/lib/alert-since";
+import { dayLabel, sinceText } from "@/lib/alert-since";
 import {
   markAllText,
   type AlertPositionOf,
@@ -65,6 +65,7 @@ export function AlertsBell({
       .filter((alert) => !alert.read)
       .map((alert) => ({
         key: `a:${alert.id}`,
+        group: "Agora",
         level: alert.level,
         title: alert.title,
         text: alert.text,
@@ -79,6 +80,7 @@ export function AlertsBell({
       .filter((notice) => !notice.read)
       .map((notice) => ({
         key: `n:${notice.id}`,
+        group: dayLabel(Date.parse(notice.at), Date.now()),
         level: notice.level,
         title: notice.title,
         text: [notice.pair, notice.details[0]].filter(Boolean).join(" · "),
@@ -88,6 +90,7 @@ export function AlertsBell({
         mark: () => inbox.markNoticeRead(notice),
       })),
   ];
+  const listed = rows.slice(0, BELL_ALERTS);
   return (
     <div className="alerts-bell" ref={root}>
       <button
@@ -116,56 +119,61 @@ export function AlertsBell({
           {count === 0 && (
             <p className="muted">{uiText("Sem alertas não lidos.")}</p>
           )}
-          {rows.slice(0, BELL_ALERTS).map((row) => {
+          {listed.map((row, i) => {
             const target = alertPosition(row.position);
             return (
-              <div className="alerts-popover-row" key={row.key}>
-                <AlertSymbol level={row.level} />
-                <div>
-                  <strong>{uiText(row.title)}</strong>
-                  {row.text && <p>{uiText(row.text)}</p>}
-                  <small>{uiText(row.time)}</small>
-                </div>
-                <div className="alerts-popover-actions">
-                  {target ? (
-                    <button
-                      type="button"
-                      className="button small"
-                      onClick={() => {
-                        // Not shown (an unsaved edit kept, the position
-                        // just closed): the list stays open, unread.
-                        if (!onViewPosition(target.address)) return;
-                        setOpen(false);
-                        row.mark();
-                      }}
-                    >
-                      {uiText("Ver posição")} <ArrowUpRight size={14} />
-                    </button>
-                  ) : (
-                    row.pool && (
+              <Fragment key={row.key}>
+                {row.group !== listed[i - 1]?.group && (
+                  <h4 className="alerts-day">{uiText(row.group)}</h4>
+                )}
+                <div className="alerts-popover-row">
+                  <AlertSymbol level={row.level} />
+                  <div>
+                    <strong>{uiText(row.title)}</strong>
+                    {row.text && <p>{uiText(row.text)}</p>}
+                    <small>{uiText(row.time)}</small>
+                  </div>
+                  <div className="alerts-popover-actions">
+                    {target ? (
                       <button
                         type="button"
                         className="button small"
                         onClick={() => {
+                          // Not shown (an unsaved edit kept, the position
+                          // just closed): the list stays open, unread.
+                          if (!onViewPosition(target.address)) return;
                           setOpen(false);
-                          onViewPool(row.pool!);
+                          row.mark();
                         }}
                       >
-                        {uiText("Ver pool")} <ArrowUpRight size={14} />
+                        {uiText("Ver posição")} <ArrowUpRight size={14} />
                       </button>
-                    )
-                  )}
-                  <button
-                    type="button"
-                    className="icon-button alerts-mark-read"
-                    aria-label={uiText(`Marcar como lido: ${row.title}`)}
-                    title={uiText("Marcar como lido")}
-                    onClick={row.mark}
-                  >
-                    <Check size={14} />
-                  </button>
+                    ) : (
+                      row.pool && (
+                        <button
+                          type="button"
+                          className="button small"
+                          onClick={() => {
+                            setOpen(false);
+                            onViewPool(row.pool!);
+                          }}
+                        >
+                          {uiText("Ver pool")} <ArrowUpRight size={14} />
+                        </button>
+                      )
+                    )}
+                    <button
+                      type="button"
+                      className="icon-button alerts-mark-read"
+                      aria-label={uiText(`Marcar como lido: ${row.title}`)}
+                      title={uiText("Marcar como lido")}
+                      onClick={row.mark}
+                    >
+                      <Check size={14} />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </Fragment>
             );
           })}
           {count > 0 && (

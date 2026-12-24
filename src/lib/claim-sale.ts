@@ -4,9 +4,8 @@ import { saleOutputOf } from "./sale-output";
 import { KEPT_BY_OWNER } from "./kept-tokens";
 import type { ExitPreview, Operation, Position } from "./types";
 
-
 export const CLAIM_DUST_LAMPORTS = 500_000n;
-/** The same threshold in the dollar world, in millionths of USDC (US$ 0.10):
+/** The same threshold in the dollar world, in millionths of USDC ($0.10):
  * a collected token whose sale is quoted below it stays in the wallet. The
  * swap's own cost is SOL and is paid apart. */
 export const CLAIM_DUST_USDC_ATOMIC = 100_000n;

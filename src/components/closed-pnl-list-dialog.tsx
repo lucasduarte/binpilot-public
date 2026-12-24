@@ -112,9 +112,7 @@ export function ClosedPnlListDialog({
       <div className="dialog-heading">
         <div>
           <span className="eyebrow">
-            {world === "SOL"
-              ? uiText("PnL fechadas")
-              : uiText("PnL fechadas · US$")}
+            {uiText(world === "SOL" ? "PnL fechadas" : "PnL fechadas · USD")}
           </span>
           <h2 id="closed-pnl-list-title">
             {uiText(rows.length)}{" "}
@@ -149,7 +147,7 @@ export function ClosedPnlListDialog({
           <tbody>
             {table.apply(rows).map((row) => (
               <tr key={row.key}>
-                <td>{row.name}</td>
+                <td>{row.name === "Posição" ? uiText(row.name) : row.name}</td>
                 <td>{money(row.deposited)}</td>
                 <td>{money(row.withdrawn)}</td>
                 <td

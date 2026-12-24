@@ -1,4 +1,8 @@
+import { accountRent, observeRentEpoch } from "./account-rent";
+import { POSITION_BIN_DATA_SIZE } from "./sdk";
 import { RefusalError } from "./refusal";
+import { assertOpeningLiquidity } from "./dlmm-minimum-liquidity";
+import type { PositionData } from "@meteora-ag/dlmm";
 import { SOL_MINT } from "./quote";
 import { PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
@@ -269,8 +273,13 @@ export async function buildOpenAction(build: BuildContext) {
   // The owner's rule: never a bin array created (its rent never comes
   // back). A range through one that does not exist is refused here, before
   // anything is built, with the part of it that fits.
+  const binAccounts: Awaited<ReturnType<typeof c.getMultipleAccountsInfo>> = [];
   await assertRangeBinArraysExist({
-    read: (keys) => c.getMultipleAccountsInfo(keys, "confirmed"),
+    read: async (keys) => {
+      const accounts = await c.getMultipleAccountsInfo(keys, "confirmed");
+      binAccounts.push(...accounts);
+      return accounts;
+    },
     pool: pool.pubkey,
     program: programId,
     minBin,
@@ -316,6 +325,8 @@ export async function buildOpenAction(build: BuildContext) {
           }),
         },
   );
+  if (pool.clock?.epoch != null)
+    observeRentEpoch(c, BigInt(pool.clock.epoch.toString()));
   const strategy = {
     minBinId: minBin,
     maxBinId: maxBin,
@@ -324,8 +335,10 @@ export async function buildOpenAction(build: BuildContext) {
         input.strategy === "bidask-spot" ? "spot" : input.strategy || "spot"
       ],
   };
+  let previous: PositionData | undefined;
   if (input.action === "add") {
     const existing = await pool.getPosition(position);
+    previous = existing.positionData;
     if (!existing.positionData.owner.equals(user))
       throw new Error("Essa posição não pertence à carteira conectada.");
     details.feeOwner = existing.positionData.feeOwner.equals(PublicKey.default)
@@ -348,15 +361,11 @@ export async function buildOpenAction(build: BuildContext) {
       throw new Error(
         "A posição já existe. Consulte o histórico antes de tentar novamente.",
       );
-    const costs = await pool.quoteCreatePosition({ strategy });
-    // Only the position's own rent (back on its close). No pool account is
-    // created: the range check above refused any bin array or bitmap
-    // extension that does not exist, and the SDK's quote charges the
-    // extension whenever the range passes the pool's own bitmap, even when
-    // the pool already has it.
-    Object.assign(details, {
-      rentEstimateSol: costs.positionCost + costs.positionReallocCost,
-    });
+    // Position rent is returned on close. Pool accounts are never created.
+    const space =
+      dlmmProgram(c).account.positionV2.size +
+      Math.max(0, maxBin - minBin + 1 - 70) * POSITION_BIN_DATA_SIZE;
+    details.rentEstimateSol = (await accountRent(c, space)) / 1e9;
     const dualSettings =
       input.autoGridDual?.kind === "open"
         ? input.autoGridDual.settings
@@ -405,6 +414,7 @@ export async function buildOpenAction(build: BuildContext) {
         ? !dualOpeningSequential(strategy.maxBinId - strategy.minBinId + 1)
         : input.openingMode === "parallel";
   }
+  assertOpeningLiquidity(pool, build.transactions, binAccounts, previous);
   // The rule again over what was built (the range was read above): any
   // bin array or bitmap extension its instructions would create, whatever
   // built them, refuses the plan. The SDK's idempotent initialization of

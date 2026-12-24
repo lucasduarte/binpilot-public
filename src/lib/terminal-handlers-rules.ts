@@ -25,6 +25,9 @@ import { network } from "@/lib/meteora";
 import { integrationSettingsStatus } from "@/lib/runtime-config";
 import { positionEntryBodySchema } from "@/lib/position-entry";
 import { changePositionEntry } from "@/lib/position-entry-io";
+import { defaultEntryStore } from "@/lib/position-entry-store";
+import { positionUnitBodySchema } from "@/lib/position-unit";
+import { setPositionUnit } from "@/lib/position-unit-store";
 import { json, type PostArgs } from "./terminal-handlers-common";
 
 /** POST of a position's automations: TP/SL, fees in range, TP em escada, troca de forma na borda, the removal
@@ -162,6 +165,16 @@ export async function postRules({ request, path, body, wallet }: PostArgs) {
         input.position,
         input.entry,
       ),
+    );
+  }
+  if (path[0] === "position-unit") {
+    // "Conta em SOL | USD" (position-unit.ts): display only, as the Entrada.
+    requireLoopback(request.url, request.headers.get("host"));
+    const input = positionUnitBodySchema.parse(body);
+    new PublicKey(input.pool);
+    new PublicKey(input.position);
+    return json(
+      await setPositionUnit(wallet, input, await defaultEntryStore()),
     );
   }
   if (path[0] === "automation-rules") {

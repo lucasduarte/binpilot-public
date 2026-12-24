@@ -1,3 +1,4 @@
+import { usdPrice } from "./card-format";
 import { tokenValueUsd, type TokenValue } from "./market-cap-scale";
 import { ZAP_RESERVE_SOL } from "./operation-defaults";
 import { compactPercent, compactUsd, formatNumber } from "./display-format";
@@ -13,6 +14,7 @@ import {
   percentText,
 } from "./range-follow-trigger";
 import {
+  besideDollars,
   escapeHtml,
   rangeGapAbove,
   formatPrice,
@@ -48,7 +50,8 @@ export type DailySummary = {
   positions: Position[];
   balanceSol?: number;
   /** Realized PnL of the closes in the last 24 h (SOL), and their count. */
-  realized?: { sol: number; count: number; pending: number };
+  /** `usd`: the same closes in real dollars, when every one has them. */
+  realized?: { sol: number; usd?: number; count: number; pending: number };
   /** Unclaimed fees earned since the previous summary; undefined = unknown. */
   fees24h?: number;
   /** The dollar world's own figures (US$), only for the dollar positions: the
@@ -91,7 +94,7 @@ export function dailySummaryScreen(data: DailySummary): Screen {
           ? [
               `💰 ${value} · ${solCount} ${solCount === 1 ? "posição" : "posições"}`,
               realized && (realized.count || realized.pending)
-                ? `📈 PnL 24h ${realized.count ? formatSolSigned(realized.sol) : "—"} · ${realized.count} ${realized.count === 1 ? "encerrada" : "encerradas"}${realized.pending ? ` (+${realized.pending} sem PnL)` : ""}`
+                ? `📈 PnL 24h ${realized.count ? formatSolSigned(realized.sol) : "—"}${realized.count ? besideDollars(realized.usd) : ""} · ${realized.count} ${realized.count === 1 ? "encerrada" : "encerradas"}${realized.pending ? ` (+${realized.pending} sem PnL)` : ""}`
                 : "📈 PnL 24h · nenhuma encerrada",
               data.fees24h !== undefined
                 ? `💸 Taxas 24h ≈ ${formatSolAmount(data.fees24h)}`
@@ -304,7 +307,7 @@ export function tokenPoolsScreen(input: {
   const { token, wizard } = input;
   const pools = input.pools.slice(0, TOKEN_POOL_LIMIT);
   const price = positive(token.priceUsd)
-    ? `$${formatPrice(token.priceUsd)}`
+    ? usdPrice(token.priceUsd)
     : positive(token.priceSol)
       ? `${formatPrice(token.priceSol)} SOL`
       : "—";
@@ -500,7 +503,7 @@ export function wizardScreen(input: {
           positive(tokenValueUsd(input.marketCapUsd))
             ? marketCapLine(pool.price, input.marketCapUsd)
             : pricedInDollars(pool)
-              ? `💲 Preço US$ ${formatPrice(pool.price)}`
+              ? `💲 Preço ${usdPrice(pool.price)}`
               : `💲 Preço ${formatPrice(pool.price)} SOL`,
           range,
           `🏦 TVL ${compactUsd(poolTvl(pool))}`,

@@ -14,6 +14,10 @@
 .positions-panel > .position-card-list {
   padding: 0;
 }
+/* The ladders' cards stand apart from the table under them. */
+.positions-panel > .position-card-list:has(+ .table-scroll) {
+  margin-bottom: var(--s-3);
+}
 .positions-panel > .compact-empty,
 .positions-panel > .empty-state,
 .positions-panel > .table-scroll {
@@ -237,7 +241,7 @@
   font: var(--w-medium) var(--fs-12) / 1 var(--font-ui);
   white-space: nowrap;
 }
-/* Visual pass D: on the card, a long symbol breaks the chip into two lines
+/* On the card, a long symbol breaks the chip into two lines
    instead of running past the card; one line keeps the 28px chip. */
 .position-token-meta .token-transfer-taxes.compact .badge {
   height: auto;
@@ -277,6 +281,15 @@
   color: var(--warn);
 }
 
+/* The heading's own rule is enough: a second one right under it left an
+   empty strip at the top of the card (and of the table's drawer). */
+.position-token-meta:empty {
+  display: none;
+}
+.position-token-meta:empty + .position-card-metrics {
+  margin-top: var(--s-1);
+  border-top: 0;
+}
 /* Metrics row: three readings separated by rules. */
 .position-card-metrics {
   display: grid;
@@ -284,6 +297,10 @@
   margin: var(--s-3) 0 0;
   padding: var(--s-3) 0;
   border-top: 1px solid var(--rule);
+}
+/* The two results side by side: "em $" and "em SOL". */
+.position-card-metrics.has-two-results {
+  grid-template-columns: 1.15fr 1.1fr 1fr 1.15fr;
 }
 .position-card-metrics > div {
   min-width: 0;
@@ -361,7 +378,7 @@
   color: var(--muted);
   font: var(--fs-12) / 1.5 var(--font-num);
 }
-/* Visual pass D: a long amount or symbol wraps inside its column instead
+/* A long amount or symbol wraps inside its column instead
    of running past the card (123,456,789,012 LONGTOKENNAME). */
 .position-fee-tokens .token-amount {
   min-width: 0;
@@ -400,8 +417,8 @@
   font-size: var(--fs-13);
   font-weight: var(--w-medium);
 }
-/* "Faixa $780.52 – $976.27 · 20.0% · 112 bins" and, on the right, "tudo
-   em ZEC" (out of the range) or the distances to the floor and the top. */
+/* "Faixa 20.0% · 112 bins · bin ativo −345" and, on the right, "43% usada"
+   or, out of the range, "tudo em ZEC". */
 .position-range-text {
   color: var(--muted);
   font: var(--fs-13) var(--font-num);
@@ -418,6 +435,74 @@
 }
 .position-range-side:empty {
   display: none;
+}
+.position-range-side b {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+/* The range as a bar: the floor and the top at its ends, the price where it
+   is now. Above the price it is in the token (what was used), below it in
+   SOL or USDC, in the colours of the bins under it. */
+.position-range-gauge {
+  margin-bottom: var(--s-3);
+}
+.range-gauge-ends {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px var(--s-3);
+  margin-bottom: 7px;
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.range-gauge-ends > span {
+  cursor: help;
+}
+.range-gauge-ends b {
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+}
+.range-gauge-ends small {
+  margin-left: 6px;
+  color: var(--quiet);
+  font-size: inherit;
+}
+.range-gauge-track {
+  position: relative;
+  display: flex;
+  height: 10px;
+}
+.range-gauge-track > span {
+  flex: none;
+  min-width: 0;
+  opacity: 0.35;
+}
+.range-gauge-track > span.is-used {
+  flex: 1 1 0;
+  opacity: 0.9;
+}
+.range-gauge-track > span:first-child {
+  border-radius: 3px 0 0 3px;
+}
+.range-gauge-track > span.is-used {
+  border-radius: 0 3px 3px 0;
+}
+.range-gauge-track > .bin-token {
+  background: var(--side-x);
+}
+.range-gauge-track > .bin-sol {
+  background: var(--side-y);
+}
+.range-gauge-track > i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--deck);
 }
 .position-range-side i {
   display: inline-block;
@@ -822,36 +907,26 @@
   font-size: var(--fs-14);
 }
 
-/* The card's tabs (HawkFi review, package 2): Visão geral (the charts),
+/* The card's tabs: Visão geral (the charts),
    Automações and Detalhes, under the automation line. Every panel stays
    mounted; the one not chosen is hidden. */
 .position-card-tabs {
   flex-wrap: wrap;
   margin-top: var(--s-3);
 }
-/* Visual pass B: the card's tabs read as tabs (a line with the
-   open one underlined, like the page tabs), not as one more box of options
-   beside MC | US$ and the zoom. */
+/* The card's tabs read as tabs (the open one filled, like the page tabs),
+   not as one more box of options beside MC | USD and the zoom: no track. */
 .segmented.position-card-tabs {
   display: flex;
   gap: var(--s-1);
   padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--rule);
-  border-radius: 0;
   background: none;
 }
 .segmented.position-card-tabs button {
-  min-height: 32px;
-  margin-bottom: -1px;
-  padding: 0 var(--s-2);
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-}
-.segmented.position-card-tabs button.active {
-  border-bottom-color: var(--world, var(--brass));
-  background: none;
-  box-shadow: none;
+  min-height: 30px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-ctl);
 }
 .position-card-tabs button.is-attention,
 .position-tab-flag {
@@ -1287,18 +1362,31 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: var(--s-3);
   }
-  .position-card-metrics > div:nth-child(3) {
+  .position-card-metrics.has-two-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .position-card-metrics:not(.has-two-results) > div:nth-child(3),
+  .has-two-results > div:nth-child(4) {
     grid-column: 1 / -1;
     padding: var(--s-3) 0 0;
     border-left: 0;
     border-top: 1px solid var(--rule);
+  }
+  .has-two-results > div:first-child {
+    grid-column: 1 / -1;
+    padding: 0 0 var(--s-3);
+    border-bottom: 1px solid var(--rule);
+  }
+  .has-two-results > div:nth-child(2) {
+    padding-left: 0;
+    border-left: 0;
   }
 }
 @media (max-width: 640px) {
   .position-card {
     padding: var(--s-3);
   }
-  /* Visual pass D (stress test): the heading's bleed follows the card's
+  /* The heading's bleed follows the card's
      padding, or it ran 4px past the card and hid its border. */
   .position-card-heading {
     margin: calc(var(--s-3) * -1) calc(var(--s-3) * -1) 0;
@@ -1313,8 +1401,21 @@
   .position-bin-chart {
     padding: 24px 6px 6px;
   }
-  .position-range-side {
-    margin-left: 0;
+  /* The title and its switch on one line, the range's words under them. */
+  .position-liquidity-heading {
+    gap: 6px var(--s-2);
+  }
+  .position-liquidity-heading > .value-scale-switch {
+    margin-left: auto;
+  }
+  .position-liquidity-heading::after {
+    content: "";
+    flex-basis: 100%;
+    order: 1;
+  }
+  .position-liquidity-heading > .position-range-text,
+  .position-liquidity-heading > .position-range-side {
+    order: 2;
   }
   .follow-limits-grid {
     grid-template-columns: 1fr;
@@ -1716,25 +1817,16 @@ tbody tr.position-row-drawer:hover td {
 }
 
 /* "Gráfico de preço" of the position card (position-price-chart.tsx):
-   candles in gain/loss, the range as a quiet brass band, TP/SL dashed,
-   the price now in the text ink. */
+   candles in gain/loss over their volume, the range as a quiet brass band,
+   TP/SL dashed, the price now in the text ink. Drawn 1:1: every size here
+   is in the screen's pixels. */
 .position-price-chart {
   margin-top: 8px;
   border-top: 1px solid var(--rule);
   padding-top: 6px;
 }
-.position-price-chart > summary {
-  cursor: pointer;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.position-price-chart > summary > span {
   color: var(--muted);
-  font-size: var(--fs-13);
-  font-weight: var(--w-medium);
-}
-.position-price-chart > summary span {
-  color: var(--quiet);
   font-weight: normal;
 }
 .price-chart-controls {
@@ -1743,6 +1835,50 @@ tbody tr.position-row-drawer:hover td {
   gap: 8px;
   justify-content: space-between;
   margin: 4px 0 6px;
+}
+/* A wide card: the bins and the price side by side, so the whole card fits
+   one screen. The bars grow to the price chart's height; a chart closed by
+   hand gives the bins the whole width back. */
+@container position-card (min-width: 1080px) {
+  .position-card-overview:not([hidden]):has(> .position-price-chart[open]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--s-5);
+  }
+  .position-price-chart[open] {
+    margin-top: 0;
+    border-top: 0;
+    padding-top: 0;
+  }
+  .position-card-overview:has(> .position-price-chart[open])
+    > .position-liquidity-details {
+    display: flex;
+    flex-direction: column;
+  }
+  .position-card-overview:has(> .position-price-chart[open])
+    .position-bin-chart {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+  .position-card-overview:has(> .position-price-chart[open])
+    .position-bin-chart:not(.is-zoomed)
+    > .position-bins {
+    flex: 1 1 auto;
+    min-height: 112px;
+  }
+  .position-card-overview:has(> .position-price-chart[open])
+    .position-bin-chart.is-zoomed
+    .position-bins {
+    height: 220px;
+  }
+}
+/* Room for it: the period and the unit on the title's own line. */
+@container position-card (min-width: 640px) {
+  .position-price-chart .price-chart-controls {
+    justify-content: flex-end;
+    margin-top: -33px;
+  }
 }
 .price-chart {
   margin: 0;
@@ -1753,21 +1889,43 @@ tbody tr.position-row-drawer:hover td {
   height: auto;
   touch-action: pan-y;
 }
+.price-chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
+  min-height: 20px;
+  margin: 0 0 4px;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.price-chart-readout b {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+.price-chart-readout b.positive {
+  color: var(--gain);
+}
+.price-chart-readout b.negative {
+  color: var(--loss);
+}
 .price-chart-grid line {
   stroke: var(--rule);
   stroke-width: 1;
+  opacity: 0.6;
 }
-.price-chart-grid text,
+.price-chart-tick,
 .price-chart-time,
-.price-chart-tag {
+.price-chart-tag text {
   fill: var(--quiet);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .price-chart-range {
-  fill: var(--brass-soft);
-  stroke: var(--brass-line);
-  stroke-width: 1;
+  fill: color-mix(in srgb, var(--brass) 4%, transparent);
+}
+.price-chart-candle {
+  shape-rendering: crispEdges;
 }
 .price-chart-candle line {
   stroke-width: 1;
@@ -1775,22 +1933,24 @@ tbody tr.position-row-drawer:hover td {
 .price-chart-candle.is-up line {
   stroke: var(--gain);
 }
-.price-chart-candle.is-up rect {
+.price-chart-candle.is-up rect,
+.price-chart-volume.is-up {
   fill: var(--gain);
 }
 .price-chart-candle.is-down line {
   stroke: var(--loss);
 }
-.price-chart-candle.is-down rect {
+.price-chart-candle.is-down rect,
+.price-chart-volume.is-down {
   fill: var(--loss);
 }
-.price-chart-candle.is-hover rect,
-.price-chart-candle.is-hover line {
-  stroke: var(--text);
-  stroke-width: 1.5;
+/* US$ traded: under the candles, quieter than them. */
+.price-chart-volume {
+  opacity: 0.35;
+  shape-rendering: crispEdges;
 }
 .price-chart-line {
-  stroke-width: 1.5;
+  stroke-width: 1;
 }
 .price-chart-line.is-tp {
   stroke: var(--gain);
@@ -1800,19 +1960,118 @@ tbody tr.position-row-drawer:hover td {
   stroke: var(--loss);
   stroke-dasharray: 5 4;
 }
-.price-chart-line.is-now {
-  stroke: var(--muted);
-  stroke-dasharray: 2 3;
-  stroke-width: 1;
+.price-chart-line.is-average {
+  stroke: var(--text);
+  stroke-dasharray: 9 4;
+  opacity: 0.55;
 }
-.price-chart-tag {
+/* The opening (a dotted line with a ring at its price) and the rebalances
+   (diamonds), over the candles. */
+.price-chart-mark line {
+  stroke: var(--brass);
+  stroke-dasharray: 2 3;
+}
+.price-chart-mark circle {
+  fill: var(--well);
+  stroke: var(--brass);
+  stroke-width: 2;
+}
+.price-chart-mark path {
+  fill: var(--info);
+  stroke: var(--well);
+  stroke-width: 1.5;
+}
+.price-chart-line.is-now {
+  stroke: var(--text);
+  stroke-dasharray: 2 3;
+  opacity: 0.7;
+}
+.price-chart-line.is-edge {
+  stroke: var(--brass-line);
+}
+/* The right axis' tags: a pill each, the price now the only filled one. */
+.price-chart-tag rect {
+  fill: var(--deck-2);
+  stroke: var(--rule-strong);
+}
+.price-chart-tag text {
   fill: var(--text);
 }
+.price-chart-tag.is-now rect {
+  fill: var(--text);
+  stroke: none;
+}
+.price-chart-tag.is-now text {
+  fill: var(--well);
+  font-weight: var(--w-bold);
+}
+.price-chart-tag.is-tp rect {
+  stroke: var(--gain-line);
+}
+.price-chart-tag.is-tp text {
+  fill: var(--gain);
+}
+.price-chart-tag.is-sl rect {
+  stroke: var(--loss-line);
+}
+.price-chart-tag.is-sl text {
+  fill: var(--loss);
+}
+.price-chart-tag.is-average rect {
+  fill: var(--well);
+  stroke: var(--quiet);
+}
+.price-chart-tag.is-average text {
+  fill: var(--text);
+}
+.price-chart-tag.is-edge rect {
+  stroke: var(--brass-line);
+}
+.price-chart-tag.is-edge text {
+  fill: var(--brass);
+}
+.price-chart-cross {
+  pointer-events: none;
+}
+.price-chart-cross > line {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.price-chart-cross .price-chart-tag rect {
+  fill: var(--rule-strong);
+}
 .price-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
   min-height: 20px;
+  margin-top: 2px;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.price-chart-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
   color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font: inherit;
+  cursor: pointer;
+}
+/* Its icon: `.price-chart svg` is the drawing's size. */
+.price-chart-zoom > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.price-chart-zoom:hover {
+  background: var(--deck-2);
+  color: var(--text);
 }
 .price-chart-key {
   display: inline-block;
@@ -1833,21 +2092,37 @@ tbody tr.position-row-drawer:hover td {
 .price-chart-key.is-sl {
   border-top-color: var(--loss);
 }
+.price-chart-key.is-average {
+  border-top-color: var(--quiet);
+}
+.price-chart-key.is-open {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--brass);
+  border-radius: 50%;
+}
+.price-chart-key.is-rebalance {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  background: var(--info);
+  transform: rotate(45deg);
+}
+/* Reading, or nothing to draw: the chart's own height, so the card does not
+   jump when the candles arrive. */
 .price-chart-note {
-  color: var(--quiet);
-  font-size: 12px;
+  display: grid;
+  place-items: center;
+  min-height: 240px;
   margin: 6px 0;
+  border-radius: var(--r-ctl);
+  background: color-mix(in srgb, var(--well) 50%, transparent);
+  color: var(--quiet);
+  font-size: var(--fs-12);
 }
-/* The Nova posição's chart (opening-price-chart.tsx): the range's edges in
-   brass, the pool's liquidity per bin as bars from the right edge (the
+/* The Nova posição's chart (opening-price-chart.tsx): the pool's liquidity
+   per bin as bars from the right edge (the
    quote below the price, the token above, in their side colors). */
-.price-chart-line.is-edge {
-  stroke: var(--brass);
-  stroke-width: 1;
-}
-.price-chart-tag.is-edge {
-  fill: var(--brass);
-}
 .price-chart-depth {
   opacity: 0.45;
 }
@@ -1916,6 +2191,16 @@ tbody tr.position-row-drawer:hover td {
 .position-bin-chart.is-zoomed .position-bin-zoom {
   padding-bottom: 6px;
 }
+/* The whole range in view: the zoom sits between the two edges' labels, on
+   their line, instead of opening an empty row under the bars. */
+@media (min-width: 641px) {
+  .position-bin-chart:not(.is-zoomed) .position-bin-zoom {
+    justify-content: center;
+    width: fit-content;
+    margin: -19px auto 0;
+    padding: 0;
+  }
+}
 .position-bin-zoom .segmented {
   padding: 1px;
 }
@@ -1930,7 +2215,7 @@ tbody tr.position-row-drawer:hover td {
   }
 }
 
-/* Phone (HawkFi review, package 6): the card's actions stay at the foot of
+/* Phone: the card's actions stay at the foot of
    the screen, above the bottom tabs, while the card is in view. In the
    Tabela the card sits in a scroll box and they stay in place. */
 @media (max-width: 640px) {
@@ -1943,6 +2228,15 @@ tbody tr.position-row-drawer:hover td {
     padding: var(--s-3);
     background: var(--deck);
     box-shadow: 0 -8px 16px -12px rgba(0, 0, 0, 0.6);
+  }
+  /* A card only entering the screen shows its name and figures first: a
+     sticky row never climbs past its own margin, and the empty element
+     before it takes that margin back from the layout. */
+  .position-card:not(.is-embedded) > .position-actions-room {
+    margin-bottom: -200px;
+  }
+  .position-card:not(.is-embedded) > .position-card-actions {
+    margin-top: calc(200px + var(--s-3));
   }
   /* The monitor tray's pills (40px + 8px) sit there too: above them. */
   body:has(.floating-monitors > *) .position-card > .position-card-actions {

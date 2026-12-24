@@ -159,7 +159,7 @@ export const DUAL_NO_CAPITAL =
 
 /** An opening of the dual with NO quote token (the token Y, USDC in the dollar
  * world, is 0: a dual of a single token). The dollar world's money checks read
- * the dollars deposited (the USDC, which counts US$ 1) and demand a positive
+ * the dollars deposited (the USDC, which counts $1) and demand a positive
  * amount; here there is none to count, so they have nothing to judge: the
  * world's switches and the dual's guard still apply. */
 export const dualOpensWithoutQuote = (

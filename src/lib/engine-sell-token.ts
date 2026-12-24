@@ -50,7 +50,7 @@ export const SELL_WORLD_UNREADABLE =
 export const SELL_LIVE_DOLLAR_NEEDS_RELEASE =
   "Esse token é de um Auto Grid em dólar ainda ativo: para vender mesmo assim em USDC reenvie com --release. Nada foi vendido.";
 export const SELL_NO_USDC_ACCOUNT =
-  "A carteira não tem conta de USDC e falta SOL para criá-la (aluguel de cerca de 0.002 SOL). Nada foi vendido.";
+  "A carteira não tem conta de USDC e falta SOL para criá-la e pagar as taxas. Nada foi vendido.";
 export type SellTokenRequest = {
   mint: string;
   release: boolean;
@@ -65,7 +65,7 @@ export type SellTokenRequest = {
   sweep?: true;
 };
 /** A sweep's sale into USDC quoted under this is dust: the network fee (in
- * SOL) is worth more. The claim sale's threshold, US$ 0.10. */
+ * SOL) is worth more. The claim sale's threshold, $0.10. */
 export const SELL_DUST_USDC_ATOMIC = CLAIM_DUST_USDC_ATOMIC;
 export type SellTokenResult = {
   ok: boolean;
@@ -389,7 +389,7 @@ export function createSellToken(d: SellTokenDependencies) {
         return {
           ok: false,
           dust: true,
-          message: `Valor pequeno demais: a cotação paga menos de US$ ${(Number(SELL_DUST_USDC_ATOMIC) / 1e6).toFixed(2)} e a taxa de rede vale mais. Nada foi vendido.`,
+          message: `Valor pequeno demais: a cotação paga menos de $${(Number(SELL_DUST_USDC_ATOMIC) / 1e6).toFixed(2)} e a taxa de rede vale mais. Nada foi vendido.`,
         };
       // The last gates, with no await between them and the release.
       if (d.stopping?.()) return refuse("O engine está encerrando.");

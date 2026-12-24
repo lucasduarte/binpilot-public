@@ -1,8 +1,8 @@
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { rpc } from "./meteora";
 
-/** What an address is on the chain, for the panel's "/" search (HawkFi
- * review, package 3): a DLMM pool or position, a token's mint, a wallet, or
+/** What an address is on the chain, for the panel's "/" search:
+ * a DLMM pool or position, a token's mint, a wallet, or
  * something else / nothing. Public chain data only. */
 export type AddressKind =
   | { kind: "pool" }

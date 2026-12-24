@@ -1,6 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { z } from "zod";
-import { indexed, poolClient } from "./meteora";
+import { indexed } from "./meteora";
+import { readPublicPool } from "./public-pool-rpc";
 import { readJson, JsonReadCache } from "./read-json";
 import { serverEnv } from "./runtime-config";
 import { verifiedSolUsd } from "./range-follow-fees";
@@ -223,33 +224,46 @@ const pageCache = new JsonReadCache(
   400,
 );
 const depthCache = new JsonReadCache(
-  async <T>(key: string) => {
-    const [address, inverted] = key.split(":");
-    const client = await poolClient(address);
-    const binStep = client.lbPair.binStep;
-    const span = simulatorDepthSpan(binStep);
-    const { activeBin, bins } = await client.getBinsAroundActiveBin(span, span);
-    return simulatorDepthOf(
-      bins.map((b) => ({
-        binId: b.binId,
-        xAmount: b.xAmount.toString(),
-        yAmount: b.yAmount.toString(),
-        pricePerToken: b.pricePerToken,
-      })),
-      activeBin,
-      {
-        binStep,
-        decimals: {
-          x: client.tokenX.mint.decimals,
-          y: client.tokenY.mint.decimals,
+  async <T>(address: string) =>
+    readPublicPool(address, async (client) => {
+      const inverted = tokenIsInverted({
+        x: { mint: client.lbPair.tokenXMint.toBase58() },
+        y: { mint: client.lbPair.tokenYMint.toBase58() },
+      });
+      const binStep = client.lbPair.binStep;
+      const span = simulatorDepthSpan(binStep);
+      const { activeBin, bins } = await client.getBinsAroundActiveBin(
+        span,
+        span,
+      );
+      const depth = simulatorDepthOf(
+        bins.map((b) => ({
+          binId: b.binId,
+          xAmount: b.xAmount.toString(),
+          yAmount: b.yAmount.toString(),
+          pricePerToken: b.pricePerToken,
+        })),
+        activeBin,
+        {
+          binStep,
+          decimals: {
+            x: client.tokenX.mint.decimals,
+            y: client.tokenY.mint.decimals,
+          },
+          inverted,
         },
-        inverted: inverted === "1",
-      },
-    ) as T;
-  },
+      );
+      return { depth, binStep, inverted } as T;
+    }),
   Date.now,
   50,
 );
+
+const poolBins = (address: string) =>
+  depthCache.get<{ depth: SimDepth; binStep: number; inverted: boolean }>(
+    address,
+    5 * 60_000,
+  );
 
 /** The pool's liquidity per bin around the price, in its quote token (the
  * same read the Simulador uses, cached 5 min): the Nova posição draws it
@@ -258,16 +272,8 @@ export async function simulatorPoolBins(
   rawAddress: string,
 ): Promise<SimDepth & { binStep: number; inverted: boolean }> {
   const address = new PublicKey(rawAddress.trim()).toBase58();
-  const client = await poolClient(address);
-  const inverted = tokenIsInverted({
-    x: { mint: client.lbPair.tokenXMint.toBase58() },
-    y: { mint: client.lbPair.tokenYMint.toBase58() },
-  });
-  const depth = await depthCache.get<SimDepth>(
-    `${address}:${inverted ? 1 : 0}`,
-    5 * 60_000,
-  );
-  return { ...depth, binStep: client.lbPair.binStep, inverted };
+  const { depth, binStep, inverted } = await poolBins(address);
+  return { ...depth, binStep, inverted };
 }
 
 /** Everything a run needs for one pool and period. Throws, in Portuguese,
@@ -292,7 +298,7 @@ export async function simulatorInput(
   const quote = inverted ? raw.token_x : raw.token_y;
   const quoteUsd = quote.price;
   if (!(finite(quoteUsd) && quoteUsd > 0))
-    throw new Error(`Preço em US$ do ${quote.symbol} indisponível agora.`);
+    throw new Error(`Preço em USD do ${quote.symbol} indisponível agora.`);
   const solUsd =
     raw.token_x.address === SOL
       ? raw.token_x.price
@@ -308,7 +314,7 @@ export async function simulatorInput(
   const nowSec = Math.floor(now / 1000);
   const base = serverEnv().METEORA_DATA_URL;
   const pages = simulatorPages(days, nowSec);
-  const [bodies, depth] = await Promise.all([
+  const [bodies, bins] = await Promise.all([
     Promise.all(
       pages.map((page) => {
         const args = new URLSearchParams({
@@ -322,8 +328,10 @@ export async function simulatorInput(
         );
       }),
     ),
-    depthCache.get<SimDepth>(`${address}:${inverted ? 1 : 0}`, 5 * 60_000),
+    poolBins(address),
   ]);
+  if (bins.inverted !== inverted || bins.binStep !== raw.pool_config.bin_step)
+    throw new Error("Os dados dos bins divergem da pool do simulador.");
   const candles = simulatorCandlesOf(bodies, nowSec - days * 86_400);
   if (candles.length < SIM_MIN_CANDLES)
     throw new Error(
@@ -351,7 +359,7 @@ export async function simulatorInput(
       txCost,
     },
     candles,
-    depth,
+    depth: bins.depth,
     days,
     readAt: new Date(now).toISOString(),
   };

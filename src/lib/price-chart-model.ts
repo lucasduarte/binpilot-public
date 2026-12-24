@@ -1,4 +1,5 @@
 import { cardPrice } from "./card-format";
+import { formatNumber } from "./display-format";
 import { binPrice } from "./math";
 import {
   valueScaleLabel,
@@ -23,21 +24,23 @@ export const CANDLE_FRAMES = {
   "4h": { hours: 168, label: "4 h · 7 d" },
 } as const;
 export type CandleFrame = keyof typeof CANDLE_FRAMES;
-/** 6 h of 5-minute candles: the range and the levels read clearly; a
- * longer frame is one tap away. */
-export const DEFAULT_CANDLE_FRAME: CandleFrame = "5m";
+/** Hourly candles over 3 days; the others are one tap
+ * away. */
+export const DEFAULT_CANDLE_FRAME: CandleFrame = "1h";
 export const candleFrame = (raw: string | null | undefined): CandleFrame =>
   raw && Object.hasOwn(CANDLE_FRAMES, raw)
     ? (raw as CandleFrame)
     : DEFAULT_CANDLE_FRAME;
 
-/** One candle in the pool's price (Y per X), `t` in seconds. */
+/** One candle in the pool's price (Y per X), `t` in seconds; `v` is the US$
+ * traded in it, when the API says. */
 export type PoolCandle = {
   t: number;
   o: number;
   h: number;
   l: number;
   c: number;
+  v?: number;
 };
 
 /** "value": the card's scale (market cap or US$, through `marketCap`);
@@ -53,7 +56,24 @@ export type PriceChartInput = {
   mode: PriceChartMode;
   marketCap?: PoolMarketCap;
   levels?: { takeProfitBin?: number; stopLossBin?: number };
+  /** When the position was opened, and the pool's price then when it is on
+   * record. */
+  opened?: { at?: string; price?: number };
+  /** Its finished rebalances (price-chart-marks.ts). */
+  rebalances?: { t: number; bin: number }[];
+  /** The token's average cost, in the quote per whole token
+   * (price-chart-marks.ts averageCostOf). */
+  averageCost?: number;
+  /** What the vertical scale fits. "candles" (the default): the candles and
+   * the price now, and a level only when it is near them; a far one would
+   * flatten the candles into a line, so it is tagged at the edge instead.
+   * "range": the whole range as well (the card's choice until the owner
+   * zooms in). "all": every level too (the Nova posição, whose subject is
+   * the range being chosen). */
+  fit?: PriceChartFit | "all";
 };
+/** What a position's chart shows: its whole range, or its candles close. */
+export type PriceChartFit = "range" | "candles";
 export type ChartCandle = {
   t: number;
   open: number;
@@ -61,16 +81,33 @@ export type ChartCandle = {
   low: number;
   close: number;
   up: boolean;
+  /** US$ traded. */
+  volume?: number;
+};
+/** Something that happened to the position: when, and the price then in the
+ * chart's unit when it is known. */
+export type ChartMark = {
+  kind: "open" | "rebalance";
+  t: number;
+  value?: number;
 };
 export type PriceChartModel = {
   candles: ChartCandle[];
   /** The range, low → high in the chart's unit (an inverted pool flips
    * its edges). */
   range?: { low: number; high: number };
+  /** The range goes past what the candles alone would show: the "range" and
+   * the "candles" fits are two different drawings. */
+  beyond: boolean;
   takeProfit?: number;
   stopLoss?: number;
   now?: number;
-  /** The vertical span drawn: every candle and every line, with a margin. */
+  average?: number;
+  /** The opening and the rebalances, oldest first, those before the first
+   * candle included (the chart draws only the ones within its span). */
+  marks: ChartMark[];
+  /** The vertical span drawn: every candle, the price now and the levels
+   * that fit (`fit`), with a margin. A level outside it is off the chart. */
   low: number;
   high: number;
   /** Words of the unit ("MC", "Preço", "SOL"…), and a value in it (a
@@ -84,6 +121,12 @@ export type PriceChartModel = {
   at: (poolPrice: number) => number | undefined;
 };
 
+/** How far from the candles a level may be and still stretch the scale, in
+ * candle spans: the candles keep at least about half of the height. */
+const LEVEL_REACH = 0.6;
+/** The same around a whole range, which already spends the height. */
+const RANGE_REACH = 0.25;
+
 const positive = (v: number | undefined): v is number =>
   v !== undefined && Number.isFinite(v) && v > 0;
 
@@ -96,6 +139,20 @@ export function priceChartModes(
   if (!marketCap) return ["quote"];
   return pricedInDollars(pool) ? ["value"] : ["value", "quote"];
 }
+
+/** A price in the quote token with the decimals the drawn span needs: in a
+ * pool moving from 1.13 to 1.15 the card's two decimals would write four
+ * different candles alike. */
+const quoteText = (span: number) => {
+  const digits = Math.min(
+    6,
+    Math.max(2, span > 0 ? Math.ceil(-Math.log10(span)) + 2 : 2),
+  );
+  return (value: number) =>
+    value < 0.01
+      ? cardPrice(value)
+      : formatNumber(value, { maximumFractionDigits: digits });
+};
 
 /** The chart of `input`, or undefined when nothing can be drawn (no
  * candle, or a unit that cannot be computed). */
@@ -128,6 +185,7 @@ export function priceChartModel(
       high: Math.max(a, b, open, close),
       low: Math.min(a, b, open, close),
       up: close >= open,
+      ...(c.v !== undefined ? { volume: c.v } : {}),
     });
   }
   if (!candles.length) return undefined;
@@ -144,9 +202,51 @@ export function priceChartModel(
   const stopLoss =
     levels?.stopLossBin !== undefined ? at(levels.stopLossBin) : undefined;
   const now = convert(pool.price);
-  const values = [
+  const { averageCost, opened, rebalances = [] } = input;
+  const average = positive(averageCost)
+    ? convert(inverted ? 1 / averageCost : averageCost)
+    : undefined;
+  const mark = (kind: ChartMark["kind"], t: number, value?: number) => ({
+    kind,
+    t,
+    ...(positive(value) ? { value } : {}),
+  });
+  const openedAt = opened?.at ? Date.parse(opened.at) / 1000 : NaN;
+  const marks = [
+    ...(Number.isFinite(openedAt)
+      ? [
+          mark(
+            "open",
+            openedAt,
+            positive(opened?.price) ? convert(opened.price) : undefined,
+          ),
+        ]
+      : []),
+    ...rebalances.map((r) => mark("rebalance", r.t, at(r.bin))),
+  ].sort((a, b) => a.t - b.t);
+  const traded = [
     ...candles.flatMap((c) => [c.low, c.high]),
-    ...[range?.low, range?.high, takeProfit, stopLoss, now].filter(positive),
+    ...[now].filter(positive),
+  ];
+  const closest = Math.min(...traded);
+  const farthest = Math.max(...traded);
+  const near = (farthest - closest) * LEVEL_REACH;
+  const beyond =
+    !!range && (range.low < closest - near || range.high > farthest + near);
+  const whole = input.fit === "range" && range;
+  const floor = whole ? Math.min(closest, range.low) : closest;
+  const ceiling = whole ? Math.max(farthest, range.high) : farthest;
+  const reach =
+    input.fit === "all"
+      ? Infinity
+      : whole
+        ? (ceiling - floor) * RANGE_REACH
+        : near;
+  const values = [
+    ...traded,
+    ...[range?.low, range?.high, takeProfit, stopLoss, average]
+      .filter(positive)
+      .filter((v) => v >= floor - reach && v <= ceiling + reach),
   ];
   const lowest = Math.min(...values);
   const highest = Math.max(...values);
@@ -159,13 +259,16 @@ export function priceChartModel(
     mode === "value" && marketCap
       ? (value: number) => valueScaleText(value, marketCap.scale)
       : // The unit is said once, in the legend: the tags stay short.
-        (value: number) => cardPrice(value);
+        quoteText(highest - lowest);
   return {
     candles,
     ...(range ? { range } : {}),
+    beyond,
     ...(positive(takeProfit) ? { takeProfit } : {}),
     ...(positive(stopLoss) ? { stopLoss } : {}),
     ...(positive(now) ? { now } : {}),
+    ...(positive(average) ? { average } : {}),
+    marks,
     low: Math.max(lowest - pad, lowest * 0.5),
     high: highest + pad,
     unit,

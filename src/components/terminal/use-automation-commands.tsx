@@ -1,4 +1,5 @@
 "use client";
+import { countOf } from "@/lib/plural";
 import type { AutoGridCommand } from "../auto-grid-control";
 import { AutoGridActivation } from "../auto-grid-activation";
 import {
@@ -351,7 +352,7 @@ export function useAutomationCommands({
         // first one of a range far from the price is not the rule's usual
         // one), and where it leaves the range.
         return rule && command !== "pause"
-          ? `Acompanhamento ativado. Próximo movimento: ${followCardSummary(rule, position.activeId, position.pool.binStep)}. Depois de mover, a faixa fica ${rule.gap} bin(s) abaixo do preço.`
+          ? `Acompanhamento ativado. Próximo movimento: ${followCardSummary(rule, position.activeId, position.pool.binStep)}. Depois de mover, a faixa fica ${countOf(rule.gap, "bin", "bins")} abaixo do preço.`
           : true;
       });
       if (!applied) return;

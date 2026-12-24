@@ -78,8 +78,8 @@ export function meetsVolumeMinimum(
   return volume !== undefined && volume >= minimum;
 }
 
-/** The window's volume against the same length just before it (HawkFi
- * review, package 4), from the index's cumulative windows: 30m against the
+/** The window's volume against the same length just before it,
+ * from the index's cumulative windows: 30m against the
  * 30 min before (1h − 30m), 1h against the hour before (2h − 1h), 2h
  * against the 2 h before (4h − 2h), 4h against the mean 4 h of the 8 h
  * before ((12h − 4h) ÷ 2). There is no 48h window: 12h and 24h say how the

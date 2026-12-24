@@ -18,7 +18,7 @@ export function PoolTokenActions({
   /** With it, a link to the pool on Meteora comes first. */
   poolAddress?: string;
   /** The positions table's pool cell: one row of small chips, the copy
-   *  button reading just "CA" (owner, 12/12: "coloca tudo pequeno"). */
+   *  button reading just "CA". */
   compact?: boolean;
 }) {
   const [copied, setCopied] = useState<string>();

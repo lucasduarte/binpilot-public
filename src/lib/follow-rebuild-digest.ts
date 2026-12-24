@@ -83,6 +83,8 @@ export type RebuildDigestState = {
 };
 type Who = Pick<RebuildDigestState, "wallet" | "pool" | "position" | "quote">;
 
+/** A signed gain in its world, pt-BR: "+0,1 SOL" or, in the dollar world,
+ * "+$1,50" (from the quote's atomic units). */
 const gainText = (atomic: string, quote: Quote = "SOL") =>
   ptSignedAmount(
     new Decimal(atomic)

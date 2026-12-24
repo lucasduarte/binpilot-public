@@ -1,6 +1,5 @@
 import { MAJOR_MINTS, SOL } from "./tokens";
 
-
 export type SolSide = { solSide?: "x" };
 
 export const gridSolSide = (mints: {

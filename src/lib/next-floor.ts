@@ -9,7 +9,6 @@ import { NEXT_FLOOR_MAX_BINS, NEXT_FLOOR_MIN_BINS } from "./next-floor-limits";
 
 export { NEXT_FLOOR_MAX_BINS, NEXT_FLOOR_MIN_BINS };
 
-
 /** Walking up from the bottom, a bin may hold this much more than the one
  * under it and still count as the same ramp (rounding of the deposit and of
  * the swaps that went through it). */

@@ -39,6 +39,13 @@ export const LEDGER_FLOW_HELP =
   "com as taxas de rede. Não é lucro: abrir uma posição tira SOL da " +
   "carteira e fechar devolve.";
 
+/** "+1.25 SOL", "−0.000034 SOL": which way the wallet's SOL moved. */
+export function solFlowText(value: number) {
+  const text = number(Math.abs(value), 6);
+  const sign = text === "0" ? "" : value < 0 ? "−" : "+";
+  return `${sign}${text} SOL`;
+}
+
 /** The CSV of what the table shows (the period and the search). */
 export const ledgerExportPath = (window: string, search: string) =>
   `/api/terminal/export?window=${encodeURIComponent(window)}${search ? `&q=${encodeURIComponent(search)}` : ""}`;
@@ -319,12 +326,14 @@ export function LedgerPage({
                 <tbody>
                   {sortedLedger.map((op) => (
                     <tr key={op.id}>
-                      <td className="mono">
+                      <td className="mono ledger-time">
                         {new Date(op.createdAt).toLocaleDateString(uiLocale())}
                         <small>{time(op.createdAt)}</small>
                       </td>
-                      <td>{uiText(operationName(op))}</td>
-                      <td>
+                      <td className="ledger-operation">
+                        {uiText(operationName(op))}
+                      </td>
+                      <td className="ledger-pool">
                         <div className="pool-cell">
                           <OperationTokens
                             op={op}
@@ -349,17 +358,16 @@ export function LedgerPage({
                           </div>
                         </div>
                       </td>
-                      <td className="mono">
+                      <td className="mono ledger-flow">
                         {uiText(
                           veil(
                             op.events?.length
-                              ? `${number(
+                              ? solFlowText(
                                   op.events.reduce(
                                     (s, e) => s + Number(e.solDelta),
                                     0,
                                   ),
-                                  6,
-                                )} SOL`
+                                )
                               : "—",
                           ),
                         )}
@@ -381,14 +389,14 @@ export function LedgerPage({
                             </small>
                           )}
                       </td>
-                      <td>
+                      <td className="ledger-state">
                         <span
                           className={`badge ${operationStateView(op).tone}`}
                         >
                           {uiText(operationStateView(op).label)}
                         </span>
                       </td>
-                      <td>
+                      <td className="ledger-actions">
                         <button
                           className="button small"
                           onClick={() => resume(op)}

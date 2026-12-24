@@ -417,6 +417,12 @@
 body:has(.floating-monitors > *) .bottom-notices {
   bottom: calc(var(--bottom-notices-edge) + 52px);
 }
+/* Over a dialog the notices come from the top: at the bottom they covered
+   the dialog's own buttons ("Voltar", "Abrir posição"). */
+body:has([aria-modal="true"]) .bottom-notices {
+  top: var(--s-3);
+  bottom: auto;
+}
 
 /* Toast */
 .toast {
@@ -514,21 +520,27 @@ body:has(.modal-backdrop) .floating-monitors {
 .protection-dock.is-idle .monitor-pill > svg:last-child {
   display: none;
 }
-/* On the Scanner table the folded pill sat on the last rows' "Abrir
-   posição" and on the table's scroll bar: there it is only the shield (its
-   colour still tells warning) and shows its text on hover or focus. */
-body:has(.scan-table) .protection-dock:not(.is-open) .monitor-pill {
+/* Folded, the pill sat on what each page has in that corner ("Abrir
+   posição", "Detalhes", "Marcar como lido", a card's figures): everywhere it
+   is only the shield and how many rules there are (its colour still tells
+   warning), and shows its text on hover or focus. */
+.protection-dock:not(.is-open) .monitor-pill {
   min-height: 32px;
   padding: 4px 8px;
 }
-body:has(.scan-table)
-  .protection-dock:not(.is-open)
+.protection-dock:not(.is-open)
   .monitor-pill:not(:hover, :focus-visible)
   > :is(.monitor-pill-text, svg:last-child) {
   display: none;
 }
+.monitor-pill-count {
+  font: var(--w-medium) var(--fs-12) var(--font-num);
+}
+.monitor-pill:is(:hover, :focus-visible) > .monitor-pill-count {
+  display: none;
+}
 
-/* Phone: above the bottom tabs (shell.css, package 6). */
+/* Phone: above the bottom tabs. */
 @media (max-width: 640px) {
   .floating-monitors {
     bottom: calc(var(--s-2) + var(--tabbar-space));

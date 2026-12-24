@@ -5,7 +5,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import { formatNumber } from "@/lib/display-format";
 import type { PnlUnit } from "@/lib/portfolio-performance";
 import {
+  breakdownVerdict,
   performanceBreakdown,
+  VERDICT_MIN_CLOSES,
   type BreakdownGroup,
 } from "@/lib/performance-breakdown";
 import { positionOpenings } from "@/lib/performance-openings";
@@ -47,6 +49,7 @@ export function PerformanceBreakdownView({
   money,
   operations,
   leading,
+  partial = false,
 }: {
   positions: WalletClosedPosition[];
   unit: PnlUnit;
@@ -57,6 +60,8 @@ export function PerformanceBreakdownView({
   operations?: readonly Operation[];
   /** Figures shown first in the same row (Resultado: the averages). */
   leading?: ReactNode;
+  /** Part of the history could not be read. */
+  partial?: boolean;
 }) {
   const openings = useMemo(
     () => (operations ? positionOpenings(operations) : undefined),
@@ -131,6 +136,12 @@ export function PerformanceBreakdownView({
           </tbody>
         </table>
       </div>
+      <p className="breakdown-note">
+        {uiText(
+          `As frases comparam barras com ${VERDICT_MIN_CLOSES} fechamentos ou mais.`,
+        )}
+        {partial && uiText(" Histórico parcial: a leitura pode mudar.")}
+      </p>
       <div className="breakdown-charts">
         {data.groups
           // Nothing recorded by this terminal: no empty chart.
@@ -178,14 +189,20 @@ export function BreakdownChart({
         {uiText(group.title)}
         <span>
           {" "}
-          {uiText("· PnL total em")}{" "}
-          {unit === "sol" ? uiText("SOL") : uiText("US$")}
+          {uiText(`· PnL total em ${unit === "sol" ? "SOL" : "USD"}`)}
           {group.covered !== undefined &&
             uiText(
               ` · ${group.covered} ${group.coveredNote ?? (group.covered === 1 ? "posição aberta pelo bot" : "posições abertas pelo bot")}`,
             )}
         </span>
       </figcaption>
+      <p className="breakdown-verdict">
+        {uiText(
+          breakdownVerdict(group, (pnl) =>
+            hidden ? "••••" : shortAmount(pnl, unit),
+          ),
+        )}
+      </p>
       <div
         className="breakdown-bars"
         style={{

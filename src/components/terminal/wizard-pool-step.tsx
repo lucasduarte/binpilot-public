@@ -1,22 +1,14 @@
 "use client";
 import { uiText } from "@/lib/i18n";
-import {
-  MagnifyingGlass,
-  Check,
-  ArrowClockwise,
-  CaretRight,
-} from "@phosphor-icons/react";
+import { MagnifyingGlass, ArrowClockwise } from "@phosphor-icons/react";
 import { PositionReshape } from "../position-reshape";
 import {
   AutoGridDualChoice,
   AutoGridDualOpening,
 } from "../auto-grid-dual-opening";
 import { AutoGridDualResult } from "../auto-grid-dual-result";
-import { compactUsd } from "@/lib/display-format";
-import { poolVolume } from "@/lib/pool-volume";
 import { TransferHookRiskNotice } from "../transfer-hook-risk";
-import { TokenPair } from "../token-avatar";
-import { number } from "./terminal-helpers";
+import { PoolChoice } from "../pool-choice";
 import type { AutoGridSettings } from "@/lib/auto-grid-policy";
 import type { Action, Operation, Pool, Position, Strategy } from "@/lib/types";
 import type { useAutoGridDual } from "../auto-grid-dual-poll";
@@ -146,35 +138,12 @@ export function WizardPoolStep({
           </label>
           <div className="pool-choices">
             {poolList.map((p) => (
-              <button
+              <PoolChoice
                 key={p.address}
-                className={
-                  selected?.address === p.address
-                    ? "pool-choice selected"
-                    : "pool-choice"
-                }
-                onClick={() => void choosePool(p)}
-              >
-                <TokenPair pool={p} />
-                <span>
-                  <strong>{p.name}</strong>
-                  <small>
-                    {uiText("bs")}
-                    {p.binStep} {uiText("· taxa")} {number(p.fee)}
-                    {uiText("% · TVL")} {uiText(compactUsd(p.tvl))}
-                  </small>
-                </span>
-                <span className="pool-volume">
-                  {/* A missing 24h window is "—", not $0. */}
-                  {uiText(compactUsd(poolVolume(p, "24h")))}
-                  <small>{uiText("volume 24h")}</small>
-                </span>
-                {selected?.address === p.address ? (
-                  <Check size={20} />
-                ) : (
-                  <CaretRight size={17} />
-                )}
-              </button>
+                pool={p}
+                selected={selected?.address === p.address}
+                onPick={() => void choosePool(p)}
+              />
             ))}
             {wizardHidden.length > 0 && (
               <small className="muted pool-choices-note">
@@ -184,39 +153,18 @@ export function WizardPoolStep({
               </small>
             )}
             {wizardHidden.map(({ pool: p, reasons }) => (
-              <button
+              <PoolChoice
                 key={p.address}
-                className={
-                  selected?.address === p.address
-                    ? "pool-choice selected"
-                    : "pool-choice"
-                }
-                onClick={() => void choosePool(p)}
+                pool={p}
+                selected={selected?.address === p.address}
+                onPick={() => void choosePool(p)}
               >
-                <TokenPair pool={p} />
-                <span>
-                  <strong>{p.name}</strong>
-                  <small>
-                    {uiText("bs")}
-                    {p.binStep} {uiText("· taxa")} {number(p.fee)}
-                    {uiText("% · TVL")} {uiText(compactUsd(p.tvl))}
+                {reasons.length > 0 && (
+                  <small className="amber-text">
+                    {uiText(reasons.map((reason) => reason.text).join(" · "))}
                   </small>
-                  {reasons.length > 0 && (
-                    <small className="amber-text">
-                      {uiText(reasons.map((reason) => reason.text).join(" · "))}
-                    </small>
-                  )}
-                </span>
-                <span className="pool-volume">
-                  {uiText(compactUsd(poolVolume(p, "24h")))}
-                  <small>{uiText("volume 24h")}</small>
-                </span>
-                {selected?.address === p.address ? (
-                  <Check size={20} />
-                ) : (
-                  <CaretRight size={17} />
                 )}
-              </button>
+              </PoolChoice>
             ))}
             {query.trim() &&
               !poolsLoading &&

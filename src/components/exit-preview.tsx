@@ -1,4 +1,5 @@
 import { uiText } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { formatNumber } from "@/lib/display-format";
 import { fmtQuoteAmount } from "@/lib/quote";
 import type { ExitPreview as ExitPreviewData } from "@/lib/types";
@@ -36,7 +37,7 @@ export function ZapOutLimitFields({
       </label>
       <label className="field-label">
         {dollar
-          ? uiText("Mínimo em USDC (US$)")
+          ? uiText("Mínimo em USDC (USD)")
           : uiText("Mínimo em SOL (só no Zap Out atômico)")}
         <DecimalTextInput
           {...ZAP_MINIMUM_LIMITS}
@@ -137,10 +138,10 @@ export function ExitPreview({
           {preview.blockedTokens > 0
             ? sellsAnyway
               ? uiText(
-                  `${preview.blockedTokens} token(s) sem rota dentro dos limites agora: serão vendidos depois da retirada com tolerância e impacto maiores, até vender.`,
+                  `${countOf(preview.blockedTokens, "token", "tokens")} sem rota dentro dos limites agora: a venda acontece depois da retirada, com tolerância e impacto maiores, até vender.`,
                 )
               : uiText(
-                  `${preview.blockedTokens} token(s) preservado(s) sem rota dentro dos limites.`,
+                  `${countOf(preview.blockedTokens, "token preservado", "tokens preservados")} sem rota dentro dos limites.`,
                 )
             : ""}{" "}
           {preview.tokens.some((token) => token.keptByOwner)

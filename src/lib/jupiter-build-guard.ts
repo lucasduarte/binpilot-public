@@ -43,8 +43,8 @@ import { SOL } from "./tokens";
  *   its source, the wallet's wSOL account its destination, and arguments
  *   equal to the quote (exact input, quoted output, slippage);
  * - closeAccount of the wallet's wSOL account, to the wallet;
- * - one System transfer of exactly the configured tip to one of Jupiter's
- *   tip accounts, as the last instruction.
+ * - no System transfer in RPC mode. Historical plans require exactly their
+ *   approved tip to a known account, last.
  * Nothing else, and the wallet's ordinary account of the mint sold appears
  * nowhere in the transaction: no instruction can take a token from it.
  * The wallet still signs every leg of the route, so the other writable
@@ -75,7 +75,7 @@ export class BuildLegEffectError extends UnauthorizedBuildError {
     this.accounts = accounts.map((key) => key.toBase58());
   }
 }
-/** tx.jup.ag takes a fixed tip: more than this is never paid. */
+/** Cap for historical plans only. New RPC sends have no tip. */
 export const MAX_BUILD_TIP_LAMPORTS = 1_000_000;
 /** Own accounts of intermediate mints one sale may create. */
 export const MAX_BUILD_EXTRA_ACCOUNTS = 2;
@@ -123,7 +123,7 @@ export function assertBuildSaleInstructions(
     tx.message.header.numRequiredSignatures !== 1 ||
     !tx.message.staticAccountKeys[0]?.equals(wallet) ||
     !Number.isSafeInteger(limits.tipLamports) ||
-    limits.tipLamports <= 0 ||
+    limits.tipLamports < 0 ||
     limits.tipLamports > MAX_BUILD_TIP_LAMPORTS ||
     !Number.isSafeInteger(limits.maxPriorityLamports) ||
     limits.maxPriorityLamports < 0 ||
@@ -216,8 +216,9 @@ export function assertBuildSaleInstructions(
       return;
     }
     if (program.equals(SystemProgram.programId)) {
-      // The tip, and only the tip: last, exact, to a known account.
+      // Historical tip only. Even a zero-value transfer is refused in RPC mode.
       if (
+        limits.tipLamports === 0 ||
         data.length !== 12 ||
         data.readUInt32LE(0) !== 2 ||
         ix.keys.length !== 2 ||
@@ -267,7 +268,12 @@ export function assertBuildSaleInstructions(
     }
     reject(); // any other program
   });
-  if (routes !== 1 || tips !== 1 || limitSeen !== 1 || priceSeen !== 1)
+  if (
+    routes !== 1 ||
+    tips !== (limits.tipLamports > 0 ? 1 : 0) ||
+    limitSeen !== 1 ||
+    priceSeen !== 1
+  )
     reject();
   const fee = localTransactionFee(tx.message);
   if (fee === undefined) reject();
@@ -355,7 +361,7 @@ export async function assertBuildSaleSignable(
  *   the wallet's own account of the mint and one TransferChecked of exactly
  *   `amount` from the temporary account into it; closeAccount of the
  *   temporary account to the wallet.
- * Either may end with the tip of tx.jup.ag, only in its exact form: one
+ * Historical plans may end with an authorized tip, only in its exact form: one
  * System transfer of `tipLamports` (never above the fixed tip) from the
  * wallet to one of Jupiter's accounts, last. Nothing else, in this order,
  * no lookup table, the wallet the only signer. */

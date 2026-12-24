@@ -49,9 +49,10 @@ const TRANSIENT_CODES = new Set([
 ]);
 /** Transport texts of fetch/undici, the provider's own words, this
  * codebase's wrappers of an HTTP failure ("Provedor indisponível (HTTP
- * 503).", "Consulta de dados indisponível (429)."). */
+ * 503).", "Consulta de dados indisponível (429).") and of the rent that
+ * web3.js answers with 0 when the provider refuses it (account-rent.ts). */
 const TRANSIENT_TEXT =
-  /fetch failed|socket hang up|other side closed|premature close|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR_[A-Z_]+|timed out|aborted due to timeout|too many requests|rate.?limit|limitou as consultas|service unavailable|bad gateway|gateway time-?out|node is behind|node is unhealthy|blockhash not found|RPC ocupado|\((HTTP )?(408|429|50[0234])\)|Tempo limite da consulta de dados/i;
+  /fetch failed|socket hang up|other side closed|premature close|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR_[A-Z_]+|timed out|aborted due to timeout|too many requests|rate.?limit|limitou as consultas|service unavailable|bad gateway|gateway time-?out|node is behind|node is unhealthy|blockhash not found|RPC ocupado|Aluguel da conta indisponível|\((HTTP )?(408|429|50[0234])\)|Tempo limite da consulta de dados/i;
 /** A web3.js HTTP failure starts "<status> <text>: ", alone or after its
  * "failed to …: " prefix (case-sensitive: never a log line's number). */
 const HTTP_STATUS = /^(?:[a-z][a-z ]*: )?(408|429|50[0234]) /;

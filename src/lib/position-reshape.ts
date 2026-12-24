@@ -35,9 +35,18 @@ import {
 } from "./sdk";
 import type { Strategy } from "./types";
 import { createReshapeReadScope } from "./reshape-read-scope";
+import { takeReshapeSnapshot } from "./reshape-prefetch";
+import { assertRebalanceLiquidity } from "./dlmm-minimum-liquidity";
 import { reshapeInstructions } from "./reshape-instructions";
-import { SIDES_BELOW_RANGE_MESSAGE } from "./rebalance-now";
-import { PriceMovedDuringBuild } from "./follow-rebalance";
+import {
+  BELOW_FLOOR_LEFTOVER_MESSAGE,
+  belowFloorLeftoverTooBig,
+  SIDES_BELOW_RANGE_MESSAGE,
+} from "./rebalance-now";
+import {
+  BelowFloorLeftoverRefused,
+  PriceMovedDuringBuild,
+} from "./follow-rebalance";
 import { isTransferHookAllowedMint } from "./transfer-hook-allowlist";
 import { assertHookProfilePinned } from "./transfer-hook-allowance";
 
@@ -462,6 +471,7 @@ async function buildReshapeRegion(
   baselines: Map<string, bigint>,
   syncClock: () => void,
   depositsFor?: ReshapeDepositsFor,
+  belowFloorToken?: "x" | "y",
 ) {
   const data = position.positionData;
   const deposits = depositsFor
@@ -522,6 +532,28 @@ async function buildReshapeRegion(
     throw new Error(
       "O valor é pequeno demais para redistribuir neste preset sem retirar um dos ativos.",
     );
+  // A tiny deposit can fail both checks. When the follower would return
+  // too much token to the wallet, its once-per-exit refusal takes priority
+  // over a retryable minimum-liquidity failure. Only a whole, token-only
+  // position qualifies. On a mirrored SOL-TOKEN pair the token is Y.
+  if (
+    (belowFloorToken === "x" &&
+      active < range.minBin &&
+      y.isZero() &&
+      belowFloorLeftoverTooBig(
+        result.actualAmountXWithdrawn.toString(),
+        x.toString(),
+      )) ||
+    (belowFloorToken === "y" &&
+      active > range.maxBin &&
+      x.isZero() &&
+      belowFloorLeftoverTooBig(
+        result.actualAmountYWithdrawn.toString(),
+        y.toString(),
+      ))
+  )
+    throw new BelowFloorLeftoverRefused(BELOW_FLOOR_LEFTOVER_MESSAGE);
+  await assertRebalanceLiquidity(client, data, response);
   const residualX = reshapeResidualTransfer(
     result.actualAmountXWithdrawn,
     feeX,
@@ -631,6 +663,8 @@ export async function buildPositionReshape(
     /** The Auto Grid dual's own shape for the redeposit (see
      * ReshapeDepositsFor); `strategy` stays its label. */
     depositsFor?: ReshapeDepositsFor;
+    /** Token side of a requested Auto Grid redistribution below the floor. */
+    belowFloorToken?: "x" | "y";
   },
   wallet: PublicKey,
 ) {
@@ -650,6 +684,7 @@ export async function buildPositionReshape(
   const feeY = assertSupportedMint(client.tokenY, client.clock?.epoch);
   // getPosition() does not check its lbPair. Authenticate the raw account before
   // deriving any instructions, and retain the complete original range.
+  const snapshot = takeReshapeSnapshot(client, position, wallet);
   const raw = await client.program.account.positionV2.fetch(position.publicKey);
   if (!raw.lbPair.equals(client.pubkey) || !raw.owner.equals(wallet))
     throw new Error("A posição não pertence à pool e à carteira selecionadas.");
@@ -696,7 +731,7 @@ export async function buildPositionReshape(
     mode === "sides"
       ? sideRegions(range, active)
       : selectedReshapeRanges(range, mode, input.selectedRanges);
-  const scope = createReshapeReadScope(client);
+  const scope = createReshapeReadScope(client, snapshot);
   const coverage = getRebalanceBinArrayIndexesAndBitmapCoverage(
     [],
     regions.map((region) => ({
@@ -759,6 +794,7 @@ export async function buildPositionReshape(
       baselines,
       scope.syncClock,
       input.depositsFor,
+      mode === "full" ? input.belowFloorToken : undefined,
     );
   if (mode === "full") {
     const { previewBins, ...built } = await build(range, totalX, totalY);

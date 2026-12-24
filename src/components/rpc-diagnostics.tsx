@@ -5,10 +5,12 @@ import { formatNumber } from "@/lib/display-format";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/terminal-api";
 import type { rpcSchedulerStatus } from "@/lib/rpc-scheduler";
+import type { V1SampleStatus } from "@/lib/transaction-v1-sample";
 type Status = ReturnType<typeof rpcSchedulerStatus>;
 
 export function RpcDiagnostics() {
   const [status, setStatus] = useState<Status>();
+  const [sample, setSample] = useState<V1SampleStatus>();
   const [error, setError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -17,13 +19,14 @@ export function RpcDiagnostics() {
       if (pending || document.hidden || controller.signal.aborted) return;
       pending = true;
       try {
-        const response = await api<{ rpc: Status }>(
+        const response = await api<{ rpc: Status; v1Sample?: V1SampleStatus }>(
           "rpc-status",
           undefined,
           controller.signal,
         );
         if (!controller.signal.aborted) {
           setStatus(response.rpc);
+          setSample(response.v1Sample);
           setError(false);
         }
       } catch {
@@ -90,6 +93,30 @@ export function RpcDiagnostics() {
             </p>
           )}
         </>
+      )}
+      {sample && !error && (
+        <p>
+          <strong>{uiText("Simulações V1 desde o início do motor")}</strong>
+          <br />
+          {uiText(
+            `${sample.simulated} planos simulados · ${sample.failed} indisponíveis · ${sample.skipped} ignorados`,
+          )}
+          {sample.running && uiText(" · simulando")}
+          {sample.simulated > 0 && (
+            <>
+              <br />
+              {uiText(
+                `Média por plano · formato antigo ${formatNumber(
+                  Math.round(sample.planBytes / sample.simulated),
+                )} bytes em ${formatNumber(sample.steps / sample.simulated, {
+                  maximumFractionDigits: 1,
+                })} transações · V1 ${formatNumber(
+                  Math.round(sample.previewBytes / sample.simulated),
+                )} bytes`,
+              )}
+            </>
+          )}
+        </p>
       )}
     </section>
   );

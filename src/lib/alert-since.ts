@@ -10,6 +10,8 @@
  * A signature change (out of range above → below) starts again. An alert
  * absent from a complete list ended and is forgotten. A list still loading
  * changes nothing. */
+
+import { uiLocale } from "./i18n";
 export type SinceEntry = {
   sig: string;
   since: number;
@@ -106,7 +108,7 @@ export function parseSinceState(raw: string | null | undefined): SinceState {
 
 const TIME_ZONE = "America/Sao_Paulo";
 const day = (at: number) =>
-  new Date(at).toLocaleDateString("pt-BR", { timeZone: TIME_ZONE });
+  new Date(at).toLocaleDateString(uiLocale(), { timeZone: TIME_ZONE });
 
 /** "desde 14:32" (began then), "desde antes de 14:32" (already on then);
  * another day's time carries its date ("desde 07/12 14:32"). */
@@ -114,7 +116,7 @@ export function sinceText(
   entry: { since: number; exact: boolean },
   now: number,
 ) {
-  const time = new Date(entry.since).toLocaleTimeString("pt-BR", {
+  const time = new Date(entry.since).toLocaleTimeString(uiLocale(), {
     timeZone: TIME_ZONE,
     hour: "2-digit",
     minute: "2-digit",
@@ -122,12 +124,45 @@ export function sinceText(
   const date =
     day(entry.since) === day(now)
       ? ""
-      : `${new Date(entry.since).toLocaleDateString("pt-BR", {
+      : `${new Date(entry.since).toLocaleDateString(uiLocale(), {
           timeZone: TIME_ZONE,
           day: "2-digit",
           month: "2-digit",
         })} `;
   return `desde ${entry.exact ? "" : "antes de "}${date}${time}`;
+}
+
+/** The heading of a day in a list, newest first: "Hoje", "Ontem", "21/12". */
+export function dayLabel(at: number, now: number) {
+  if (day(at) === day(now)) return "Hoje";
+  if (day(at) === day(now - 86_400_000)) return "Ontem";
+  return new Date(at).toLocaleDateString(uiLocale(), {
+    timeZone: TIME_ZONE,
+    day: "2-digit",
+    month: "2-digit",
+  });
+}
+
+/** `items` (newest first) under their days, the unread ones first in each.
+ * `unread` says which still count as unread: one marked on this visit keeps
+ * its place, so a row never moves away under the finger. */
+export function byDay<T>(
+  items: readonly T[],
+  at: (item: T) => number,
+  unread: (item: T) => boolean,
+  now: number,
+): { label: string; items: T[] }[] {
+  const days: { label: string; items: T[] }[] = [];
+  for (const item of items) {
+    const label = dayLabel(at(item), now);
+    const last = days.at(-1);
+    if (last?.label === label) last.items.push(item);
+    else days.push({ label, items: [item] });
+  }
+  return days.map(({ label, items }) => ({
+    label,
+    items: [...items.filter(unread), ...items.filter((i) => !unread(i))],
+  }));
 }
 
 /** The tooltip of a sinceText. */

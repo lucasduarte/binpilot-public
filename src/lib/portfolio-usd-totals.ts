@@ -29,7 +29,7 @@ export { sortKeyUsd, sortPositionsByUsd } from "./position-order";
 
 /** The dollar world's counterparts of the SOL portfolio aggregations
  * (portfolio-pnl-totals.ts, blue-chip-closed-pnl.ts): the same rules over the
- * USDC-pool positions ONLY, in US$ ("US$ 1.234,56"). Nothing here reads a SOL
+ * USDC-pool positions ONLY, in US$ ("$1.234,56"). Nothing here reads a SOL
  * figure or sums anything of the SOL world, and nothing in the SOL
  * aggregations reads these. A figure that is missing is "—" and a sum over
  * fewer positions than there are is marked "≥", never counted as zero. Pure:
@@ -41,7 +41,7 @@ const known = (value: unknown): value is number =>
 /** "≥ " in front of a lower bound (some position is missing from the sum). */
 const bound = (complete: boolean) => (complete ? "" : "≥ ");
 
-/** "US$ 1.234,56"; "—" when unknown; `signed` adds "+" to a gain. World:
+/** "$1.234,56"; "—" when unknown; `signed` adds "+" to a gain. World:
  * dollar. */
 export function usdText(value: number | undefined, signed = false): string {
   if (!known(value)) return "—";
@@ -53,7 +53,7 @@ export type DepegNote = { price: number };
 
 /** The farthest-from-US$-1 depeg flag among the positions (`quoteDepeg`, set
  * by the position reading when Jupiter prices USDC more than 0.5% away from
- * US$ 1), else undefined. World: dollar. */
+ * $1), else undefined. World: dollar. */
 function worstDepeg(positions: readonly Position[]): DepegNote | undefined {
   let worst: DepegNote | undefined;
   for (const p of positions) {
@@ -72,7 +72,7 @@ const priceText = new Intl.NumberFormat("en-US", {
 /** The warning line of a depegged USDC ("a dollar" is not exactly one). The
  * values stay priced at the real Jupiter price. World: dollar. */
 export function depegWarning(depeg: DepegNote): string {
-  return `USDC cotada a US$ ${priceText.format(depeg.price)}: os valores em dólar usam esse preço.`;
+  return `USDC cotada a $${priceText.format(depeg.price)}: os valores em dólar usam esse preço.`;
 }
 
 export type PortfolioUsdTotals = {
@@ -207,8 +207,8 @@ export type PlacedNowUsdCard = UsdCardBase & {
 };
 
 const PLACED_TITLE =
-  "Agora: liquidez + taxas pendentes das posições abertas em pools de dólar (USDC), em US$. " +
-  "Colocado: aportes externos em US$ (a base do PnL). " +
+  "Agora: liquidez + taxas pendentes das posições abertas em pools de dólar (USDC), em USD. " +
+  "Colocado: aportes externos em USD (a base do PnL). " +
   "Taxas já coletadas estão na carteira e não entram no valor de agora; o PnL soma as duas coisas. " +
   "Este bloco não soma nada em SOL.";
 
@@ -241,7 +241,7 @@ export function placedNowUsdCard(
     lines.push(
       `colocado ${bound(totals.depositsComplete)}${usdText(totals.deposits)} · taxas já coletadas ${usdText(totals.claimed ?? 0)}`,
     );
-  else lines.push("PnL em US$ indisponível");
+  else lines.push("PnL em USD indisponível");
   if (totals.covered && totals.covered < totals.total)
     lines.push(`PnL de ${totals.covered} de ${totals.total} posições`);
   return {
@@ -291,9 +291,9 @@ export type PnlUsdCard = UsdCardBase & {
 };
 
 const PNL_TITLE =
-  "PnL das posições abertas em pools de dólar (USDC), em US$: valor de agora " +
+  "PnL das posições abertas em pools de dólar (USDC), em USD: valor de agora " +
   "mais o que já foi coletado, menos o que foi aportado, nos preços da " +
-  "época de cada movimento. O percentual é sobre os US$ aportados. " +
+  "época de cada movimento. O percentual é sobre os USD aportados. " +
   "Este bloco não soma nada em SOL.";
 
 /** The dollar twin of the open PnL card. World: dollar only. */

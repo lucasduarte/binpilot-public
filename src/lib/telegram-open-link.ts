@@ -11,6 +11,21 @@ import {
   type AutoGridSettings,
 } from "./auto-grid-policy";
 
+/** "Abrir no Telegram": the deep link `https://t.me/<bot>?start=<payload>`
+ * that opens an Auto Grid review, and its strict parser. Pure: no store, no
+ * network.
+ *
+ * A deep link is UNTRUSTED input (anyone can craft one). Only the paired
+ * owner chat is ever served (telegram-bot.ts); even then the payload only
+ * fills the usual opening review, which still needs the owner's confirm
+ * button. Nothing here signs or sends anything.
+ *
+ * Payload: <mode><pool>_<amount>_<width>[_t<trigger>][_n], at most 64
+ * characters of [A-Za-z0-9_-]. `g` is a pool quoted in SOL (amount in
+ * hundredths of SOL), `u` a TOKEN-USDC pool (amount in cents of US$); `a` and
+ * `v` are older forms, read as a plain Auto Grid. A trigger in the old bare
+ * digit format is refused, never guessed. `n` only adds a warning to the
+ * review. */
 
 type OpenLinkBase = {
   mode: "autogrid";
@@ -103,7 +118,7 @@ export function parseOpenLink(
   if (!(hundredths >= 1 && hundredths <= OPEN_LINK_MAX_HUNDREDTHS))
     return fail(
       usdc
-        ? "Quantidade em dólar (US$) inválida no link."
+        ? "Quantidade em dólar (USD) inválida no link."
         : "Quantidade de SOL inválida no link.",
     );
   const widthPercent = Number(rawWidth);

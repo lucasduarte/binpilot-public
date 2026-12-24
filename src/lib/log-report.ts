@@ -2,7 +2,6 @@ import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-
 /** Trails read by default, then the heavy ones (`--all`). */
 export const DEFAULT_LOGS = [
   "telegram.log",

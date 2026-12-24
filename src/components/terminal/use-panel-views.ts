@@ -41,7 +41,6 @@ import { blueChipClosedCard } from "@/lib/blue-chip-closed-pnl";
 import { valueNowCard } from "@/lib/value-now-card";
 import {
   feesToCollectCard,
-  pnlUsdFromSol,
   portfolioPnlTotals,
 } from "@/lib/portfolio-pnl-totals";
 import {
@@ -56,6 +55,7 @@ import { recentClosedPositions } from "@/lib/recent-closed";
 import { performanceSummary } from "@/lib/consolidated-pnl";
 import { hasMissingLedgerEvents } from "@/lib/operation-view";
 import { inLedgerWindow, matchesLedgerSearch } from "@/lib/ledger-filter";
+import { countedPosition, dollarResultSum } from "@/lib/position-unit";
 import type { Operation, Position, RangeFollowRule } from "@/lib/types";
 import type { useAutoGridDual } from "../auto-grid-dual-poll";
 import type { TableSort } from "@/lib/table-sort";
@@ -87,7 +87,7 @@ export function usePanelViews({
   positionFilter,
   positionQuery,
   positionSort,
-  positions,
+  positions: readPositions,
   setKindChoice,
   setKindStored,
   setOpenPositionRow,
@@ -133,6 +133,12 @@ export function usePanelViews({
   walletClosed: ReturnType<typeof useWalletClosedPositions>;
   worldChoice: Quote | undefined;
 }) {
+  // Every sum, tab and list below goes by the unit the owner counts each
+  // position in (position-unit.ts); what is drawn is the position as read.
+  const positions = useMemo(
+    () => readPositions.map(countedPosition),
+    [readPositions],
+  );
   // Every closed position the panel knows (terminal closes + wallet history):
   // Resultado lists them 10 at a time; the card applies its own cutoff.
   const allClosed = recentClosedPositions(
@@ -164,7 +170,7 @@ export function usePanelViews({
   // The SOL price that puts "≈ US$" beside a SOL network cost in the dollar
   // world (a cost-only price; absent: the SOL text alone).
   const dollarSolUsd =
-    dollarPositions.find((p) => p.costSolUsd !== undefined)?.costSolUsd ??
+    positions.find((p) => p.costSolUsd !== undefined)?.costSolUsd ??
     solUsdPrice;
   // The period chosen in Histórico: its numbers follow it; the table, also
   // the search.
@@ -259,14 +265,9 @@ export function usePanelViews({
   );
   const pnlSummary = portfolioPnl(summaryOpen, portfolioLoaded);
   const placedPnlPercent = portfolioPnlTotals(summaryOpen).percent;
-  // The USD PnL is the SOL PnL times the current SOL price (the owner's
-  // rule); only without a SOL figure or a price does it fall back to the sum
-  // of the positions' own USD PnL.
-  const pnlUsdFromSolValue = pnlUsdFromSol(pnlSummary.sol.value, solUsdPrice);
-  const pnlUsdBasis =
-    pnlUsdFromSolValue !== undefined
-      ? { ...pnlSummary.sol, value: pnlUsdFromSolValue, fromSol: true }
-      : { ...pnlSummary.usd, fromSol: false };
+  // Beside it in dollars: the sum of the cards' own "Resultado em $", never
+  // the SOL result converted (position-unit.ts resultPnl).
+  const pnlUsd = dollarResultSum(summarySol).value;
   // APR de taxas and Dentro da faixa: the open tab's positions only (the
   // dollar tabs' twins come with usdStrip below, over the same set).
   const summaryPerformance = performanceSummary(summaryOpen);
@@ -404,8 +405,14 @@ export function usePanelViews({
   }, [positionListing]); // eslint-disable-line react-hooks/exhaustive-deps
   // The open tab's positions (its world and type; "Manuais", "Todas": both
   // worlds').
-  const worldPositions = positionListing.own;
-  const displayedPositions = positionListing.visible;
+  const [worldPositions, displayedPositions] = useMemo(() => {
+    const read = new Map(readPositions.map((p) => [p.address, p]));
+    const asRead = (p: Position) => read.get(p.address) ?? p;
+    return [
+      positionListing.own.map(asRead),
+      positionListing.visible.map(asRead),
+    ];
+  }, [readPositions, positionListing]);
   // The dollar position of an opening the owner just sent opens the dollar
   // panel, once: only an address that was not there when he confirmed it (an
   // Auto Grid rebuild, an older mark, a wallet change or his own click on a
@@ -440,6 +447,7 @@ export function usePanelViews({
     feesCard,
     filteredLedger,
     inRangeSol,
+    kindOf,
     ledgerIncomplete,
     ledgerPending,
     ledgerPeriod,
@@ -450,7 +458,7 @@ export function usePanelViews({
     placedNow,
     placedPnlPercent,
     pnlSummary,
-    pnlUsdBasis,
+    pnlUsd,
     recentClosed,
     showPosition,
     sortedLedger,

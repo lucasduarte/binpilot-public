@@ -7,12 +7,20 @@ import {
 import { IDL } from "@meteora-ag/dlmm";
 import { formatNumber } from "./display-format";
 import { RefusalError } from "./refusal";
-import {
-  BIN_ARRAY_BITMAP_FEE_BN,
-  BIN_ARRAY_FEE_BN,
-  deriveBinArray,
-} from "./sdk";
+import { deriveBinArray } from "./sdk";
+import { estimateRent, BIN_ARRAY_BYTES, BITMAP_BYTES } from "./account-rent";
 
+/** The owner's rule: the bot never creates a bin array, nor
+ * the pool's bitmap extension. Both are accounts of the pool, not of the
+ * position: they record no payer, outlive the position that paid for them,
+ * and whoever closes an empty one keeps its rent,
+ * so it never comes back. Where one exists, using it costs nothing.
+ *
+ * Every builder that could create one refuses here, before any review
+ * (openings and adds, reshapes, the follower's and the Auto Grid's moves,
+ * the Auto Grid's blocks, the venda na rede, pool creation), and the
+ * vault's signing policy refuses it again at signing (signing-policy.ts,
+ * NEW_POOL_ACCOUNT_REASON). */
 
 /** Why "Criar pool" is refused: a new pool has no bin array, so its first
  * position always creates them. */
@@ -30,8 +38,8 @@ export const binArrayOf = (binId: number) =>
 /** Rent the rule spares (lamports): what creating them would cost. */
 export function newPoolAccountRent(binArrays: number, bitmap: boolean) {
   return (
-    BigInt(binArrays) * BigInt(BIN_ARRAY_FEE_BN.toString()) +
-    (bitmap ? BigInt(BIN_ARRAY_BITMAP_FEE_BN.toString()) : 0n)
+    BigInt(binArrays) * BigInt(estimateRent(BIN_ARRAY_BYTES)) +
+    (bitmap ? BigInt(estimateRent(BITMAP_BYTES)) : 0n)
   );
 }
 

@@ -3,7 +3,7 @@ import type { WriteCommand } from "./telegram-commands";
 import { autoGridTransitWarning } from "./auto-grid-policy";
 import { exitSellReviewLines, exitSellRuleRefusal } from "./exit-and-sell";
 import { hasClaimable } from "./claim-sale";
-import { claimReviewLines, pnlText, zapExitMode } from "./telegram-format";
+import { claimReviewLines, pnlBothText, zapExitMode } from "./telegram-format";
 import { tokensStayLine } from "./telegram-menu";
 import { usdText } from "./portfolio-usd-totals";
 import { UserError } from "./telegram-bot-types";
@@ -49,7 +49,7 @@ export async function prepareClose(
     ),
     bot.capOf(position.pool),
   ]);
-  const pnl = pnlText(position);
+  const pnl = pnlBothText(position);
   const mode = zapExitMode(op);
   // A wide Auto Grid left in the middle of a rebalance in blocks: what
   // its earlier blocks handed to the wallet stays there, said first.

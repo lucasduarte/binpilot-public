@@ -1,4 +1,5 @@
 import type { Operation } from "./types";
+import { dlmmError } from "./dlmm-error";
 
 export const MAX_RETRY_SLIPPAGE_BPS = 500;
 
@@ -17,7 +18,7 @@ export function isSlippageFailure(op: Operation, message = "") {
   // that produced these instructions, never as a universal Solana error.
   if (
     ["open", "add", "reshape"].includes(op.input.action) &&
-    /"Custom"\s*:\s*6004\b/.test(errors)
+    dlmmError(errors, 6004)
   )
     return true;
   // DLMM ExceededAmountSlippageTolerance (6003): minimum withdrawal amounts on
@@ -27,7 +28,7 @@ export function isSlippageFailure(op: Operation, message = "") {
     (op.input.action === "reshape" ||
       (["remove", "close"].includes(op.input.action) &&
         !op.details.atomicZap)) &&
-    /"Custom"\s*:\s*6003\b/.test(errors)
+    dlmmError(errors, 6003)
   )
     return true;
   // A plain swap contains only Jupiter instructions: its JSON status error

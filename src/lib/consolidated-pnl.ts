@@ -273,7 +273,7 @@ function aggregate(
           : "ready",
     reason: partial
       ? dollar
-        ? `Cobertura: US$ ${usd.covered}/${members.length}. Valores disponíveis somados; bases incompletas não geram percentual.`
+        ? `Cobertura: USD ${usd.covered}/${members.length}. Valores disponíveis somados; bases incompletas não geram percentual.`
         : `Cobertura: USD ${usd.covered}/${members.length}; SOL ${sol.covered}/${members.length}. Valores disponíveis somados; bases incompletas não geram percentual.`
       : undefined,
     usd: usd.value,

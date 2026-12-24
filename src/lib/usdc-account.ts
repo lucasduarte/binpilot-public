@@ -1,6 +1,7 @@
 /** The wallet's USDC account, read-only: whether it exists and whether the
  * wallet has the SOL a sale into USDC needs to create it (the account's rent
  * is paid in SOL, in the dollar world too). */
+import { accountRent } from "./account-rent";
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { ACCOUNT_SIZE, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { USDC_MINT } from "./quote";
@@ -29,7 +30,7 @@ export async function usdcAccountStatus(
   const [info, solLamports, rentLamports] = await Promise.all([
     connection.getAccountInfo(address, "confirmed"),
     connection.getBalance(owner, "confirmed"),
-    connection.getMinimumBalanceForRentExemption(ACCOUNT_SIZE),
+    accountRent(connection, ACCOUNT_SIZE),
   ]);
   return { exists: !!info, rentLamports, solLamports };
 }

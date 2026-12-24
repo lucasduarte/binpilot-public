@@ -21,6 +21,7 @@ import {
 } from "@solana/spl-token";
 import DLMM, { RebalancePosition } from "./sdk";
 import { rpc, opt, programId } from "./meteora";
+import { buildCheckedMove } from "./dlmm-minimum-liquidity";
 import { reshapeDeposits, reshapeResidualTransfer } from "./position-reshape";
 import { noteMark } from "./operation-log";
 import {
@@ -662,7 +663,9 @@ async function buildRebalance(
         response.simulationResult.actualAmountYDeposited.toString(),
       epoch: epoch?.toString(),
     });
-    const instructions = await client.rebalancePosition(
+    const instructions = await buildCheckedMove(
+      client,
+      position.positionData,
       {
         ...response,
         simulationResult: {

@@ -26,55 +26,44 @@ export function BrandMark({ size = 22 }: { size?: number }) {
     </svg>
   );
 }
-export type InstrumentAccent =
-  | "sky"
-  | "violet"
-  | "brass"
-  | "gain"
-  | "loss"
-  | "warn"
-  | "neutral";
-/** One KPI card: tinted icon chip, label, big value and a short note. */
+/** One KPI card: icon, label, big value and a short note. */
 export function Instrument({
   label,
+  short,
   value,
   sub,
   tone,
   icon,
-  accent,
   card,
 }: {
   label: string;
+  /** The board on a phone: what the tile says in one line, beside its value
+   * (world-panels.css). The whole label stays for a screen reader. */
+  short?: string;
   value: ReactNode;
   sub?: ReactNode;
   tone?: "positive" | "negative" | "warning" | "";
   icon?: ReactNode;
-  accent?: InstrumentAccent;
   /** Which summary card this is (`data-card`, panel-summary.ts
    * SUMMARY_CARDS): every tab draws the same ones. */
   card?: string;
 }) {
-  const resolved: InstrumentAccent =
-    accent ||
-    (tone === "positive"
-      ? "gain"
-      : tone === "negative"
-        ? "loss"
-        : tone === "warning"
-          ? "warn"
-          : "neutral");
   return (
-    <div
-      className={`instrument accent-${resolved}`}
-      {...(card ? { "data-card": card } : {})}
-    >
+    <div className="instrument" {...(card ? { "data-card": card } : {})}>
       <div className="instrument-head">
         {icon && (
           <span className="instrument-icon" aria-hidden="true">
             {icon}
           </span>
         )}
-        <span className="instrument-label">{uiText(label)}</span>
+        <span className={`instrument-label${short ? " has-short" : ""}`}>
+          {uiText(label)}
+        </span>
+        {short && (
+          <span className="instrument-short" aria-hidden="true">
+            {uiText(short)}
+          </span>
+        )}
       </div>
       <strong className={`instrument-value ${tone || ""}`.trim()}>
         {value}

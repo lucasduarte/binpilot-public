@@ -204,7 +204,7 @@ export function totalApr(
     );
   if (!finite(capital) || !(capital > 0) || !finite(days) || !(days > 0))
     return none(
-      `Sem capital médio em ${dollar ? "US$" : "SOL"} para o APR total.`,
+      `Sem capital médio em ${dollar ? "USD" : "SOL"} para o APR total.`,
     );
   if (days < TOTAL_APR_MIN_DAYS)
     return none(

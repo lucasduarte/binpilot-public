@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { createHash } from "node:crypto";
 import {
   PublicKey,
@@ -36,6 +37,7 @@ import type { Operation, PositionExitRule, RangeFollowRule } from "./types";
 import { withRpcExecutionPriority } from "./rpc-scheduler";
 import { InsufficientOperationFunds } from "./operation-funding";
 import { jitoTipTransfer } from "./transaction-delivery";
+import { assertV1Execution, refreshV1Wire } from "./transaction-v1-wire";
 import { advanceZapOut, zapOutAmounts, ZapOutPause } from "./zap-out";
 import { hasIsolatedOpen, isolatedOpen } from "./sale-isolated-state";
 import { keptLines } from "./kept-tokens";
@@ -80,6 +82,7 @@ import {
   atomicZapSigningScope,
 } from "./atomic-zap-expiry";
 import { logSwallowed } from "./diagnostic-log";
+import { reshapeRetryEnabled } from "./reshape-build-retry";
 
 export const maxRenewals = 3;
 /** Signed by "taxas ao sair por cima" (its claim, or the sale of what it
@@ -157,7 +160,12 @@ type Job = {
 };
 /** What a cycle waited on without an answer (recoveryCycle fills it): a
  * signature whose expiry the RPC cannot prove yet, from a node behind. */
-export type RecoveryWaits = { noVerdict?: boolean };
+export type RecoveryWaits = {
+  noVerdict?: boolean;
+  approvedReshapeWire?: string;
+  replannedIntent?: string;
+  claimRetrySignature?: () => boolean;
+};
 const streakMinutes = (streak: TransientStreak) =>
   Math.max(1, Math.round((Date.now() - streak.since) / 60_000));
 const globalState = globalThis as unknown as {
@@ -232,6 +240,7 @@ export function operationIntent(op: Operation) {
   const tipCap =
     op.delivery?.transport === "jito" &&
     op.delivery.tipCapLamports &&
+    op.details.v1Execution !== true &&
     !op.details.atomicZap
       ? BigInt(op.delivery.tipCapLamports)
       : undefined;
@@ -252,10 +261,19 @@ export function operationIntent(op: Operation) {
                 tipCapLamports: op.delivery!.tipCapLamports,
               }
             : op.delivery,
-        messages: op.steps.map((step) => {
+        messages: op.steps.map((step, index) => {
           const tx = VersionedTransaction.deserialize(
             Buffer.from(step.transaction, "base64"),
           );
+          if (index === 0 && op.details.v1Execution === true) {
+            assertV1Execution(op, step.transaction);
+            // Unlike a legacy budget, the native config and the exact tip
+            // are part of the intent. Only lifetime and signatures can vary.
+            return {
+              v1: refreshV1Wire(step.transaction, PublicKey.default.toBase58()),
+            };
+          }
+          if (tx.version === 1) throw new Error("V1 fora do plano autorizado.");
           tx.message.recentBlockhash = "11111111111111111111111111111111";
           if (op.details.optimizedExecution && op.input.action !== "swap") {
             const compute = tx.message.staticAccountKeys.findIndex((key) =>
@@ -650,7 +668,7 @@ export function attentionDetails(
   return [
     first.length > 600 ? `${first.slice(0, 600)}…` : first,
     op.steps.some((step) => step.status === "confirmed")
-      ? `Parcial: ${op.steps.filter((step) => step.status === "confirmed").length} de ${op.steps.length} etapa(s) confirmada(s).`
+      ? `Parcial: ${op.steps.filter((step) => step.status === "confirmed").length} de ${countOf(op.steps.length, "etapa", "etapas")} com confirmação.`
       : "",
     ...leftInWallet(op, buttons),
     ...(buttons ? [attentionFooter(op)].filter(Boolean) : []),
@@ -1050,6 +1068,34 @@ export async function recoveryCycle(
   waits: RecoveryWaits = {},
 ) {
   const noVerdict = () => void (waits.noVerdict = true);
+  async function tryPriceRetry(failed: Operation) {
+    if (!waits.approvedReshapeWire || failed.input.action !== "reshape") return;
+    const { retryCandidate, retryReshape6004, RESHAPE_RETRY_REVIEW } =
+      await import("./reshape-price-recovery");
+    if (
+      !retryCandidate(failed, waits.approvedReshapeWire) ||
+      operationIntent(failed) !== intent
+    )
+      return;
+    const { ReshapeResolutionPending } = await import("./reshape-requote");
+    try {
+      const next = await retryReshape6004(
+        failed,
+        waits.approvedReshapeWire,
+        () => assertVaultUnlocked(grant, wallet),
+      );
+      // This CAS alone may change the intent of the live job. The next
+      // cycle runs the usual preparation, funding and signing checks.
+      waits.replannedIntent = operationIntent(next);
+      return next;
+    } catch (error) {
+      if (error instanceof ReshapeResolutionPending) {
+        if (failed.recovery?.message === error.message) return failed;
+        return setState(failed, "running", error.message);
+      }
+      return setState(failed, "paused", RESHAPE_RETRY_REVIEW);
+    }
+  }
   let op = await get<Operation>("operation", id, wallet);
   if (!op || op.cancelledAt || op.recovery?.state !== "running") return op;
   assertVaultUnlocked(grant, wallet);
@@ -1127,6 +1173,7 @@ export async function recoveryCycle(
   // require finalized resolution before replacement below.
   const freshTail =
     !next.submittedAt && ["signed", "ready"].includes(next.status);
+  const priceRetry = op.details.reshape6004Retry === true;
   if (next.status === "signed") {
     const height = await rpc().getBlockHeight("confirmed");
     if (
@@ -1146,12 +1193,15 @@ export async function recoveryCycle(
         !/BlockhashNotFound|AccountInUse/.test(rejected.error || "") &&
         !isContextLag(rejected.error) &&
         !protectiveLamportRefusal(advanced, rejected)
-      )
+      ) {
+        const retry = await tryPriceRetry(advanced);
+        if (retry) return retry;
         return setState(
           advanced,
           "paused",
           (await pausedByPriceText(advanced)) ?? rejected.error!,
         );
+      }
       return advanced;
     }
   }
@@ -1243,6 +1293,8 @@ export async function recoveryCycle(
       next.failureFinalizedAt = new Date().toISOString();
       if (!(await replace("operation", id, wallet, previous, op)))
         return (await get<Operation>("operation", id, wallet))!;
+      const retry = await tryPriceRetry(op);
+      if (retry) return retry;
       return setState(
         op,
         "paused",
@@ -1261,6 +1313,8 @@ export async function recoveryCycle(
     !/BlockhashNotFound|AccountInUse/.test(next.error || "") &&
     !protectiveLamportRefusal(op, next)
   ) {
+    const retry = await tryPriceRetry(op);
+    if (retry) return retry;
     return setState(
       op,
       "paused",
@@ -1268,6 +1322,18 @@ export async function recoveryCycle(
         "A simulação recusou a operação. Corrija a causa e revise o plano; nenhuma etapa posterior foi enviada.",
     );
   }
+  if (
+    priceRetry &&
+    (next.signature ||
+      !waits.claimRetrySignature ||
+      !reshapeRetryEnabled() ||
+      (await automationPaused(wallet)))
+  )
+    return setState(
+      op,
+      "paused",
+      "Nova tentativa do reshape indisponível ou já utilizada. Revise a posição.",
+    );
   if (op.input.action === "reshape") {
     const { assertStoredReshapeAttemptsResolved, ReshapeResolutionPending } =
       await import("./reshape-requote");
@@ -1293,9 +1359,13 @@ export async function recoveryCycle(
       if (op.cancelledAt || op.status === "completed") return op;
       await assertPositionExitAttemptsResolved(op);
     } catch (error) {
+      const pending = error instanceof PositionExitResolutionPending;
+      // The provider failed (429, timeout): nothing is known about the old
+      // signature. The recovery asks again at its own pace.
+      if (!pending && transientRpcFailure(error)) throw error;
       return setState(
         op,
-        error instanceof PositionExitResolutionPending ? "running" : "paused",
+        pending ? "running" : "paused",
         error instanceof Error
           ? error.message
           : "Não foi possível conferir as tentativas anteriores da saída.",
@@ -1330,9 +1400,12 @@ export async function recoveryCycle(
     const tx = VersionedTransaction.deserialize(
       Buffer.from(step.transaction, "base64"),
     );
-    step.transaction = Buffer.from(
-      new VersionedTransaction(tx.message).serialize(),
-    ).toString("base64");
+    step.transaction =
+      tx.version === 1
+        ? refreshV1Wire(step.transaction, tx.message.recentBlockhash)
+        : Buffer.from(
+            new VersionedTransaction(tx.message).serialize(),
+          ).toString("base64");
   }
   op.recovery = {
     state: "running",
@@ -1347,7 +1420,8 @@ export async function recoveryCycle(
   let prepared: Operation;
   try {
     prepared = await prepareOpeningBatch(id, wallet, {
-      deferChecksUntilSigned: true,
+      vaultSigner: true,
+      deferChecksUntilSigned: !priceRetry,
     });
   } catch (error) {
     if (!(error instanceof SimulationRejected)) throw error;
@@ -1379,6 +1453,33 @@ export async function recoveryCycle(
       "paused",
       "Pausa global das automações ativa. Revise e retome a operação quando desativar a pausa.",
     );
+  if (priceRetry) {
+    const { sameRetryCost, RESHAPE_RETRY_REVIEW } = await import(
+      "./reshape-price-recovery"
+    );
+    if (
+      !reshapeRetryEnabled() ||
+      (await automationPaused(wallet)) ||
+      prepared.cancelledAt ||
+      prepared.recovery?.state !== "running" ||
+      prepared.previousAttempts?.length !== 1 ||
+      prepared.steps.length !== 1 ||
+      prepared.delivery?.tipLamports !== prepared.details.reshape6004Tip ||
+      !sameRetryCost(prepared.previousAttempts[0], prepared.steps[0])
+    )
+      return setState(prepared, "paused", RESHAPE_RETRY_REVIEW);
+    const latest = await get<Operation>("operation", id, wallet);
+    if (
+      !latest ||
+      latest.cancelledAt ||
+      latest.recovery?.state !== "running" ||
+      latest.steps[0]?.transaction !== prepared.steps[0].transaction
+    )
+      return latest;
+    assertVaultUnlocked(grant, wallet);
+    if (!waits.claimRetrySignature?.())
+      return setState(prepared, "paused", RESHAPE_RETRY_REVIEW);
+  }
   const signed = await signVaultTransactions(
     grant,
     wallet,
@@ -1387,7 +1488,9 @@ export async function recoveryCycle(
     // An atomic Zap Out's only transaction (atomic-zap.ts composed its
     // swap leg under the Jupiter route checks or the DLMM route guard),
     // its Zap held to that route.
-    atomicZapSigningScope(prepared),
+    prepared.details.v1Execution === true
+      ? { v1Operation: prepared }
+      : atomicZapSigningScope(prepared),
   );
   assertVaultUnlocked(grant, wallet);
   return submitOpeningBatch(id, wallet, signed, true, {
@@ -1395,7 +1498,11 @@ export async function recoveryCycle(
     signMs: Math.round(performance.now() - signStarted),
   });
 }
-export async function startRecovery(op: Operation, grant: string) {
+export async function startRecovery(
+  op: Operation,
+  grant: string,
+  approvedReshapeWire?: string,
+) {
   op = (await get<Operation>("operation", op.id, op.wallet)) || op;
   if (
     !grant ||
@@ -1420,6 +1527,9 @@ export async function startRecovery(op: Operation, grant: string) {
     errors: 0,
   };
   jobs.set(op.id, job);
+  // Only this job can spend the approval, once, after its own successful
+  // CAS. A restart can observe a signed retry but cannot sign an unsigned one.
+  let promotedIntent: string | undefined;
   let busy = false,
     wakeRequested = false;
   registerExecutionWake(op.id, () => {
@@ -1528,7 +1638,18 @@ export async function startRecovery(op: Operation, grant: string) {
     }
     await refreshLiveness(op.id, job);
     try {
-      const waits: RecoveryWaits = {};
+      const waits: RecoveryWaits = { approvedReshapeWire };
+      if (promotedIntent === job.intent)
+        waits.claimRetrySignature = () => {
+          if (
+            jobs.get(op.id) !== job ||
+            promotedIntent !== job.intent ||
+            Date.now() > job.until
+          )
+            return false;
+          promotedIntent = undefined;
+          return true;
+        };
       const result = await recoveryCycle(
         op.id,
         job.wallet,
@@ -1536,6 +1657,10 @@ export async function startRecovery(op: Operation, grant: string) {
         job.intent,
         waits,
       );
+      if (waits.replannedIntent) {
+        job.intent = promotedIntent = waits.replannedIntent;
+        approvedReshapeWire = undefined;
+      }
       job.errors = 0;
       job.transient = undefined;
       job.lag = waits.noVerdict

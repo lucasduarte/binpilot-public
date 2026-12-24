@@ -93,7 +93,7 @@ export const QUOTE_MAX = 64;
 export const TPSL_HINT =
   "Envie TP e SL em %, ex.: <code>30 15</code> (use - para pular).";
 export const SOL_HINT = "Envie o valor em SOL, ex.: 0.3";
-export const USD_HINT = "Envie o valor em US$ (USDC), ex.: 10";
+export const USD_HINT = "Envie o valor em USD (USDC), ex.: 10";
 export const BAD_VALUE = "Valor inválido.";
 /** "✏️ Digitar taxa" (Ajustes → TP/SL): the bounds are the engine's own
  * (exitTriggerConfigSchema: 0 to 1,000,000 lamports). */

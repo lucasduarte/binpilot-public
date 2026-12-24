@@ -17,11 +17,20 @@ import {
   exitDistanceMessage,
 } from "@/lib/exit-distance";
 import { cardNumber } from "@/lib/card-format";
+import {
+  valueScaleLabel,
+  valueScaleText,
+  type ValueScale,
+} from "@/lib/market-cap-scale";
 import { serviceStatus } from "@/lib/service-status";
 import { rulePnlPercent } from "@/lib/position-pnl-display";
 import type { Pool, Position, ServicesSnapshot } from "@/lib/types";
 import { RulePairLabel } from "./token-avatar";
 import { usePoll, type Poll } from "./shared-poll";
+
+/** "MC $2M": a level of the token's price as it was saved. */
+const levelTargetText = (value: number | undefined, scale: ValueScale = "mc") =>
+  `${valueScaleLabel(scale)} ${valueScaleText(value, scale)}`;
 
 export function ProtectionDock({
   services,
@@ -147,6 +156,11 @@ export function ProtectionDockView({
         aria-controls={minimized ? undefined : "protection-dock-panel"}
       >
         <ShieldCheck size={16} aria-hidden="true" />
+        {minimized && rules.length > 0 && (
+          <b className="monitor-pill-count" aria-hidden="true">
+            {rules.length}
+          </b>
+        )}
         <span className="monitor-pill-text">
           <strong>{uiText("TP / SL")}</strong>
           <small>{uiText(summary)}</small>
@@ -264,6 +278,28 @@ export function ProtectionDockView({
                                 )
                               : uiText("Aguardando leitura")}
                         </small>
+                      </span>
+                    )}
+                    {rule.config.levels?.takeProfitBin !== undefined && (
+                      <span className="positive">
+                        {uiText(
+                          `TP ${levelTargetText(
+                            rule.config.levels.takeProfitValue,
+                            rule.config.levels.scale,
+                          )}`,
+                        )}
+                        <small>{uiText("Por nível de preço")}</small>
+                      </span>
+                    )}
+                    {rule.config.levels?.stopLossBin !== undefined && (
+                      <span className="negative">
+                        {uiText(
+                          `SL ${levelTargetText(
+                            rule.config.levels.stopLossValue,
+                            rule.config.levels.scale,
+                          )}`,
+                        )}
+                        <small>{uiText("Por nível de preço")}</small>
                       </span>
                     )}
                     {rule.config.trailing && (

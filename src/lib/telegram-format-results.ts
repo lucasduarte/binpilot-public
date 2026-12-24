@@ -157,7 +157,7 @@ export function claimReviewLines(
     const symbol = symbolOf(row.mint, row.symbol);
     if (row.kind === "sell")
       lines.push(
-        `💱 Vende ${symbol} → ~${amount(Number(row.expectedSol))} (mín. ${amount(Number(row.minimumSol)).replace(dollar ? "US$ " : " SOL", "")})`,
+        `💱 Vende ${symbol} → ~${amount(Number(row.expectedSol))} (mín. ${amount(Number(row.minimumSol)).replace(dollar ? "$" : " SOL", "")})`,
       );
     else if (row.kind === "keep")
       lines.push(
@@ -293,7 +293,7 @@ export function receivedSol(op: Operation, children: Operation[] = []) {
   }
   return total;
 }
-/** "+US$ 3,90" / "−US$ 0,50": a signed dollar amount. */
+/** "+$3,90" / "−$0,50": a signed dollar amount. */
 const usdSigned = (value: number) =>
   `${value > 0 ? "+" : ""}${fmtQuoteAmount("USDC", value)}`;
 /** US$ (USDC) a dollar-world operation brought to the wallet, from its

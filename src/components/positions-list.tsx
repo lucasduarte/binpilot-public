@@ -1,12 +1,16 @@
 "use client";
 import { uiText } from "@/lib/i18n";
+import { positionIn } from "@/lib/position-unit";
+import { useEffect, useState } from "react";
 import { POSITION_SORTS, type PositionSort } from "@/lib/dashboard";
 import {
   nextPositionSort,
   positionColumnOf,
+  POSITION_COLUMNS,
   POSITION_COLUMN_LABELS,
   type PositionColumn,
 } from "@/lib/position-table-sort";
+import { parseColumnPreset, type ColumnPreset } from "@/lib/scanner-columns";
 import { SortHeader } from "./sort-header";
 import { cardAmount, cardSol } from "@/lib/card-format";
 import { compactPercent, formatNumber } from "@/lib/display-format";
@@ -54,9 +58,7 @@ export function PositionSortSelect({
         .filter(([id]) => !mixed || id !== "value" || value === "value")
         .map(([id, label]) => (
           <option key={id} value={id}>
-            {mixed && id === "sol"
-              ? uiText("Maior valor (US$)")
-              : uiText(label)}
+            {uiText(mixed && id === "sol" ? "Maior valor (USD)" : label)}
           </option>
         ))}
       {column && (
@@ -70,108 +72,127 @@ export function PositionSortSelect({
   );
 }
 
+const NUMBER_COLUMNS: readonly PositionColumn[] = [
+  "fees",
+  "capital",
+  "pnl",
+  "aprTotal",
+  "yield",
+  "apr",
+  "farmed",
+];
+
 /** Header row of the positions table: every data column sorts on click,
- * through the same state as the dropdown above (nextPositionSort). */
+ * through the same state as the dropdown above (nextPositionSort). `columns`:
+ * the ones shown (visiblePositionColumns), all by default. */
 export function PositionTableHead({
   sort,
   onSort,
+  columns = POSITION_COLUMNS,
 }: {
   sort: PositionSort;
   onSort: (sort: PositionSort) => void;
+  columns?: readonly PositionColumn[];
 }) {
   const shown = positionColumnOf(sort);
-  const head = (column: PositionColumn, label: string, title?: string) => (
-    <SortHeader
-      column={column}
-      sort={shown}
-      onSort={(key) => onSort(nextPositionSort(sort, key))}
-      title={uiText(title)}
-    >
-      {uiText(label)}
-    </SortHeader>
-  );
+  const head = (column: PositionColumn, label: string, title?: string) =>
+    columns.includes(column) && (
+      <SortHeader
+        column={column}
+        sort={shown}
+        onSort={(key) => onSort(nextPositionSort(sort, key))}
+        title={title}
+        className={NUMBER_COLUMNS.includes(column) ? "num" : undefined}
+      >
+        {uiText(label)}
+      </SortHeader>
+    );
   return (
     <thead>
       <tr>
-        {uiText(head("pool", "Pool / posição"))}
-        {uiText(
-          head(
-            "age",
-            "Idade",
-            "Há quanto tempo a pool foi criada (e a posição aberta). Ordena pela idade da posição.",
-          ),
+        {head("pool", "Pool / posição")}
+        {head(
+          "age",
+          "Idade",
+          "Há quanto tempo a pool foi criada (e a posição aberta). Ordena pela idade da posição.",
         )}
-        {uiText(
-          head(
-            "range",
-            "Faixa",
-            "Ordena pela distância do preço atual até a borda mais próxima da faixa, em %; fora da faixa conta como negativa (as que estão saindo vêm primeiro).",
-          ),
+        {head(
+          "range",
+          "Faixa",
+          "Ordena pela distância do preço atual até a borda mais próxima da faixa, em %; fora da faixa conta como negativa (as que estão saindo vêm primeiro).",
         )}
-        {uiText(
-          head(
-            "composition",
-            "Composição",
-            "Ordena pela parte do token (o lado que não é SOL/US$) no valor da posição, ao preço da pool.",
-          ),
+        {head(
+          "composition",
+          "Composição",
+          "Ordena pela parte do token (o lado que não é SOL/USD) no valor da posição, ao preço da pool.",
         )}
-        {uiText(
-          head(
-            "fees",
-            "Taxas a coletar",
-            "Ordena pelas taxas a coletar em US$",
-          ),
+        {head("fees", "Taxas a coletar", "Ordena pelas taxas a coletar em USD")}
+        {head(
+          "capital",
+          "Valor agora",
+          "Pool + taxas a coletar + taxas já coletadas + saques/sobras já devolvidos: a mesma soma do Telegram (colocado + PnL). Ordena pelo valor em USD.",
         )}
-        {uiText(
-          head(
-            "capital",
-            "Valor agora",
-            "Pool + taxas a coletar + taxas já coletadas + saques/sobras já devolvidos: a mesma soma do Telegram (colocado + PnL). Ordena pelo valor em US$.",
-          ),
+        {head("pnl", "PnL USD / SOL", "Ordena pelo PnL em USD")}
+        {head(
+          "aprTotal",
+          "APR total",
+          "Resultado inteiro desde a abertura, anualizado: taxas + ganho ou perda de preço (o que os reshapes realizaram entra aqui), sobre o capital médio. Em SOL (USD nas pools em dólar).",
         )}
-        {uiText(head("pnl", "PnL USD / SOL", "Ordena pelo PnL em US$"))}
-        {uiText(
-          head(
-            "aprTotal",
-            "APR total",
-            "Resultado inteiro desde a abertura, anualizado: taxas + ganho ou perda de preço (o que os reshapes realizaram entra aqui), sobre o capital médio. Em SOL (US$ nas pools em dólar).",
-          ),
+        {head(
+          "yield",
+          "Rendeu 24h",
+          "Quanto o resultado inteiro (taxas + preço) mudou nas últimas 24 h, em % do capital, sem anualizar. Pode ser negativo.",
         )}
-        {uiText(
-          head(
-            "yield",
-            "Rendeu 24h",
-            "Quanto o resultado inteiro (taxas + preço) mudou nas últimas 24 h, em % do capital, sem anualizar. Pode ser negativo.",
-          ),
+        {head(
+          "apr",
+          "APR taxas",
+          "APR só das taxas desde a abertura (ordena pelo de USD)",
         )}
-        {uiText(
-          head(
-            "apr",
-            "APR taxas",
-            "APR só das taxas desde a abertura (ordena pelo de US$)",
-          ),
+        {head(
+          "farmed",
+          "Farmou 24h",
+          "Taxas que a posição rendeu nas últimas 24 h, em % do capital (sem anualizar). Ordena pelo de USD.",
         )}
-        {uiText(
-          head(
-            "farmed",
-            "Farmou 24h",
-            "Taxas que a posição rendeu nas últimas 24 h, em % do capital (sem anualizar). Ordena pelo de US$.",
-          ),
-        )}
-        {uiText(head("state", "Estado", "Ordena por Fora da faixa / Na faixa"))}
+        {head("state", "Estado", "Ordena por Fora da faixa / Na faixa")}
         <th />
       </tr>
     </thead>
   );
 }
 
+/** "Essencial | Completo" of the table: this browser's last choice. */
+const POSITION_COLUMNS_KEY = "binpilot-community:position-columns";
+export function usePositionColumnPreset() {
+  const [preset, setPreset] = useState<ColumnPreset>("essential");
+  useEffect(() => {
+    try {
+      setPreset(parseColumnPreset(localStorage.getItem(POSITION_COLUMNS_KEY)));
+    } catch {
+      /* No storage: Essencial. */
+    }
+  }, []);
+  const choose = (next: ColumnPreset) => {
+    setPreset(next);
+    try {
+      localStorage.setItem(POSITION_COLUMNS_KEY, next);
+    } catch {
+      /* It still changes for this visit. */
+    }
+  };
+  return [preset, choose] as const;
+}
+
 export const POSITION_VIEW_KEY = "binpilot-community:position-view";
 export type PositionView = "cards" | "table";
 export const parsePositionView = (value: unknown): PositionView =>
   value === "table" ? "table" : "cards";
-/** The view before the owner picks one: the table from three positions up. */
-export const defaultPositionView = (positions: number): PositionView =>
-  positions >= 3 ? "table" : "cards";
+/** The view before the owner picks one: the table from three positions up.
+ * A phone or a tablet (`narrow`) starts on the cards: there most of the
+ * table's columns are off the screen, to the side. */
+export const defaultPositionView = (
+  positions: number,
+  narrow = false,
+): PositionView => (positions >= 3 && !narrow ? "table" : "cards");
 
 // Same threshold as feeEarned24h (kept local: that module pulls decimal.js).
 const FULL_DAY_MS = 24 * 3_600_000 - 10 * 60_000;
@@ -192,16 +213,19 @@ export function PositionCapitalCell({
 }) {
   const veil = (value: string) => (hidden ? "••••••" : value);
   const dollar = positionWorld(position) === "USDC";
-  const usd = positionCapital(position, "usd");
+  // Each unit's own sum (position-unit.ts), as in the position's card.
+  const usd = positionCapital(positionIn(position, "usd"), "usd");
   const sol = dollar ? undefined : positionCapital(position, "sol");
   const main = usd ?? sol;
   return (
     <td
       className="mono"
-      title={main ? uiText(capitalTitle(main, dollar, hidden)) : undefined}
+      title={
+        main ? uiText(capitalTitle(main, main === usd, hidden)) : undefined
+      }
     >
       <span>
-        {uiText(veil(usd ? capitalAmount(usd.total, "usd", dollar) : "—"))}
+        {uiText(veil(usd ? capitalAmount(usd.total, "usd", true) : "—"))}
       </span>
       <small>
         {uiText(
@@ -240,7 +264,7 @@ export function PositionPnlCell({
         className="mono"
         title={uiText(
           pnl?.reason ||
-            "Em US$: valor atual + taxas e recompensas pendentes + resgates e coletas históricos − aportes históricos, nos preços da época de cada movimento. Exclui custos de rede e aluguel (que são em SOL).",
+            "Em USD: valor atual + taxas e recompensas pendentes + resgates e coletas históricos − aportes históricos, nos preços da época de cada movimento. Exclui custos de rede e aluguel (que são em SOL).",
         )}
       >
         <span className={tone(pnl?.usd)}>
@@ -262,7 +286,7 @@ export function PositionPnlCell({
       className="mono"
       title={uiText(
         pnl?.reason ||
-          "Em SOL: valor atual + taxas e recompensas pendentes + resgates e coletas históricos − aportes históricos. Em USD: esse resultado em SOL × o preço do SOL agora, com o mesmo percentual. Exclui custos de rede e aluguel.",
+          "Em SOL: valor atual + taxas e recompensas pendentes + resgates e coletas históricos − aportes históricos. Em USD: a mesma conta em dólares, cada aporte e cada saída ao preço do dia. Exclui custos de rede e aluguel.",
       )}
     >
       <span className={tone(pnl?.usd)}>
@@ -352,7 +376,7 @@ export function PositionRangeCell({
       {range && formatRangeWidth(p, range) && (
         <small className="range-width">
           {" "}
-          · {uiText(formatRangeWidth(p, range))}
+          {uiText(formatRangeWidth(p, range))}
         </small>
       )}
       <div className="range-track">
@@ -403,9 +427,11 @@ export function yieldPercent(value?: number) {
 export function PositionTotalCells({
   position: p,
   hidden,
+  columns = POSITION_COLUMNS,
 }: {
   position: Position;
   hidden: boolean;
+  columns?: readonly PositionColumn[];
 }) {
   const total = p.performance?.totalApr,
     day = p.performance?.totalEarned24h;
@@ -431,28 +457,32 @@ export function PositionTotalCells({
       : day?.reason;
   return (
     <>
-      <td className="mono" title={uiText(noApr)}>
-        <span className={hidden ? "" : tone(apr)}>
-          {uiText(veil(compactPercent(apr)))}
-        </span>
-        {apr !== undefined && (
-          <small>{dollar ? uiText("em US$") : uiText("em SOL")}</small>
-        )}
-      </td>
-      <td className="mono" title={uiText(noDay)}>
-        <span className={hidden ? "" : tone(pct)}>
-          {uiText(veil(yieldPercent(pct)))}
-        </span>
-        {gain !== undefined && (
-          <small>
-            {uiText(
-              veil(
-                `${dollar ? quoteSigned("USDC", gain) : cardSol(gain, true)}${short}`,
-              ),
-            )}
-          </small>
-        )}
-      </td>
+      {columns.includes("aprTotal") && (
+        <td className="mono" title={uiText(noApr)}>
+          <span className={hidden ? "" : tone(apr)}>
+            {uiText(veil(compactPercent(apr)))}
+          </span>
+          {apr !== undefined && (
+            <small>{uiText(dollar ? "em USD" : "em SOL")}</small>
+          )}
+        </td>
+      )}
+      {columns.includes("yield") && (
+        <td className="mono" title={uiText(noDay)}>
+          <span className={hidden ? "" : tone(pct)}>
+            {uiText(veil(yieldPercent(pct)))}
+          </span>
+          {gain !== undefined && (
+            <small>
+              {uiText(
+                veil(
+                  `${dollar ? quoteSigned("USDC", gain) : cardSol(gain, true)}${short}`,
+                ),
+              )}
+            </small>
+          )}
+        </td>
+      )}
     </>
   );
 }
@@ -464,10 +494,14 @@ export function PositionTotalCells({
 export function PositionAprCells({
   position: p,
   hidden,
+  columns = POSITION_COLUMNS,
 }: {
   position: Position;
   hidden: boolean;
+  columns?: readonly PositionColumn[];
 }) {
+  const showApr = columns.includes("apr"),
+    showFarmed = columns.includes("farmed");
   const total = p.performance?.feeApr,
     day = p.performance?.feeEarned24h;
   const veil = (value: string) => (hidden ? "••••" : value);
@@ -491,19 +525,23 @@ export function PositionAprCells({
         : "";
     return (
       <>
-        <td className="mono" title={uiText(noTotalUsd)}>
-          <span>{uiText(veil(compactPercent(total?.usd)))}</span>
-        </td>
-        <td className="mono" title={uiText(noDayUsd)}>
-          <span>{uiText(veil(farmedPercent(day?.usd)))}</span>
-          {day?.incomeUsd !== undefined && (
-            <small>
-              {uiText(
-                veil(`${fmtQuoteAmount("USDC", day.incomeUsd)}${shortUsd}`),
-              )}
-            </small>
-          )}
-        </td>
+        {showApr && (
+          <td className="mono" title={uiText(noTotalUsd)}>
+            <span>{uiText(veil(compactPercent(total?.usd)))}</span>
+          </td>
+        )}
+        {showFarmed && (
+          <td className="mono" title={uiText(noDayUsd)}>
+            <span>{uiText(veil(farmedPercent(day?.usd)))}</span>
+            {day?.incomeUsd !== undefined && (
+              <small>
+                {uiText(
+                  veil(`${fmtQuoteAmount("USDC", day.incomeUsd)}${shortUsd}`),
+                )}
+              </small>
+            )}
+          </td>
+        )}
       </>
     );
   }
@@ -533,31 +571,35 @@ export function PositionAprCells({
       : `${cardAmount(day?.incomeUsd, "usd")} · ${cardSol(day?.incomeSol)}${short}`;
   return (
     <>
-      <td className="mono" title={uiText(noTotal)}>
-        <span>{uiText(veil(compactPercent(total?.usd)))}</span>
-        <small>
-          {uiText(
-            veil(
-              total?.sol === undefined
-                ? "— SOL"
-                : `${compactPercent(total.sol)} SOL`,
-            ),
-          )}
-        </small>
-      </td>
-      <td className="mono" title={uiText(noDay)}>
-        <span>{uiText(veil(farmedPercent(day?.usd)))}</span>
-        <small>
-          {uiText(
-            veil(
-              day?.sol === undefined
-                ? "— SOL"
-                : `${farmedPercent(day.sol)} SOL`,
-            ),
-          )}
-        </small>
-        {gained && <small>{uiText(veil(gained))}</small>}
-      </td>
+      {showApr && (
+        <td className="mono" title={uiText(noTotal)}>
+          <span>{uiText(veil(compactPercent(total?.usd)))}</span>
+          <small>
+            {uiText(
+              veil(
+                total?.sol === undefined
+                  ? "— SOL"
+                  : `${compactPercent(total.sol)} SOL`,
+              ),
+            )}
+          </small>
+        </td>
+      )}
+      {showFarmed && (
+        <td className="mono" title={uiText(noDay)}>
+          <span>{uiText(veil(farmedPercent(day?.usd)))}</span>
+          <small>
+            {uiText(
+              veil(
+                day?.sol === undefined
+                  ? "— SOL"
+                  : `${farmedPercent(day.sol)} SOL`,
+              ),
+            )}
+          </small>
+          {gained && <small>{uiText(veil(gained))}</small>}
+        </td>
+      )}
     </>
   );
 }

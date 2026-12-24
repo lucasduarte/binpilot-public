@@ -98,9 +98,9 @@ export async function runEntryTap(
           card: messageId,
         },
         tap.currency === "usd"
-          ? "Entrada em US$ (ex.: <code>2000</code>):"
+          ? "Entrada em USD (ex.: <code>2000</code>):"
           : "Entrada em SOL (ex.: <code>12.5</code>):",
-        tap.currency === "usd" ? "Valor em US$" : "Valor em SOL",
+        tap.currency === "usd" ? "Valor em USD" : "Valor em SOL",
       );
       return;
     case "entryClear":

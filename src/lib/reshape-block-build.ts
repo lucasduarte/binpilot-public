@@ -21,6 +21,7 @@ import {
   getRebalanceBinArrayIndexesAndBitmapCoverage,
 } from "./sdk";
 import { createReshapeReadScope } from "./reshape-read-scope";
+import { assertRebalanceLiquidity } from "./dlmm-minimum-liquidity";
 import { reshapeInstructions } from "./reshape-instructions";
 import { assertSupportedMint } from "./position-reshape";
 import { PriceMovedDuringBuild } from "./follow-rebalance";
@@ -32,7 +33,6 @@ import {
   type BlockTarget,
   type BlockRange,
 } from "./reshape-blocks";
-
 
 /** The block needs more than the episode handed back to the wallet: nothing
  * built; the episode plans again at the price of now. */
@@ -359,6 +359,7 @@ export async function buildReshapeBlock(
     simulated = await simulate(deposits);
   }
   const { response, result, net, deposited } = simulated;
+  await assertRebalanceLiquidity(scope.client, data, response);
   const maxDeposit = {
     x: big(result.actualAmountXDeposited),
     y: big(result.actualAmountYDeposited),

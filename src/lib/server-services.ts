@@ -96,6 +96,7 @@ import {
 import { contextFloor, RpcContextLag } from "./transaction-rpc";
 import { SOL } from "./tokens";
 import { tokenWorlds, type TokenWorlds } from "./token-worlds";
+import { accountRent } from "./account-rent";
 import { usdcAccountStatus } from "./usdc-account";
 import { USDC_SELL_OFF_TEXT } from "./usdc-flag";
 import { PublicKey, VersionedTransaction } from "@solana/web3.js";
@@ -569,7 +570,7 @@ export function engineBuyToken() {
     tokens: readWalletTokens,
     solLamports: (wallet) =>
       rpc().getBalance(new PublicKey(wallet), "confirmed"),
-    accountRent: () => rpc().getMinimumBalanceForRentExemption(ACCOUNT_SIZE),
+    accountRent: () => accountRent(rpc(), ACCOUNT_SIZE),
     // The mint check every swap runs (quoteSwap runs it again).
     mintInfo: async (mint) => {
       const info = await tokenInfo(mint);

@@ -21,19 +21,62 @@ export type LevelContext = {
 };
 
 const SUFFIX: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
-/** A typed level: "2M", "850k", "$1.2B", "0.00031", "1,5M" (comma decimal).
- * Undefined unless it is a positive number. */
-export function parseLevelValue(text: string | undefined): number | undefined {
+/** The number in "2", "1,5", "0.00031", "1.500.000", "1,234.56": a comma or
+ * a dot is the decimal point, or groups thousands when it repeats or comes
+ * before the other one. One separator before exactly three digits ("850.000",
+ * "97,000", "1.234") is either: both readings, the decimal one first. */
+function readingsOf(digits: string): number[] {
+  if (/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(digits)) {
+    const decimal = Number(digits.replace(",", "."));
+    return /^[1-9]\d{0,2}[.,]\d{3}$/.test(digits)
+      ? [decimal, decimal * 1000]
+      : [decimal];
+  }
+  if (
+    /^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d*)?$/.test(digits) ||
+    /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(digits)
+  ) {
+    const thousands = digits[digits.search(/[.,]/)];
+    return [Number(digits.split(thousands).join("").replace(",", "."))];
+  }
+  return [];
+}
+/** Of two readings with the value now between them, the nearer one is taken
+ * only this many times away from it, at the most. */
+const GUESS_WITHIN = 10;
+/** A typed level: "2M", "850k", "$1.2B", "0.00031", "1,5M" (comma decimal),
+ * "1.500.000". "850.000" is 850 or 850 thousand: the reading nearer to the
+ * token's value now (`near`) is the one meant, the two being a thousand
+ * times apart. A stop loss read as $850 instead of $850K
+ * would never fire. With a suffix it is always the
+ * decimal one ("1.500M" is 1.5M). With the value now between the two and far
+ * from both ("850.000" at $20K) neither is guessed: undefined, as for
+ * anything that is not a positive number. */
+export function parseLevelValue(
+  text: string | undefined,
+  near?: number,
+): number | undefined {
   const t = (text ?? "")
     .trim()
     .replace(/^\$\s*/, "")
     .replace(/\s+/g, "")
     .toLowerCase();
-  const match = /^(\d+(?:[.,]\d*)?|[.,]\d+)([kmb])?$/.exec(t);
+  const match = /^([\d.,]+)([kmb])?$/.exec(t);
   if (!match) return undefined;
-  const value =
-    Number(match[1].replace(",", ".")) * (match[2] ? SUFFIX[match[2]] : 1);
-  return Number.isFinite(value) && value > 0 ? value : undefined;
+  const values = readingsOf(match[1])
+    .map((n) => n * (match[2] ? SUFFIX[match[2]] : 1))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (match[2] || near === undefined || !(near > 0) || values.length < 2)
+    return values[0];
+  const away = (n: number) => Math.abs(Math.log(n / near));
+  const [decimal, thousands] = values;
+  if (
+    decimal < near &&
+    near < thousands &&
+    Math.min(away(decimal), away(thousands)) > Math.log(GUESS_WITHIN)
+  )
+    return undefined;
+  return away(thousands) < away(decimal) ? thousands : decimal;
 }
 /** A level as the form shows it again: "2M", "850K", "2.15M", "0.00031".
  * Up to 4 significant digits; parseLevelValue reads it back. */
@@ -103,6 +146,11 @@ export const LEVEL_TP_REACHED =
   "O nível do take profit já foi atingido: escolha um valor acima do atual.";
 export const LEVEL_SL_REACHED =
   "O nível do stop loss já foi atingido: escolha um valor abaixo do atual.";
+/** A stop loss typed under this share of the value now is a slip (a missing
+ * "K", another unit), not a stop: it would never fire in time to protect. */
+export const LEVEL_SL_MIN_SHARE = 0.01;
+export const LEVEL_SL_TOO_FAR =
+  "O stop loss por nível ficou a mais de 99% abaixo do valor de agora, e assim não protege. Confira o número: 850K é 850 mil, 2M é 2 milhões.";
 /** Why a rule's levels cannot be saved with the price at `activeId`, or
  * undefined: a take profit at or under the price now (or a stop loss at or
  * over it) would fire right away. */
@@ -154,7 +202,7 @@ export function resolveLevels(input: {
   const { saved, ctx } = input;
   const savedScale = saved?.scale ?? "mc";
   const scale = ctx?.scale ?? savedScale;
-  const name = scale === "usd" ? "o preço em US$" : "o market cap";
+  const name = scale === "usd" ? "o preço em USD" : "o market cap";
   const side = (
     text: string | undefined,
     kind: "take-profit" | "stop-loss",
@@ -171,7 +219,7 @@ export function resolveLevels(input: {
         : undefined;
     if (keep) return kept;
     if (text === undefined) return undefined;
-    const value = parseLevelValue(text);
+    const value = parseLevelValue(text, ctx?.valueNow);
     if (value === undefined)
       throw new Error(
         `Informe ${name} do ${label} por nível com um número, como ${scale === "usd" ? "0.0025" : "2M ou 850K"}.`,
@@ -187,6 +235,8 @@ export function resolveLevels(input: {
       throw new Error(
         `Aguarde ${name} atual do token para salvar o ${label} por nível.`,
       );
+    if (kind === "stop-loss" && value < ctx.valueNow * LEVEL_SL_MIN_SHARE)
+      throw new Error(LEVEL_SL_TOO_FAR);
     const bin = levelBin(ctx, value, kind);
     if (bin === undefined)
       throw new Error(`Não foi possível situar o ${label} na pool.`);

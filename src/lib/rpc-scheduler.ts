@@ -1,4 +1,4 @@
-import { captureRpcMeasurement } from "./rpc-measurement";
+import { captureRpcMeasurement, recordRpcMethod } from "./rpc-measurement";
 import {
   DEFAULT_RPC_MAX_CONCURRENCY,
   DEFAULT_RPC_MIN_INTERVAL_MS,
@@ -409,6 +409,7 @@ export class RpcScheduler {
           void response.body?.cancel().catch(() => {});
           throw new RpcRateLimitError(error.retryAfterMs, text.slice(0, 512));
         }
+        if (!response.ok) sample.failed = true;
         if (response.status >= 500) {
           this.slowDown();
           item.resolve(response);
@@ -421,8 +422,10 @@ export class RpcScheduler {
           const pressure = rpcBodyPressure(text);
           if (pressure === "rate-limit")
             throw rateLimited(response.headers.get("retry-after"), text);
-          if (pressure === "busy") this.slowDown();
-          else this.recover();
+          if (pressure === "busy") {
+            sample.failed = true;
+            this.slowDown();
+          } else this.recover();
           delivered = new Response(text, {
             status: response.status,
             statusText: response.statusText,
@@ -445,7 +448,16 @@ export class RpcScheduler {
         const elapsed = Math.max(0, Math.round(this.clock() - now));
         sample.ms = elapsed;
         this.requestMs += elapsed;
-        if (item.measurement) item.measurement.requestMs += elapsed;
+        if (item.measurement) {
+          item.measurement.requestMs += elapsed;
+          recordRpcMethod(
+            item.measurement,
+            item.method,
+            queuedFor,
+            elapsed,
+            !!sample.rateLimited,
+          );
+        }
         this.active--;
         if (limited) this.limited--;
         if (low) this.lowActive--;

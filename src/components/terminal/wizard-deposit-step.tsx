@@ -1,5 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { Check, ArrowsLeftRight } from "@phosphor-icons/react";
 import {
   AutoGridOpening,
@@ -355,7 +356,7 @@ export function WizardDepositStep({
                             busy || (wizard === "open" && rangeMode === "bid")
                           }
                           hidden={hidden}
-                          half
+                          half={selected.x.decimals}
                           title={uiText(
                             maxSolTitle(
                               wizard === "add" ? "add" : "open",
@@ -376,7 +377,7 @@ export function WizardDepositStep({
                             busy || (wizard === "open" && rangeMode === "bid")
                           }
                           hidden={hidden}
-                          half
+                          half={selected.x.decimals}
                           title={uiText(
                             `Todo o saldo de ${selected.x.symbol} da carteira`,
                           )}
@@ -423,7 +424,7 @@ export function WizardDepositStep({
                             busy || (wizard === "open" && rangeMode === "ask")
                           }
                           hidden={hidden}
-                          half
+                          half={selected.y.decimals}
                           title={uiText(
                             maxSolTitle(
                               wizard === "add" ? "add" : "open",
@@ -444,7 +445,7 @@ export function WizardDepositStep({
                             busy || (wizard === "open" && rangeMode === "ask")
                           }
                           hidden={hidden}
-                          half
+                          half={selected.y.decimals}
                           title={uiText(
                             `Todo o saldo de ${selected.y.symbol} da carteira`,
                           )}
@@ -483,7 +484,7 @@ export function WizardDepositStep({
                       }
                 }
                 describe={(entry) =>
-                  `${strategyLabels[entry.strategy.shape]} · ${entry.strategy.side === "both" ? "os dois tokens" : entry.strategy.side === "quote" ? "só SOL/US$ abaixo" : "só o token acima"}`
+                  `${strategyLabels[entry.strategy.shape]} · ${entry.strategy.side === "both" ? "os dois tokens" : entry.strategy.side === "quote" ? "só SOL/USD abaixo" : "só o token acima"}`
                 }
                 onPick={(entry) => {
                   const notes = applyStrategy(selected, entry.strategy);
@@ -491,6 +492,9 @@ export function WizardDepositStep({
                     setExitDraft({
                       ...createExitTriggerDraft(),
                       ...(entry.exit as Partial<ExitTriggerDraft>),
+                      // Confirmed for the cost of another pool: this one's
+                      // warning asks again.
+                      stopBelowCostConfirmed: false,
                     });
                   return notes.length ? `Atenção: ${notes.join("; ")}.` : "";
                 }}
@@ -782,14 +786,9 @@ export function WizardDepositStep({
             )}
             {selected && depositTolerance(selected.binStep).raised && (
               <small className="muted">
-                {uiText("Sua tolerância de")} {formatNumber(slippage / 100)}
-                {uiText("% daria")}{" "}
-                {uiText(depositTolerance(selected.binStep).chosenBins)}{" "}
-                {uiText("bin(s) de tolerância neste bin step (")}
-                {selected.binStep}
-                {uiText("): o depósito usa o mínimo de")}{" "}
-                {uiText(OPENING_TOLERANCE_BINS)}{" "}
-                {uiText("bins. Mude em Sistema → Configurações.")}
+                {uiText(
+                  `Sua tolerância de ${formatNumber(slippage / 100)}% daria ${countOf(depositTolerance(selected.binStep).chosenBins, "bin", "bins")} de tolerância neste bin step (${selected.binStep}): o depósito usa o mínimo de ${OPENING_TOLERANCE_BINS} bins. Mude em Sistema → Configurações.`,
+                )}
               </small>
             )}
             {selected && depositTolerance(selected.binStep).short && (

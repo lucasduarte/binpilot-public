@@ -121,6 +121,7 @@ export async function planVaultOperation(
       : undefined;
     let op = await createOperation(preparedInput, wallet, preview, {
       persist: false,
+      vaultPlan: true,
       ...(options.replan ? { replan: true } : {}),
       ...(options.autoGrid ? { autoGrid: true } : {}),
     });

@@ -242,7 +242,7 @@ export function resolvedScreen(input: {
   position: Position | null | undefined;
   /** SOL the opening asked for ("0.926 de 1 SOL"). */
   requestedSol?: number;
-  /** US$ the opening of a dollar-world position asked for ("9,5 de US$ 10"). */
+  /** US$ the opening of a dollar-world position asked for ("9,5 de $10"). */
   requestedUsd?: number;
   opening: boolean;
   /** The confirmed part withdrew from the position (a move or a reshape
@@ -267,7 +267,7 @@ export function resolvedScreen(input: {
   const dollar = !!position && worldOf(position) === "USDC";
   const money = (value: number) =>
     dollar ? usdText(value) : formatSolAmount(value);
-  const amount = (value: number) => money(value).replace(/ SOL$|^US\$ /, "");
+  const amount = (value: number) => money(value).replace(/ SOL$|\$/, "");
   const requested = dollar ? input.requestedUsd : input.requestedSol;
   const emptyBelow = dollar ? EMPTY_POSITION_USD : EMPTY_POSITION_SOL;
   const armingNames = [

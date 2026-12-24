@@ -1,5 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { HelpLine } from "./help-line";
 
 import { TokenAmount, TokenLabel } from "./token-avatar";
@@ -449,9 +450,12 @@ export function PositionReshapeReview({
           {operation.details.reshapeSetupTransactions ? (
             <>
               {" "}
-              {uiText(String(operation.details.reshapeSetupTransactions))}{" "}
               {uiText(
-                "etapa(s) de preparação; custos confirmados permanecem cobrados.",
+                `${countOf(
+                  Number(operation.details.reshapeSetupTransactions),
+                  "etapa",
+                  "etapas",
+                )} de preparação; custos confirmados permanecem cobrados.`,
               )}
             </>
           ) : null}

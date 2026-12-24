@@ -1,6 +1,9 @@
+import { countOf } from "./plural";
 import { attentionFooter, operationResumable } from "./telegram-menu";
 import { PublicKey } from "@solana/web3.js";
 import { observedSignature } from "./transaction-observer";
+import { attachLateBundleIds } from "./jito-late-bundle";
+import { noteLandingTime } from "./blockhash-window";
 import { notify } from "./notify";
 import {
   contextFloor,
@@ -108,7 +111,7 @@ export function notifyPartialAttention(
   if (previous?.index === step.index && previous.status === step.status) return;
   const confirmed = after.steps.filter((s) => s.status === "confirmed").length;
   const details = [
-    `Parcial: ${confirmed} de ${after.steps.length} etapa(s) confirmada(s).`,
+    `Parcial: ${confirmed} de ${countOf(after.steps.length, "etapa", "etapas")} com confirmação.`,
     step.status === "expired"
       ? `A etapa ${step.index + 1} expirou sem confirmar. Revise e execute somente o restante.`
       : `A etapa ${step.index + 1} falhou. Confira a posição antes de continuar.`,
@@ -328,7 +331,7 @@ async function reconcileScoped(
       }
       step.status = transactionStatus(value, 0, step.lastValidBlockHeight);
       if (value && step.error === EXPIRY_UNPROVEN) step.error = undefined;
-      if (step.status === "confirmed" && !step.metrics?.confirmedAt)
+      if (step.status === "confirmed" && !step.metrics?.confirmedAt) {
         step.metrics = {
           ...step.metrics,
           confirmedSlot: value!.slot,
@@ -337,6 +340,8 @@ async function reconcileScoped(
             ? Date.now() - Date.parse(step.submittedAt)
             : undefined,
         };
+        noteLandingTime(c, op, step);
+      }
       if (step.status === "confirmed") {
         op.executionMinContextSlot = Math.max(
           op.executionMinContextSlot ?? 0,
@@ -471,6 +476,7 @@ async function reconcileScoped(
           : undefined,
       };
     }
+    attachLateBundleIds(op);
     if (!(await replace("operation", op.id, op.wallet, before, op)))
       return required(
         (await get<Operation>("operation", op.id, op.wallet)) ?? undefined,

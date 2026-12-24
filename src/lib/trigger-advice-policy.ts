@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import {
   autoGridTriggerPoolText,
   type AutoGridSettings,
@@ -198,7 +199,7 @@ export function decideAdvice(
     return {
       kind: "none",
       current,
-      why: `poucos dados: ${windows} janela(s) de ${ADVICE_WINDOW_DAYS} dias (mínimo ${ADVICE_MIN_WINDOWS})`,
+      why: `poucos dados: ${countOf(windows, "janela", "janelas")} de ${ADVICE_WINDOW_DAYS} dias (mínimo ${ADVICE_MIN_WINDOWS})`,
       comparisons,
     };
   const passing = comparisons

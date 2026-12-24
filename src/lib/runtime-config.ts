@@ -27,6 +27,11 @@ const positiveInt = (fallback: number, min: number, max: number) =>
  * safe default: a malformed value falls back instead of breaking a route. Read
  * per call (cheap) so tests and `.env` reloads see the current environment. */
 const envSchema = z.object({
+  BINPILOT_JITO_ADAPTIVE: z.enum(["off", "on"]).catch("off"),
+  BINPILOT_V1_PREVIEW: z.enum(["off", "on", "sample"]).catch("off"),
+  BINPILOT_V1_EXECUTION: z.enum(["off", "adaptive"]).catch("off"),
+  BINPILOT_ATOMIC_JUPITER: z.enum(["v1", "v2"]).catch("v1"),
+  BINPILOT_RESHAPE_RETRY: z.enum(["off", "on"]).catch("off"),
   SOLANA_NETWORK: z.enum(["mainnet-beta", "devnet"]).catch("mainnet-beta"),
   // A malformed RPC URL is ignored (public cluster RPC) and reported once.
   SOLANA_RPC_URL: optionalText.catch(undefined),
@@ -122,6 +127,7 @@ export const integrationSettingsSchema = z
     // Send each bundle to every Jito region (default on; JSON-only switch).
     jitoMultiRegion: z.boolean().optional(),
     senderTipLamports: z.number().int().min(5000).max(10000000).optional(),
+    // Accepted only to keep reading older settings. New Jupiter RPC sends are tipless.
     jupiterTipLamports: z.number().int().min(1000).max(10000000).optional(),
     // The atomic Zap Out's sale: Jupiter (default), the position's own
     // Meteora pool when it pairs the token with SOL, or the best of both.
@@ -415,7 +421,6 @@ export function backupRpcUrls() {
 }
 /** Tuning values kept apart from runtimeSettings() so its public shape is stable. */
 export const DEFAULT_RPC_MIN_INTERVAL_MS = 150;
-export const DEFAULT_JUPITER_TIP_LAMPORTS = 1000000;
 export function rpcMinIntervalMs() {
   return readSaved().rpcMinIntervalMs ?? DEFAULT_RPC_MIN_INTERVAL_MS;
 }
@@ -432,9 +437,6 @@ export function rpcCreditSettings() {
     monthlyCredits: saved.rpcMonthlyCredits ?? 0,
     resetDay: saved.rpcCreditResetDay ?? 1,
   };
-}
-export function jupiterTipLamports() {
-  return readSaved().jupiterTipLamports ?? DEFAULT_JUPITER_TIP_LAMPORTS;
 }
 /** Sale route of the atomic Zap Out (atomic-zap.ts); Jupiter unless the
  * owner chose otherwise. The exit by steps always sells through Jupiter. */
@@ -455,6 +457,11 @@ export function integrationSettingsStatus(): IntegrationSettings {
     jitoTipLamports: effective.jitoTipLamports,
     jitoRegion: effective.jitoRegion,
     ...deliveryStatus(saved),
+    executionFlags: {
+      v1: env.BINPILOT_V1_EXECUTION === "adaptive",
+      adaptiveTip: env.BINPILOT_JITO_ADAPTIVE === "on",
+      reshapeRetry: env.BINPILOT_RESHAPE_RETRY === "on",
+    },
     bundleSimulationConfigured: !!effective.bundleSimulationRpc,
     bundleSimulationHost: effective.bundleSimulationRpc
       ? safeHost(effective.bundleSimulationRpc)
@@ -504,7 +511,7 @@ function deliveryStatus(saved: SavedSettings) {
     jitoRpcFanout: tuning.jitoRpcFanout,
     senderSwqosOnly: tuning.senderSwqosOnly,
     senderTipLamports: tuning.senderTipLamports,
-    jupiterTipLamports: jupiterTipLamports(),
+    jupiterTipLamports: 0,
     backupRpcHosts: (saved.backupRpcUrls ?? []).map(safeHost),
     zapOutSaleRoute: saved.zapOutSaleRoute ?? DEFAULT_ZAP_OUT_SALE_ROUTE,
   };

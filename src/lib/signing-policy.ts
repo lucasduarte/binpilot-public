@@ -14,6 +14,7 @@ import {
   TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
+import { accountRent, type RentReader } from "./account-rent";
 import { IDL } from "@meteora-ag/dlmm";
 import { decodeTransaction } from "./transaction-codec";
 import type { AtomicZapRoute } from "./atomic-zap";
@@ -22,8 +23,15 @@ import { DLMM_AMOUNT_IN_OFFSET, dlmmSalePayloadShape } from "./dlmm-sale-guard";
 export const SIGNING_POLICY_MESSAGE =
   "Transação fora da política de assinatura do cofre: nada foi assinado.";
 export class SigningPolicyError extends Error {
-  constructor(readonly reason: string) {
-    super(`${SIGNING_POLICY_MESSAGE} (${reason})`);
+  /** `cause`: the read that failed, when the refusal is for want of it and
+   * not of what the transaction holds. Nothing is signed either way, but a
+   * provider failing for a while is asked again (transient-failure.ts walks
+   * the cause) instead of pausing a stop loss already under way. */
+  constructor(
+    readonly reason: string,
+    options?: { cause?: unknown },
+  ) {
+    super(`${SIGNING_POLICY_MESSAGE} (${reason})`, options);
     this.name = "SigningPolicyError";
   }
 }
@@ -148,10 +156,9 @@ function dlmmLayout(data: Buffer) {
     : undefined;
 }
 
-/** Rent-exempt minimum of `space` bytes under the runtime's default rent
- * (3480 lamports per byte-year for two years, 128 bytes of overhead): what
- * getMinimumBalanceForRentExemption gives our builders. */
-const rentExempt = (space: bigint) => (space + 128n) * 6960n;
+// Absolute upper bound, even for a dishonest RPC. The live policy also
+// checks the current rent for the exact size.
+const rentCeiling = (space: bigint) => (space + 128n) * 6960n;
 const TOKEN_ACCOUNT_SPACE = BigInt(ACCOUNT_SIZE);
 /** Room above an SPL Token account (165 bytes) for a Token-2022 account's
  * own extensions. It bounds the rent an account that cannot be closed (a
@@ -206,6 +213,7 @@ export function assertPolicyInstructions(
   instructions: readonly TransactionInstruction[],
   context: PolicyContext,
   own: readonly PublicKey[] = [],
+  rents?: ReadonlyMap<number, number>,
 ): PolicyVerdict {
   const wallet = new PublicKey(context.wallet);
   const reject = (reason: string): never => {
@@ -310,7 +318,9 @@ export function assertPolicyInstructions(
     // Above its rent only WSOL the transaction syncs (the wallet's wrapped
     // SOL) or closes back to the wallet.
     if (
-      made.lamports > rentExempt(made.space) &&
+      (made.lamports > rentCeiling(made.space) ||
+        (rents &&
+          made.lamports > BigInt(rents.get(Number(made.space)) ?? 0))) &&
       (!program.equals(TOKEN_PROGRAM_ID) ||
         !init!.mint?.equals(NATIVE_MINT) ||
         !has(settled, made.account))
@@ -566,13 +576,28 @@ export async function assertSigningPolicy(
   context: PolicyContext,
   connection: Connection,
 ) {
-  let instructions: TransactionInstruction[];
-  try {
-    ({ instructions } = await decodeTransaction(encoded, connection));
-  } catch {
-    throw new SigningPolicyError("não foi possível ler a transação inteira");
-  }
-  await assertInstructionsPolicy(instructions, context, connection);
+  await assertBatchSigningPolicy([encoded], context, connection);
+}
+
+/** The same full check over every transaction of a batch, before any of it
+ * is signed: what they need from the chain is read together. A wide opening
+ * names a bin array in each of its parts, and one read per part (the RPC
+ * queue spaces them) took most of its signing time. */
+export async function assertBatchSigningPolicy(
+  encoded: readonly string[],
+  context: PolicyContext,
+  connection: Connection,
+) {
+  const batch: TransactionInstruction[][] = [];
+  for (const raw of encoded)
+    try {
+      batch.push((await decodeTransaction(raw, connection)).instructions);
+    } catch (cause) {
+      throw new SigningPolicyError("não foi possível ler a transação inteira", {
+        cause,
+      });
+    }
+  await assertBatchInstructionsPolicy(batch, context, connection);
 }
 
 /** The pure check, then the on-chain read of what it could not place: the
@@ -581,31 +606,102 @@ export async function assertSigningPolicy(
 export async function assertInstructionsPolicy(
   instructions: readonly TransactionInstruction[],
   context: PolicyContext,
-  connection: Pick<Connection, "getMultipleAccountsInfo">,
+  connection: PolicyReader,
+) {
+  await assertBatchInstructionsPolicy([instructions], context, connection);
+}
+
+type PolicyReader = Pick<Connection, "getMultipleAccountsInfo"> &
+  Partial<RentReader>;
+/** The most accounts one getMultipleAccounts request takes. */
+const ACCOUNTS_PER_READ = 100;
+
+async function assertBatchInstructionsPolicy(
+  batch: readonly (readonly TransactionInstruction[])[],
+  context: PolicyContext,
+  connection: PolicyReader,
+) {
+  const verdicts: PolicyVerdict[] = [];
+  for (const instructions of batch)
+    verdicts.push(await assertBeforeReads(instructions, context, connection));
+  // One read for all: the pool accounts must all exist, the destinations
+  // must be the wallet's token accounts.
+  const keys = new Map<string, PublicKey>();
+  for (const { poolAccounts, unresolved } of verdicts)
+    for (const key of [...poolAccounts, ...unresolved])
+      keys.set(key.toBase58(), key);
+  const wanted = [...keys.values()];
+  const read = new Map<string, AccountInfo<Buffer> | null>();
+  for (let offset = 0; offset < wanted.length; offset += ACCOUNTS_PER_READ) {
+    const part = wanted.slice(offset, offset + ACCOUNTS_PER_READ);
+    const infos = await connection.getMultipleAccountsInfo(part, {
+      commitment: "confirmed",
+    });
+    if (infos.length !== part.length)
+      throw new SigningPolicyError("leitura incompleta das contas");
+    part.forEach((key, index) => read.set(key.toBase58(), infos[index]));
+  }
+  // Each transaction is judged by its own accounts, never by another's.
+  verdicts.forEach((verdict, index) =>
+    assertAfterReads(batch[index], context, verdict, read),
+  );
+}
+
+/** What needs no account read: the pure check, and the exact rent of the
+ * accounts the transaction creates. */
+async function assertBeforeReads(
+  instructions: readonly TransactionInstruction[],
+  context: PolicyContext,
+  connection: PolicyReader,
 ) {
   const first = assertPolicyInstructions(instructions, context);
-  if (!first.unresolved.length && !first.poolAccounts.length) return;
-  // One read for both: the pool accounts must all exist, the destinations
-  // must be the wallet's token accounts.
-  const infos = await connection.getMultipleAccountsInfo(
-    [...first.poolAccounts, ...first.unresolved],
-    { commitment: "confirmed" },
-  );
-  if (infos.length !== first.poolAccounts.length + first.unresolved.length)
-    throw new SigningPolicyError("leitura incompleta das contas");
+  // First pass bounds sizes and validates ownership before making RPC calls.
+  const spaces = new Set<number>();
+  for (const ix of instructions) {
+    if (!ix.programId.equals(SystemProgram.programId)) continue;
+    const made = creation(ix);
+    if (made) spaces.add(Number(made.space));
+  }
+  if (spaces.size) {
+    const rents = new Map<number, number>();
+    try {
+      if (!connection.getMinimumBalanceForRentExemption) throw new Error();
+      await Promise.all(
+        [...spaces].map(async (space) => {
+          rents.set(space, await accountRent(connection as RentReader, space));
+        }),
+      );
+    } catch (cause) {
+      throw new SigningPolicyError(
+        "não foi possível validar o aluguel das contas criadas",
+        { cause },
+      );
+    }
+    assertPolicyInstructions(instructions, context, [], rents);
+  }
+  return first;
+}
+
+function assertAfterReads(
+  instructions: readonly TransactionInstruction[],
+  context: PolicyContext,
+  first: PolicyVerdict,
+  read: ReadonlyMap<string, AccountInfo<Buffer> | null>,
+) {
+  const infoOf = (key: PublicKey) => read.get(key.toBase58()) ?? null;
   // Existing means the program's own account: one holding only lamports
   // someone sent there would still be created, with the wallet paying the
   // rest of its rent.
   if (
-    infos
-      .slice(0, first.poolAccounts.length)
-      .some((info) => !info || info.owner.toBase58() !== context.dlmmProgram)
+    first.poolAccounts.some(
+      (key) => infoOf(key)?.owner.toBase58() !== context.dlmmProgram,
+    )
   )
     throw new SigningPolicyError(NEW_POOL_ACCOUNT_REASON);
   if (!first.unresolved.length) return;
   const own = ownTokenAccounts(
     first.unresolved,
-    infos.slice(first.poolAccounts.length),
+    first.unresolved.map(infoOf),
     context.wallet,
   );
   const second = assertPolicyInstructions(instructions, context, own);

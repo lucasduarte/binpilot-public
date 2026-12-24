@@ -34,7 +34,6 @@ import {
   type BlockEpisodeStep,
 } from "./block-episode";
 
-
 export const AUTO_GRID_MAX_BINS = ONE_TRANSACTION_REBALANCE_MAX_BINS;
 export const AUTO_GRID_BLOCK_BINS = ONE_TRANSACTION_REBALANCE_MAX_BINS;
 export const AUTO_GRID_POSITION_MAX_BINS = 1400;

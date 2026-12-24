@@ -12,6 +12,7 @@ import {
 } from "./protective-sale";
 import { noteRefusal } from "./operation-log";
 import { logSwallowed } from "./diagnostic-log";
+import { transientRpcFailure } from "./transient-failure";
 import {
   reportShortfall,
   SALE_DROPPED,
@@ -156,7 +157,7 @@ export async function settleZapAttempt(
             .then(() =>
               d.connection().getTransaction?.(signature, {
                 commitment: "finalized",
-                maxSupportedTransactionVersion: 0,
+                maxSupportedTransactionVersion: 1,
               }),
             )
             .then((tx) => tx?.meta?.logMessages)
@@ -186,6 +187,9 @@ export async function settleZapAttempt(
             "./position-exit-resolution"
           );
           if (error instanceof PositionExitResolutionPending) return op;
+          // The provider failed: nothing is known about the old signature,
+          // and the recovery asks again.
+          if (transientRpcFailure(error)) throw error;
           throw new ZapOutPause(
             error instanceof Error
               ? error.message
@@ -221,6 +225,7 @@ export async function settleZapAttempt(
           "./position-exit-resolution"
         );
         if (error instanceof PositionExitResolutionPending) return op;
+        if (transientRpcFailure(error)) throw error;
         throw new ZapOutPause(
           error instanceof Error
             ? error.message

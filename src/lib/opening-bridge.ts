@@ -2,8 +2,8 @@ import { SIM_DEFAULT, type SimRebalance, type SimStrategy } from "./simulator";
 import { strategies } from "./strategies";
 import type { Strategy } from "./types";
 
-/** The bridge between the Nova posição wizard and the Simulador (HawkFi
- * review, package 1, owner 12/12). The wizard keeps its range in the POOL's
+/** The bridge between the Nova posição wizard and the Simulador.
+ * The wizard keeps its range in the POOL's
  * terms (Y per X: "bid" is only Y below the price, "ask" only X above); the
  * Simulador keeps it in the owner's terms (the token's price in SOL or US$:
  * "quote" below, "token" above). They differ only in a SOL-TOKEN pool, where

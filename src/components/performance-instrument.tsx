@@ -35,7 +35,6 @@ export function PerformanceInstrument({
   return (
     <Instrument
       icon={<Percent size={17} weight="duotone" />}
-      accent="brass"
       card={card}
       label={`APR de taxas${apr.estimated ? " · estimado" : ""}${partial && apr.value !== undefined ? " · parcial" : ""}`}
       value={veil(compactPercent(apr.value))}
@@ -70,17 +69,20 @@ export function PerformanceInstrument({
 export function InRangeInstrument({
   card,
   presence,
+  short,
 }: {
   card: InRangeCard;
+  /** On the board: its words on a phone. */
+  short?: string;
   /** performanceSummary of the same tab's positions, same world. */
   presence: PerformanceSummary;
 }) {
   return (
     <Instrument
       label="Dentro da faixa"
+      short={short}
       card="in-range"
       icon={<Crosshair size={17} weight="duotone" />}
-      accent={!card.total ? "neutral" : card.outside ? "loss" : "gain"}
       value={card.total ? `${card.inside}/${card.total}` : "—"}
       tone={card.outside ? "negative" : undefined}
       sub={!card.total ? card.line : `${card.line}${presenceLabel(presence)}`}

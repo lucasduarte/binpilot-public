@@ -130,12 +130,16 @@ export async function observeFeeIncome(
     p.performance!.feeApr24h = feeApr24h(base.samples, now, apr);
     p.performance!.feeEarned24h = feeEarned24h(base.samples, now, apr);
     // The whole PnL in the position's own basis: SOL, or US$ in the dollar
-    // world (where there is no SOL total).
+    // world (where there is no SOL total). A SOL position's real dollars go
+    // beside its SOL, for the one the owner counts in USD (position-unit.ts).
     const split = p.performance!.decomposition;
     const totals =
       p.quote === "USDC"
         ? { totalUsd: finite(split.totalUsd) }
-        : { totalSol: finite(split.totalSol) };
+        : {
+            totalSol: finite(split.totalSol),
+            totalUsd: finite(p.pnl?.usdHistorical),
+          };
     p.performance!.totalEarned24h = totalEarned24h(base.samples, now, {
       ...apr,
       ...totals,

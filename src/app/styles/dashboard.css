@@ -1,6 +1,7 @@
 /* Dashboard: instrument strip, queues, position list chrome, activity. */
 
-/* KPI cards: separate panels, each with a tinted icon chip and accent edge.
+/* KPI cards: one panel, its figures split by hairlines like the header of a
+   position card; colour is only in a figure that means gain or loss.
    Never a lone card on a row, whatever the count (Painel 8, Histórico 4 or
    8, a watched wallet 4) and wherever the strip sits, each card >= 170px:
    up to 7 cards in one row (8 = 4 + 4); else rows of 4 whose last row shares the width
@@ -13,7 +14,12 @@
 .instrument-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-3);
+  /* The gaps show the row's own background: a hairline between the cards. */
+  gap: 1px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-panel);
+  background: var(--rule);
+  overflow: hidden;
 }
 @container instruments (max-width: 533.98px) {
   .instrument-row > .instrument:last-child:nth-child(odd) {
@@ -73,52 +79,14 @@
   }
 }
 .instrument {
-  --accent: var(--muted);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
   padding: 14px var(--s-4) var(--s-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-panel);
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--accent) 7%, transparent),
-      transparent 70%
-    ),
-    var(--deck);
+  background: var(--deck);
   overflow: hidden;
-}
-.instrument::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: var(--accent);
-  opacity: 0.85;
-}
-.instrument.accent-sky {
-  --accent: var(--side-x);
-}
-.instrument.accent-violet {
-  --accent: var(--side-y);
-}
-.instrument.accent-brass {
-  --accent: var(--brass);
-}
-.instrument.accent-gain {
-  --accent: var(--gain);
-}
-.instrument.accent-loss {
-  --accent: var(--loss);
-}
-.instrument.accent-warn {
-  --accent: var(--warn);
-}
-.instrument.accent-neutral {
-  --accent: var(--rule-strong);
 }
 .instrument-head {
   display: flex;
@@ -130,15 +98,7 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.instrument.accent-neutral .instrument-icon {
-  color: var(--muted);
+  color: var(--quiet);
 }
 .instrument-label {
   min-width: 0;
@@ -176,15 +136,8 @@
   padding: 6px 2px 0;
 }
 @media (max-width: 640px) {
-  .instrument-row {
-    gap: var(--s-2);
-  }
   .instrument {
     padding: var(--s-3);
-  }
-  .instrument-icon {
-    width: 26px;
-    height: 26px;
   }
   .instrument-value {
     font-size: 18px;
@@ -553,22 +506,30 @@ td .fast-reshape-preset {
   color: var(--quiet);
   font-weight: var(--w-regular);
 }
+/* What is not whole in the figures: one line, the reason one tap away (the
+   same long text sat open on nearly every card). */
 .closed-card-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-2);
-  margin: var(--s-3) 0 0;
-  padding: var(--s-2) 10px;
-  border-radius: var(--r-ctl);
-  background: var(--deck);
+  margin: var(--s-2) 0 0;
   color: var(--muted);
   font-size: var(--fs-12);
   line-height: 1.5;
 }
-.closed-card-note > svg {
-  flex-shrink: 0;
-  margin-top: 1px;
+.closed-card-note > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
   color: var(--quiet);
+  list-style: none;
+}
+.closed-card-note > summary::-webkit-details-marker {
+  display: none;
+}
+.closed-card-note > summary:hover {
+  color: var(--text);
+}
+.closed-card-note > p {
+  margin: 2px 0 0;
 }
 .closed-card .pnl-accounting {
   margin-top: var(--s-3);
@@ -702,6 +663,17 @@ td .fast-reshape-preset {
   font-size: var(--fs-13);
   font-weight: var(--w-medium);
 }
+/* The day over its notices (the page and the bell). */
+.alerts-day {
+  margin: 0;
+  padding: var(--s-3) var(--s-4) var(--s-1);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+.alerts-popover .alerts-day {
+  padding: 0;
+}
 /* "Agora": its title, the live filter, then the page's actions. */
 .alerts-now-heading {
   justify-content: flex-start;
@@ -724,6 +696,10 @@ td .fast-reshape-preset {
 .alerts-history-heading .alerts-section-title {
   padding: 0;
   margin-right: auto;
+}
+.alerts-history-heading > select {
+  width: auto;
+  min-width: 180px;
 }
 .alerts-show-read {
   margin: var(--s-2) var(--s-4);
@@ -787,8 +763,10 @@ main > .review-details {
   .alert-row {
     flex-wrap: wrap;
   }
+  /* When it was: a line of its own, under the text and over the buttons. */
   .alert-row > .small-label {
-    display: none;
+    flex: 1 0 calc(100% - 40px);
+    margin-left: 40px;
   }
   .alert-row > div {
     flex: 1 1 calc(100% - 48px);
@@ -798,6 +776,10 @@ main > .review-details {
   }
   .alert-row > .button + .button {
     margin-left: 0;
+  }
+  /* Without their icons the two fit one line at 360 px. */
+  .alert-row > .button > svg {
+    display: none;
   }
   .scanner-toolbar {
     padding: var(--s-3);
@@ -810,6 +792,82 @@ main > .review-details {
   }
   .scanner-toolbar .filter-tabs button {
     flex: 1;
+  }
+  .alerts-history-heading > select {
+    width: 100%;
+  }
+  /* The title in one line; how many closes goes under it. */
+  .performance-head {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .performance-head h2 {
+    white-space: nowrap;
+  }
+  .performance-meta {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .closed-pnl-more {
+    margin: 0 var(--s-3) var(--s-3);
+  }
+  /* Histórico on a phone: each operation is a card with everything in it.
+     The table showed the date and the name; the pool, the amount, the state
+     and "Detalhes" were off the screen, to the side. */
+  .ledger-panel table,
+  .ledger-panel tbody {
+    display: block;
+  }
+  .ledger-panel thead {
+    display: none;
+  }
+  .ledger-panel tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s-2) var(--s-3);
+    align-items: center;
+    padding: var(--s-3);
+    border-bottom: 1px solid var(--rule);
+  }
+  .ledger-panel tr:last-child {
+    border-bottom: 0;
+  }
+  .ledger-panel td {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+  .ledger-panel :is(.ledger-pool) {
+    order: 1;
+  }
+  .ledger-panel .ledger-state {
+    order: 2;
+    justify-self: end;
+  }
+  .ledger-panel .ledger-operation {
+    order: 3;
+    font-size: var(--fs-13);
+  }
+  .ledger-panel .ledger-flow {
+    order: 4;
+    text-align: right;
+  }
+  .ledger-panel .ledger-time {
+    order: 5;
+    color: var(--muted);
+    font-size: var(--fs-12);
+  }
+  .ledger-panel .ledger-time small {
+    display: inline;
+    margin-left: 6px;
+  }
+  .ledger-panel .ledger-actions {
+    order: 6;
+    justify-self: end;
+  }
+  .ledger-panel .ledger-actions:has(.cancel-confirm) {
+    grid-column: 1 / -1;
+    justify-self: stretch;
   }
   th,
   td {
@@ -1143,12 +1201,28 @@ main > .review-details {
   color: var(--quiet);
   font-size: var(--fs-12);
 }
+/* What the chart says, in one sentence; it stays put while the 24 hours
+   scroll sideways. */
+.breakdown-verdict {
+  position: sticky;
+  left: 0;
+  margin: 0 0 var(--s-2);
+  font-size: var(--fs-13);
+  line-height: 1.4;
+}
+.breakdown-note {
+  margin: 0;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
 .breakdown-bars,
 .breakdown-labels {
   display: grid;
   gap: 4px;
 }
+/* No gap between the columns: the zero line runs whole across them. */
 .breakdown-bars {
+  gap: 0 0;
   height: 150px;
   padding: 16px 0;
 }
@@ -1174,7 +1248,9 @@ main > .review-details {
 .breakdown-bar i {
   position: relative;
   display: block;
-  margin: 0 10%;
+  /* A bar, not a slab: two columns do not make two 180 px blocks. */
+  width: min(72%, 40px);
+  margin: 0 auto;
   min-height: 1px;
   border-radius: 3px 3px 0 0;
   background: var(--gain);
@@ -1210,9 +1286,6 @@ main > .review-details {
 .breakdown-chart.dense .breakdown-labels {
   min-width: 600px;
 }
-.breakdown-chart.dense .breakdown-bar i {
-  margin: 0 6%;
-}
 .breakdown-chart.dense .breakdown-bar .amount {
   font-size: 9px;
   letter-spacing: -0.03em;
@@ -1226,6 +1299,8 @@ main > .review-details {
 }
 .breakdown-labels strong {
   font-weight: 500;
+}
+.breakdown-chart.dense .breakdown-labels strong {
   white-space: nowrap;
 }
 .breakdown-labels small {
@@ -1249,13 +1324,19 @@ main > .review-details {
 }
 
 /* Positions table: Taxas a coletar, Valor agora, PnL, APR total, Rendeu
-   24h, APR taxas and Farmou
-   24h are numbers, set right (header and cells). */
-.positions-table :is(th, td):nth-child(n + 5):nth-child(-n + 11) {
+   24h, APR taxas and Farmou 24h are numbers, set right (header and cells),
+   whichever of them are shown. */
+.positions-table > thead th.num,
+.positions-table > tbody > tr > td.mono {
   text-align: right;
 }
-.positions-table th:nth-child(n + 5):nth-child(-n + 11) > button {
+.positions-table > thead th.num > button {
   margin-left: auto;
+}
+/* "Essencial": the seven columns that fit a laptop, a little closer. */
+.positions-table.is-essential > thead > tr > th,
+.positions-table.is-essential > tbody > tr:not(.position-row-drawer) > td {
+  padding-inline: var(--s-3);
 }
 
 /* Análise de reshape com Claude (reshape-analysis-panel.tsx). */
@@ -1265,13 +1346,13 @@ main > .review-details {
   color: var(--quiet);
 }
 .reshape-analysis-text {
-  margin-top: var(--s-3);
+  margin: 0 var(--s-4) var(--s-3);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.55;
 }
 .reshape-analysis-note {
-  margin: var(--s-2) 0 0;
+  margin: 0 var(--s-4) var(--s-4);
   color: var(--quiet);
   font-size: 12px;
 }
@@ -1432,7 +1513,116 @@ button.breakdown-bar.picked i {
   font: var(--fs-12) var(--font-num);
 }
 .closed-pnl-more {
-  margin-top: var(--s-3);
+  margin: var(--s-3) var(--s-4) var(--s-4);
+}
+/* Posições encerradas: one line per position, its card under it. */
+.closed-toolbar {
+  border-bottom: 0;
+}
+.closed-none {
+  padding: var(--s-3) 0;
+}
+.closed-table .num > button {
+  margin-left: auto;
+}
+.closed-table :is(th.num, td.mono) {
+  text-align: right;
+}
+.closed-row {
+  cursor: pointer;
+}
+.closed-row.is-expanded > td {
+  border-bottom-color: transparent;
+  background: color-mix(in srgb, var(--deck-2) 60%, transparent);
+}
+.closed-pool strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.closed-date,
+.closed-toggle {
+  white-space: nowrap;
+}
+.closed-toggle {
+  text-align: right;
+}
+.closed-pending {
+  color: var(--quiet);
+}
+.closed-table .closed-card {
+  max-width: 640px;
+}
+@media (max-width: 900px) {
+  .closed-extra {
+    display: none;
+  }
+}
+/* On a phone each position is two lines: the pool and the result, the date
+   and the button. The headers stay, to order by them. */
+@media (max-width: 640px) {
+  .closed-table,
+  .closed-table :is(thead, tbody) {
+    display: block;
+  }
+  .closed-table thead tr {
+    background: var(--well);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+    min-height: 36px;
+    padding: 0 var(--s-3);
+  }
+  .closed-table thead th {
+    height: auto;
+    border: 0;
+    padding: 0;
+    background: none;
+  }
+  .closed-row.is-expanded {
+    background: color-mix(in srgb, var(--deck-2) 60%, transparent);
+  }
+  .closed-row.is-expanded > td {
+    background: none;
+  }
+  /* A long line under the name wraps instead of reaching the result. */
+  .closed-pool small {
+    white-space: normal;
+  }
+  .closed-table :is(.closed-percent, thead th:last-child) {
+    display: none;
+  }
+  .closed-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s-2) var(--s-3);
+    align-items: center;
+    padding: var(--s-3);
+    border-bottom: 1px solid var(--rule);
+  }
+  .closed-row > td {
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .closed-row > .closed-date {
+    order: 1;
+    color: var(--muted);
+    font-size: var(--fs-12);
+  }
+  .closed-row > .closed-toggle {
+    order: 2;
+  }
+  .closed-table .position-row-drawer,
+  .closed-table .position-row-drawer > td {
+    display: block;
+    height: auto;
+  }
+  .closed-table .position-row-drawer > td {
+    padding: 0 var(--s-3) var(--s-3);
+  }
 }
 /* Histórico: "Cancelar" asks in place; the "?" of the Fluxo SOL column. */
 .cancel-confirm {

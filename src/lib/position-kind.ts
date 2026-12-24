@@ -5,8 +5,7 @@
  * passes the rules it already has, no network. */
 
 export type PositionKind = "auto-grid" | "dual" | "manual";
-/** A type TAB: a position's type, or "Todas" (every position of both
- * worlds, owner 08/12). */
+/** A type TAB: a position's type, or "Todas". */
 export type PanelKind = PositionKind | "all";
 
 /** Per-browser choice of the type tab (the world has its own key). */

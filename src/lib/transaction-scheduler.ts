@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 // Provider limits apply across operations, not independently to each retry.
 export class ProviderScheduler {
   private tail = Promise.resolve();
@@ -6,8 +8,8 @@ export class ProviderScheduler {
   constructor(
     private readonly intervalMs = 1050,
     private readonly now = () => Date.now(),
-    private readonly wait = (ms: number) =>
-      new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    private readonly wait = (ms: number, signal?: AbortSignal): Promise<void> =>
+      sleep(ms, undefined, { signal }),
   ) {}
   coolDown(milliseconds: number) {
     this.nextAt = Math.max(
@@ -23,7 +25,11 @@ export class ProviderScheduler {
     this.nextAt = this.now() + this.intervalMs;
     return true;
   }
-  async acquire() {
+  /** A redundant copy may leave the queue without using a provider slot.
+   * Keep the FIFO tail behind older sends even when a middle waiter leaves.
+   * Neither cancellation nor waking up early can shorten a 429 cooldown. */
+  async acquire(signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (this.pending >= 32)
       throw new Error(
         "Fila do provedor cheia. Aguardando capacidade antes de reenviar.",
@@ -33,8 +39,11 @@ export class ProviderScheduler {
     const run = this.tail
       .catch(() => {})
       .then(async () => {
-        while (this.nextAt > this.now())
-          await this.wait(this.nextAt - this.now());
+        signal?.throwIfAborted();
+        while (this.nextAt > this.now()) {
+          await this.wait(this.nextAt - this.now(), signal);
+          signal?.throwIfAborted();
+        }
         this.nextAt = this.now() + this.intervalMs;
         return this.now() - started;
       });
@@ -42,9 +51,17 @@ export class ProviderScheduler {
       () => {},
       () => {},
     );
+    // Release queue capacity at once even when an older send is still
+    // sleeping. The cancelled task skips its slot when it reaches the head.
+    let abort!: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal?.reason);
+    });
+    signal?.addEventListener("abort", abort, { once: true });
     try {
-      return await run;
+      return await (signal ? Promise.race([run, cancelled]) : run);
     } finally {
+      signal?.removeEventListener("abort", abort);
       this.pending--;
     }
   }

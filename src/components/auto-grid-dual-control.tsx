@@ -1,5 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -328,7 +329,9 @@ export function AutoGridDualControl({
           {range ? uiText(` · faixa ${formatPriceRange(range)}`) : ""} ·{" "}
           {uiText(dualSettingsLine(s, symbols))}
           {autoGridHysteresisBins(s)
-            ? uiText(` · histerese de ${autoGridHysteresisBins(s)} bin(s)`)
+            ? uiText(
+                ` · histerese de ${countOf(autoGridHysteresisBins(s), "bin", "bins")}`,
+              )
             : ""}
         </small>
         <small className="dual-auto-line" data-testid="dual-auto-line">

@@ -1,4 +1,3 @@
-
 /** [unix seconds, open, high, low, close]: GeckoTerminal's OHLCV order. */
 export type SimCandle = [number, number, number, number, number];
 

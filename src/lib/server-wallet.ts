@@ -3,6 +3,8 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
+  createPrivateKey,
+  sign,
   pbkdf2,
   randomBytes,
 } from "node:crypto";
@@ -21,9 +23,11 @@ import { z } from "zod";
 import { get, put } from "./store";
 import { ForbiddenError, HttpError } from "./http-errors";
 import { writePrivateFileAtomic } from "./secure-file";
-import { serverEnv } from "./runtime-config";
+import { deliveryTuning, serverEnv } from "./runtime-config";
 import { recordSystem } from "./diagnostic-log";
 import type { AtomicZapRoute } from "./atomic-zap";
+import type { Operation } from "./types";
+import type { signV1Wire } from "./transaction-v1-wire";
 
 const derive = promisify(pbkdf2);
 const KDF = { alg: "pbkdf2-sha256", iter: 600000 } as const;
@@ -695,6 +699,8 @@ export async function newVaultPosition(grant: string, wallet: string) {
  * Zap Out's recorded sale route (atomicZapSigningScope): its Zap forwards
  * to the pool's DLMM program only with "meteora", to Jupiter v6 otherwise. */
 export type VaultSigningScope = {
+  /** Only set in the server after the reviewed intent matches preparation. */
+  v1Operation?: Operation;
   swap?: boolean;
   burn?: boolean;
   zapRoute?: AtomicZapRoute;
@@ -728,12 +734,17 @@ async function vaultPolicyContext(
     ...(scope.burn ? { burn: true } : {}),
     ...(scope.limitOrder ? { limitOrder: true } : {}),
     dlmmProgram: meteora.programId.toBase58(),
-    tipAccounts: new Set([
-      ...delivery.jitoTipAccounts,
-      ...delivery.senderTipAccounts,
-      ...delivery.jupiterTipAccounts,
-      ...swapGuard.KNOWN_TIP_ACCOUNTS,
-    ]),
+    // No tip in a mixed RPC batch, including any legacy/v0 tail. A Jito V1
+    // is a single transaction with the exact trailing tip checked by the codec.
+    tipAccounts:
+      scope.v1Operation?.delivery?.transport === "rpc"
+        ? new Set<string>()
+        : new Set([
+            ...delivery.jitoTipAccounts,
+            ...delivery.senderTipAccounts,
+            ...delivery.jupiterTipAccounts,
+            ...swapGuard.KNOWN_TIP_ACCOUNTS,
+          ]),
   };
   return { policy, context, connection: meteora.rpc() };
 }
@@ -750,8 +761,7 @@ async function assertBatchPolicy(
     position,
     scope,
   );
-  for (const raw of transactions)
-    await policy.assertSigningPolicy(raw, context, connection);
+  await policy.assertBatchSigningPolicy(transactions, context, connection);
 }
 /** The same policy, under the same context, over the instructions of a
  * transaction about to be composed (the atomic Zap Out at build): a dry
@@ -781,12 +791,35 @@ export async function signVaultTransactions(
   unlocked(grant, wallet);
   if (!transactions.length || transactions.length > 64)
     throw new Error("Lote inválido.");
+  // No caller can replace a string while the asynchronous policy runs.
+  transactions = transactions.slice();
+  const op = scope.v1Operation;
+  const signingV1 = !!op && transactions.includes(op.steps[0]?.transaction);
+  const codec = op ? await import("./transaction-v1-wire") : undefined;
+  if (op) {
+    const remaining = op.steps.filter((s) => s.status !== "confirmed");
+    if (
+      !op.localExecution ||
+      scope.swap ||
+      scope.burn ||
+      scope.limitOrder ||
+      scope.zapRoute ||
+      op.wallet !== wallet ||
+      op.input.position !== position ||
+      remaining.length !== transactions.length ||
+      remaining.some((s, i) => s.transaction !== transactions[i])
+    )
+      throw new Error("V1 fora do lote autorizado no cofre.");
+    codec!.assertV1Execution(op, op.steps[0].transaction);
+  }
   for (const raw of transactions) {
-    if (raw.length > 5000) throw new Error("Transação inválida.");
+    if (raw.length > (op ? 5464 : 5000)) throw new Error("Transação inválida.");
     // The cheap identity check first: another wallet's transaction is
     // refused as such, before the policy reads anything.
-    const payer = VersionedTransaction.deserialize(Buffer.from(raw, "base64"))
-      .message.staticAccountKeys[0];
+    const tx = VersionedTransaction.deserialize(Buffer.from(raw, "base64"));
+    if (tx.version === 1 && (!op || raw !== op.steps[0].transaction))
+      throw new Error("V1 exige uma abertura ou depósito autorizado no cofre.");
+    const payer = tx.message.staticAccountKeys[0];
     if (payer?.toBase58() !== wallet)
       throw new Error("A transação não pertence à carteira desbloqueada.");
   }
@@ -795,6 +828,17 @@ export async function signVaultTransactions(
     nonce = (await get<{ nonce: string }>("position-nonce", position, wallet))
       ?.nonce;
   await assertBatchPolicy(wallet, transactions, position, scope);
+  if (op && signingV1) {
+    const config = serverEnv();
+    if (
+      config.BINPILOT_V1_EXECUTION !== "adaptive" ||
+      op.input.priorityFeeLamports > config.MAX_PRIORITY_FEE_LAMPORTS ||
+      (op.delivery?.transport === "jito" && !deliveryTuning().jitoRpcFanout)
+    )
+      throw new Error(
+        "A configuração da execução V1 mudou. Prepare outro plano.",
+      );
+  }
   // The lease may have been lost while the nonce was read or the policy read
   // the chain: check again right before the key is touched.
   state.binpilotSigningGate?.();
@@ -804,7 +848,14 @@ export async function signVaultTransactions(
     signer = Keypair.fromSecretKey(Uint8Array.from(value.secret));
   const pair = nonce ? positionKey(value, nonce) : undefined;
   try {
-    return signAll(transactions, wallet, signer, pair, position);
+    return signAll(
+      transactions,
+      wallet,
+      signer,
+      pair,
+      position,
+      codec?.signV1Wire,
+    );
   } finally {
     // The grant keeps its own buffer; per-call key copies are wiped.
     wipeKeypair(signer);
@@ -817,9 +868,9 @@ function signAll(
   signer: Keypair,
   pair: Keypair | undefined,
   position: string | undefined,
+  signV1?: typeof signV1Wire,
 ) {
   return transactions.map((raw) => {
-    if (raw.length > 5000) throw new Error("Transação inválida.");
     const tx = VersionedTransaction.deserialize(Buffer.from(raw, "base64"));
     const required = tx.message.staticAccountKeys.slice(
       0,
@@ -827,6 +878,31 @@ function signAll(
     );
     if (tx.message.staticAccountKeys[0].toBase58() !== wallet)
       throw new Error("A transação não pertence à carteira desbloqueada.");
+    if (tx.version === 1) {
+      if (!signV1) throw new Error("V1 exige autorização do cofre.");
+      return signV1(raw, (address, message) => {
+        const key =
+          address === wallet ? signer : address === position ? pair : undefined;
+        if (!key || key.publicKey.toBase58() !== address)
+          throw new Error("O cofre não tem o assinante desta abertura.");
+        // Use Node's Ed25519 implementation synchronously inside the lease.
+        // Wipe both the keypair getter's copy and the transient PKCS#8 DER.
+        const secret = key.secretKey;
+        const der = Buffer.alloc(48);
+        try {
+          der.write("302e020100300506032b657004220420", "hex");
+          der.set(secret.subarray(0, 32), 16);
+          return sign(
+            null,
+            message,
+            createPrivateKey({ key: der, format: "der", type: "pkcs8" }),
+          );
+        } finally {
+          secret.fill(0);
+          der.fill(0);
+        }
+      });
+    }
     if (position && required.some((k) => k.toBase58() === position)) {
       if (!pair || pair.publicKey.toBase58() !== position)
         throw new Error(

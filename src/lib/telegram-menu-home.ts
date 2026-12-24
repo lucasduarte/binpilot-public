@@ -4,6 +4,7 @@ import {
   escapeHtml,
   followState,
   formatSolAmount,
+  pnlTotalDollarLine,
   pnlTotalLine,
   portfolioValue,
   listCell,
@@ -79,6 +80,7 @@ export function homeScreen(data: HomeData): Screen {
               ? [
                   `📊 ${solOnes.length} ${solOnes.length === 1 ? "pool" : "pools"} · <code>${totalText(totals.sol, formatSolAmount)}</code>${usd}`,
                   pnlTotalLine(positions),
+                  pnlTotalDollarLine(positions),
                 ]
               : []),
             ...(dollarOnes.length

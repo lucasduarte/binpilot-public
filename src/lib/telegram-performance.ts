@@ -5,8 +5,8 @@ import {
   type BreakdownGroup,
 } from "./performance-breakdown";
 import { performanceStats } from "./portfolio-performance";
+import { formatSignedSol } from "./telegram-format-basics";
 import type { WalletClosedPosition } from "./types";
-
 
 const usd = (value: number) => {
   const abs = Math.abs(value);
@@ -53,6 +53,8 @@ export function performanceMessage(
   const stats = performanceStats(positions, "usd");
   if (!stats.closes)
     return "<b>📊 Resultado · 90 dias</b>\nNenhuma posição fechada com resultado nos últimos 90 dias.";
+  // The same closes in SOL, only when every one of them has its SOL result.
+  const inSol = performanceStats(positions, "sol");
   const data = performanceBreakdown(
     positions,
     "usd",
@@ -62,7 +64,7 @@ export function performanceMessage(
   );
   const lines = [
     `<b>📊 Resultado · 90 dias</b>${options.partial ? " (parcial)" : ""}`,
-    `PnL das fechadas <b>${usd(stats.net)}</b> · ${stats.closes} fechamentos`,
+    `PnL das fechadas <b>${usd(stats.net)}</b>${inSol.closes === stats.closes ? ` · <b>${formatSignedSol(inSol.net)}</b>` : ""} · ${stats.closes} fechamentos`,
     `Acerto ${percent(stats.winRate)} (${stats.wins}W · ${stats.losses}L) · fator de lucro ${
       stats.profitFactor === undefined
         ? "—"
@@ -100,7 +102,7 @@ export function performanceMessage(
     lines.push("", "<b>Melhor · pior de cada quebra</b>", ...where);
   lines.push(
     "",
-    "<i>Em US$, horas de Brasília. O detalhe completo está na aba Desempenho do painel.</i>",
+    "<i>Em USD, horas de Brasília. O detalhe completo está na aba Desempenho do painel.</i>",
   );
   return lines.join("\n");
 }

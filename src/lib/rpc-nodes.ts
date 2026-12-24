@@ -39,7 +39,7 @@ export function savedRpcNodes(): RpcNode[] {
   return nodes;
 }
 
-const expectedGenesis = () =>
+export const expectedGenesis = () =>
   serverEnv().SOLANA_NETWORK === "devnet"
     ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
     : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -135,11 +135,11 @@ export async function testRpcNodes(drafts: string[] = []) {
     }
   }
   const results = await Promise.all(nodes.map(testRpcNode));
-  const top = Math.max(0, ...results.map((r) => r.slot ?? 0));
+  const top = Math.max(0, ...results.map((r) => (r.ok ? (r.slot ?? 0) : 0)));
   return {
     checkedAt: new Date().toISOString(),
     results: results.map((r) =>
-      r.slot === undefined ? r : { ...r, slotLag: top - r.slot },
+      !r.ok || r.slot === undefined ? r : { ...r, slotLag: top - r.slot },
     ),
   };
 }

@@ -86,11 +86,13 @@ export async function prepareTpLadder(
       );
     const steps = [];
     for (const step of command.ladder!.steps) {
-      const value = parseLevelValue(step.value);
+      const value = parseLevelValue(step.value, ctx.valueNow);
       const bin =
         value === undefined ? undefined : levelBin(ctx, value, "take-profit");
       if (value === undefined || bin === undefined)
-        throw new UserError(`Degrau inválido: ${step.value}.`);
+        throw new UserError(
+          `Degrau inválido: ${step.value}. Escreva como ${ctx.scale === "usd" ? "0.0025" : "850K ou 2M"}.`,
+        );
       steps.push({ bin, value, sellPercent: step.percent });
     }
     const parsed = tpLadderInputSchema.safeParse({ steps, scale: ctx.scale });

@@ -1,4 +1,10 @@
-import { levelOffset, parseLevelValue, type LevelContext } from "./exit-levels";
+import {
+  LEVEL_SL_MIN_SHARE,
+  levelOffset,
+  parseLevelValue,
+  type LevelContext,
+} from "./exit-levels";
+import { valueScaleText } from "./market-cap-scale";
 
 /** How far each TP/SL trigger is right now, under its field of the form
  * (position-exit-control.tsx): live, as the PnL the rule reads and the
@@ -39,20 +45,27 @@ export function percentTriggerDistance(
 }
 
 /** A take profit or stop loss at a level of the token's value (market cap,
- * or US$), against its value now: the move in percent and in bins of the
- * pool (the bin it fires at, as levelBin turns it). */
+ * or US$), against its value now: the value as it was read ("850.000" is
+ * $850K), the move in percent and in bins of the pool (the bin it fires at,
+ * as levelBin turns it). */
 export function levelTriggerDistance(
   kind: "take-profit" | "stop-loss",
   text: string | undefined,
   level: LevelContext | undefined,
+  /** The text is the saved level as the form writes it ("1.234" is never
+   * 1234), not what the owner typed. */
+  saved = false,
 ) {
-  const target = parseLevelValue(text);
+  const target = parseLevelValue(text, saved ? undefined : level?.valueNow);
   if (target === undefined || !level) return undefined;
   const offset = levelOffset(level, target, kind);
   if (offset === undefined) return undefined;
   const move = (target / level.valueNow - 1) * 100;
   const reached = kind === "take-profit" ? offset <= 0 : offset >= 0;
   if (reached) return "Já atingido pelo valor agora: escolha outro nível.";
+  const read = valueScaleText(target, level.scale);
+  if (kind === "stop-loss" && target < level.valueNow * LEVEL_SL_MIN_SHARE)
+    return `${read}: longe demais para proteger. Confira o número.`;
   const bins = Math.abs(offset);
-  return `A ${signed(move)}% do valor agora · ${bins} ${bins === 1 ? "bin" : "bins"}`;
+  return `${read}: a ${signed(move)}% do valor agora · ${bins} ${bins === 1 ? "bin" : "bins"}`;
 }

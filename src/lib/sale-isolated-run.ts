@@ -1,3 +1,10 @@
+import { countOf } from "./plural";
+import {
+  checkSigningWindow,
+  readSigningHeight,
+  sendUntil,
+} from "./blockhash-window";
+import { accountRent } from "./account-rent";
 import Decimal from "decimal.js";
 import {
   PublicKey,
@@ -56,8 +63,6 @@ import {
   SALE_ISOLATED_MAX_MS,
   SALE_ISOLATED_NO_VERDICT_MS,
   SALE_ISOLATED_PROVIDER_FAILURES,
-  SALE_ISOLATED_TIP_LAMPORTS,
-  SALE_ISOLATED_TIPS_LAMPORTS,
   SALE_ISOLATED_TXS_KEPT,
   closeInstructions,
   compileIsolated,
@@ -165,7 +170,7 @@ export type IsolatedConnection = {
   getMinimumBalanceForRentExemption: (size: number) => Promise<number>;
   getTransaction?: (
     signature: string,
-    options: { commitment: "finalized"; maxSupportedTransactionVersion: 0 },
+    options: { commitment: "finalized"; maxSupportedTransactionVersion: 1 },
   ) => Promise<{ meta?: { logMessages?: string[] | null } | null } | null>;
 };
 export type IsolatedIo = {
@@ -181,7 +186,6 @@ export type IsolatedIo = {
       amount: bigint;
       slippageBps: number;
       wallet: string;
-      tipLamports: number;
     },
     operation: string,
   ) => Promise<unknown>;
@@ -193,11 +197,12 @@ export type IsolatedIo = {
   ) => Promise<{ percent: number }>;
   /** Lookup tables read from our own RPC. */
   tables: (addresses: string[]) => Promise<AddressLookupTableAccount[]>;
-  /** `jupiter`: tx.jup.ag. `rpc`: our own node, the same bytes. */
+  /** `jupiter`: Jupiter RPC. `rpc`: our own node, the same bytes. */
   send: (
     channel: "jupiter" | "rpc",
     encoded: string,
     signature: string,
+    simulationSlot?: number,
   ) => Promise<unknown>;
   put: (operation: Operation) => Promise<unknown>;
   /** Checks the signed bytes against the recorded ones. */
@@ -336,13 +341,14 @@ function deliver(
   channel: "jupiter" | "rpc",
   encoded: string,
   signature: string,
+  simulationSlot?: number,
 ) {
   const note = (outcome: string) => {
     if (outcomes.size > 500) outcomes.clear();
     outcomes.set(id, { ...outcomes.get(id), [channel]: outcome });
   };
   const call: Promise<unknown> = Promise.resolve()
-    .then(() => io.send(channel, encoded, signature))
+    .then(() => io.send(channel, encoded, signature, simulationSlot))
     .then(
       () => note("accepted"),
       (error) => note(`erro: ${message(error, "sem resposta").slice(0, 120)}`),
@@ -792,7 +798,7 @@ async function settle(c: IsolatedContext) {
         .then(() =>
           connection.getTransaction?.(signature, {
             commitment: "finalized",
-            maxSupportedTransactionVersion: 0,
+            maxSupportedTransactionVersion: 1,
           }),
         )
         .then((found) => found?.meta?.logMessages)
@@ -893,6 +899,7 @@ async function resend(c: IsolatedContext) {
   const { op, token, d, io } = c;
   const sale = token.isolated!;
   const now = Date.now();
+  let height: number | undefined;
   for (const tx of liveTxs(sale)) {
     if (!tx.signature || (tx.kind === "sale" && sale.landed)) continue;
     const last = resentAt.get(tx.operationId) ?? Date.parse(tx.sentAt ?? "");
@@ -905,6 +912,15 @@ async function resend(c: IsolatedContext) {
       !["submitted", "unknown"].includes(step.status)
     )
       continue;
+    // The finality cushion is only for proving expiry. One height read per
+    // resend cycle, even when multiple attempts are under observation.
+    height ??= await io
+      .connection()
+      .getBlockHeight("confirmed")
+      .catch(() => 0);
+    if (!Number.isSafeInteger(height) || height <= 0) return;
+    const cutoff = sendUntil(step);
+    if (!Number.isSafeInteger(cutoff) || height > cutoff) continue;
     if (!(await mayBroadcast(c, tx.kind))) continue;
     if (resentAt.size > 500) resentAt.clear();
     resentAt.set(tx.operationId, now);
@@ -934,8 +950,8 @@ async function signAndSend(
     details: Record<string, unknown>;
     entry: Partial<IsolatedTx>;
     quoteMs?: number;
-    /** Its last instruction is the tip: it also goes by tx.jup.ag. */
-    tip: boolean;
+    /** Send identical bytes by Jupiter RPC as well as our own node. */
+    viaJupiter: boolean;
   },
 ): Promise<Step> {
   const { op, token, d, io, grant } = c;
@@ -962,11 +978,12 @@ async function signAndSend(
       isolatedSale: spec.kind,
       isolatedAccount: sale.account,
     },
-    ...(spec.tip
+    ...(spec.viaJupiter
       ? {
           delivery: {
             transport: "jupiter" as const,
-            tipLamports: SALE_ISOLATED_TIP_LAMPORTS,
+            jupiterSubmission: "rpc-v2" as const,
+            tipLamports: 0,
           },
         }
       : {}),
@@ -978,11 +995,12 @@ async function signAndSend(
         transaction: spec.encoded,
         blockhash: spec.blockhash,
         lastValidBlockHeight: spec.lastValidBlockHeight,
+        sendUntilBlockHeight: spec.lastValidBlockHeight - EXPIRY_HEIGHT_MARGIN,
         status: "ready",
         simulation: "passed",
         feeLamports: spec.feeLamports,
         metrics: {
-          provider: spec.tip ? "jupiter" : "rpc",
+          provider: spec.viaJupiter ? "jupiter" : "rpc",
           bytes: Buffer.from(spec.encoded, "base64").length,
           unitsConsumed: spec.unitsConsumed,
           simulationSlot: spec.slot,
@@ -991,6 +1009,20 @@ async function signAndSend(
       },
     ],
   };
+  const reader = io.connection();
+  // A lagging finalized bank can return an already expired hash while
+  // confirmed is current. Keep tracking prior signatures and try a fresh
+  // plan next cycle, without creating a child or counting a failed close.
+  const reading = await readSigningHeight(reader, child, child.steps)
+    .then((height) => {
+      checkSigningWindow(reader, child, child.steps, "vault", height);
+      return height;
+    })
+    .catch((error: unknown) => {
+      if (isContextLag(error)) throw new IsolatedNoVerdict();
+      throw error;
+    });
+  const unsignedChild = structuredClone(child);
   await io.put(child);
   const entry: IsolatedTx = {
     operationId: id,
@@ -998,7 +1030,6 @@ async function signAndSend(
     sequence: spec.sequence,
     lastValidBlockHeight: spec.lastValidBlockHeight,
     preparedAt: stamp(),
-    ...(spec.tip ? { tipLamports: SALE_ISOLATED_TIP_LAMPORTS } : {}),
     ...spec.entry,
   };
   sale.txs.push(entry);
@@ -1022,11 +1053,16 @@ async function signAndSend(
   let refused = stopped ? "A operação deixou de estar em execução." : undefined;
   if (!stopped)
     try {
+      checkSigningWindow(reader, child, child.steps, "vault", reading);
       d.assert(grant, op.wallet);
       [signed] = await d.sign(grant, op.wallet, [spec.encoded], {
         swap: spec.kind === "sale",
       });
+      // Reuse the pre-sign reading with the elapsed-time margin. This
+      // avoids a second sequential RPC while the market is moving.
+      checkSigningWindow(reader, child, child.steps, "signed", reading);
     } catch (error) {
+      signed = undefined;
       refused = message(error, "A assinatura foi recusada.");
     }
   // Signed, and not a byte has left: still wanted now (the operation may
@@ -1049,7 +1085,6 @@ async function signAndSend(
     return { op: await c.save(unsigned), stop: true };
   }
   const { signature } = io.validate(spec.encoded, signed, op.wallet);
-  const unsignedChild = structuredClone(child);
   const sentAt = stamp();
   child.steps[0] = {
     ...child.steps[0],
@@ -1078,7 +1113,7 @@ async function signAndSend(
     /* a wake-up is a convenience */
   }
   resentAt.set(id, Date.now());
-  if (spec.tip) deliver(io, id, "jupiter", signed, signature);
+  if (spec.viaJupiter) deliver(io, id, "jupiter", signed, signature, spec.slot);
   deliver(io, id, "rpc", signed, signature);
   return { op, stop: true };
 }
@@ -1106,7 +1141,7 @@ async function lifecycle(
   instructions: TransactionInstruction[],
   options: {
     amount: bigint;
-    tip: boolean;
+    viaJupiter: boolean;
     summary: string;
     /** The bank the accounts it was built for were read from. */
     readSlot?: number;
@@ -1124,7 +1159,7 @@ async function lifecycle(
     op.wallet,
     block.blockhash,
   );
-  // Exactly the instructions of this step, and the tip only in its form.
+  // Exactly the instructions of this step. No tip instruction is allowed.
   // Checked against what the operation itself says, not against the
   // record the instructions were built from: the account derived again
   // from operation and mint, and, for the creation, the amount of the
@@ -1141,7 +1176,7 @@ async function lifecycle(
       amount: kind === "fund" ? atomic(token) : options.amount,
       rentLamports: sale.rentLamports,
       maxPriorityLamports: op.input.priorityFeeLamports,
-      tipLamports: options.tip ? SALE_ISOLATED_TIP_LAMPORTS : 0,
+      tipLamports: 0,
     });
   } catch (error) {
     if (!(error instanceof UnauthorizedBuildError)) throw error;
@@ -1171,8 +1206,9 @@ async function lifecycle(
       throw error;
     });
   if (
-    minContextSlot !== undefined &&
-    !(simulated?.context?.slot >= minContextSlot)
+    !Number.isSafeInteger(simulated?.context?.slot) ||
+    simulated.context.slot < (minContextSlot ?? 1) ||
+    simulated.value.err === undefined
   )
     throw new IsolatedNoVerdict();
   if (simulated.value.err) {
@@ -1222,7 +1258,7 @@ async function lifecycle(
       kind === "close" && options.amount > 0n
         ? { returnsAtomic: options.amount.toString() }
         : {},
-    tip: options.tip,
+    viaJupiter: options.viaJupiter,
   });
 }
 
@@ -1261,12 +1297,12 @@ export async function startIsolated(
   };
   const unavailable = io.unavailable();
   if (unavailable) return off(unavailable);
-  // The fixed tip only makes sense on a sale that is worth it.
+  // Respect the configured eligibility floor independently of transport.
   if (estimateSol === undefined || !(estimateSol >= config.minSol))
     return off(
       estimateSol === undefined
         ? "Venda isolada não usada: sem estimativa do valor do token."
-        : `Venda isolada não usada: valor estimado abaixo de ${config.minSol} SOL (as gorjetas fixas, ${SALE_ISOLATED_TIPS_LAMPORTS / 1e9} SOL ou mais, não compensam).`,
+        : `Venda isolada não usada. Valor estimado abaixo de ${config.minSol} SOL.`,
     );
   const amount = atomic(token);
   const { seed, account } = await isolatedAddress(op.wallet, op.id, token.mint);
@@ -1283,9 +1319,7 @@ export async function startIsolated(
   let rent: number;
   try {
     state = await readAccounts(c, "confirmed");
-    rent = await io
-      .connection()
-      .getMinimumBalanceForRentExemption(ACCOUNT_SIZE);
+    rent = await accountRent(io.connection(), ACCOUNT_SIZE);
   } catch (error) {
     logSwallowed("sale-isolated-run:startIsolated", error);
     // Not a verdict: asked again on the next cycle.
@@ -1386,11 +1420,11 @@ async function fund(c: IsolatedContext, before: Operation): Promise<Step> {
       amount,
       rentLamports: sale.rentLamports,
       priorityFeeLamports: op.input.priorityFeeLamports,
-      tip: true,
+      tip: false,
     }),
     {
       amount,
-      tip: true,
+      viaJupiter: true,
       summary: `Venda isolada: conta temporária criada com ${token.amount} do token.`,
     },
   );
@@ -1435,8 +1469,8 @@ async function close(
     if (Date.now() - last < SALE_ISOLATED_CLOSE_RETRY_MS) return undefined;
   }
   // A return that did not enter a block by our own node alone is tried
-  // again by tx.jup.ag too (its tip is paid only if it enters).
-  const tip = held > 0n && failures > 0;
+  // again by Jupiter as well. Neither channel needs a transfer.
+  const viaJupiter = held > 0n && failures > 0;
   return lifecycle(
     c,
     before,
@@ -1448,11 +1482,11 @@ async function close(
       account: sale.account,
       returns: held,
       priorityFeeLamports: op.input.priorityFeeLamports,
-      tip,
+      tip: false,
     }),
     {
       amount: held,
-      tip,
+      viaJupiter,
       summary:
         held > 0n
           ? "Venda isolada: tokens devolvidos à conta normal e conta temporária fechada."
@@ -1633,7 +1667,7 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
       sale,
       "legacy",
       (sale.senderFailures ?? 0) >= SALE_ISOLATED_PROVIDER_FAILURES
-        ? "O envio pela Jupiter (tx.jup.ag) falhou repetidamente: a venda segue pelo caminho comum."
+        ? "O envio pelo RPC da Jupiter falhou repetidamente. A venda segue pelo caminho comum."
         : `A venda isolada não conseguiu montar uma tentativa: a venda segue pelo caminho comum. ${token.lastRefusal ?? ""}`,
     );
     return { op: await c.save(before) };
@@ -1716,7 +1750,6 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
           amount,
           slippageBps: step.slippageBps,
           wallet: op.wallet,
-          tipLamports: SALE_ISOLATED_TIP_LAMPORTS,
         },
         childId(op, token, sequence),
       ),
@@ -1817,30 +1850,66 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
         tables,
       );
     const measured = compile(1_400_000);
-    const simulated = await connection.simulateTransaction(measured.tx, {
-      sigVerify: false,
-      commitment: "confirmed",
-      ...(sale.fundedSlot ? { minContextSlot: sale.fundedSlot } : {}),
-      accounts: {
-        encoding: "base64",
-        addresses: [
-          op.wallet,
-          ordinaryAccount(op.wallet, token.mint).toBase58(),
-          sale.account,
-        ],
-      },
-    });
-    if (simulated.value.err) {
-      const reason = `O swap não passou na simulação: ${simulationRefusal(simulated.value.err, simulated.value.logs)}`;
+    const simulate = async (
+      tx: VersionedTransaction,
+      minContextSlot: number,
+    ) => {
+      const result = await connection.simulateTransaction(tx, {
+        sigVerify: false,
+        commitment: "confirmed",
+        minContextSlot,
+        accounts: {
+          encoding: "base64",
+          addresses: [
+            op.wallet,
+            ordinaryAccount(op.wallet, token.mint).toBase58(),
+            sale.account,
+          ],
+        },
+      });
+      if (
+        !Number.isSafeInteger(result?.context?.slot) ||
+        result.context.slot < minContextSlot
+      )
+        throw new IsolatedNoVerdict();
+      if (result.value.err === undefined)
+        throw new BuildUnusable("Resposta da simulação incompleta.");
+      return result;
+    };
+    const sizing = await simulate(
+      measured.tx,
+      Math.max(state.slot, sale.fundedSlot ?? 0),
+    );
+    if (sizing.value.err) {
+      const reason = `O swap não passou na simulação: ${simulationRefusal(sizing.value.err, sizing.value.logs)}`;
       return failed(reason, classifySaleFailure(reason) === "market");
     }
-    unitsConsumed = simulated.value.unitsConsumed ?? 0;
+    unitsConsumed = sizing.value.unitsConsumed ?? 0;
     if (!Number.isSafeInteger(unitsConsumed) || unitsConsumed <= 0)
       return failed("A simulação não informou o consumo de computação.", false);
     const final = compile(
       Math.min(1_400_000, Math.ceil(unitsConsumed * 1.2) + 2_000),
     );
-    feeLamports = localTransactionFee(final.tx.message) ?? 0;
+    // Jupiter RPC skips preflight. Verify the account deltas on the actual
+    // message, including the final CU price and limit, before using the key.
+    const simulated =
+      measured.encoded === final.encoded
+        ? sizing
+        : await simulate(final.tx, sizing.context.slot);
+    if (simulated.value.err) {
+      const reason = `O swap não passou na simulação final: ${simulationRefusal(simulated.value.err, simulated.value.logs)}`;
+      return failed(reason, classifySaleFailure(reason) === "market");
+    }
+    unitsConsumed = simulated.value.unitsConsumed ?? 0;
+    if (!Number.isSafeInteger(unitsConsumed) || unitsConsumed <= 0)
+      return failed(
+        "A simulação final não informou o consumo de computação.",
+        false,
+      );
+    const finalFee = localTransactionFee(final.tx.message);
+    if (finalFee === undefined)
+      return failed("Não foi possível validar a taxa final.", false);
+    feeLamports = finalFee;
     const post = (index: number) => simulated.value.accounts?.[index];
     const data = (index: number) => {
       const account = post(index);
@@ -1860,11 +1929,8 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
       {
         amount,
         minimumOut: build.minimumOut,
-        tipLamports: BigInt(SALE_ISOLATED_TIP_LAMPORTS),
-        // The fee the simulated bytes carry (their limit is the highest).
-        feeLamports: BigInt(
-          Math.max(feeLamports, localTransactionFee(measured.tx.message) ?? 0),
-        ),
+        tipLamports: 0n,
+        feeLamports: BigInt(feeLamports),
         extraAccounts,
       },
     );
@@ -1887,7 +1953,7 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
         minimumOut: build.minimumOut,
         maxSlippageBps: step.slippageBps,
         maxPriorityLamports: op.input.priorityFeeLamports,
-        tipLamports: SALE_ISOLATED_TIP_LAMPORTS,
+        tipLamports: 0,
       },
       connection,
     );
@@ -1896,7 +1962,8 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
     lastValidBlockHeight = block.lastValidBlockHeight + EXPIRY_HEIGHT_MARGIN;
     slot = simulated.context.slot;
   } catch (error) {
-    if (error instanceof IsolatedNoVerdict) throw error;
+    if (error instanceof IsolatedNoVerdict || isContextLag(error))
+      throw new IsolatedNoVerdict();
     if (error instanceof UnauthorizedBuildError)
       // Never signed. Like any attempt that produced nothing: a new build
       // next time and, after SALE_ISOLATED_PROVIDER_FAILURES of them, the
@@ -1968,7 +2035,7 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
       inAmountAtomic: amount.toString(),
       minimumOutputAtomic: build.minimumOut.toString(),
       feeBps: 0,
-      tipLamports: SALE_ISOLATED_TIP_LAMPORTS,
+      tipLamports: 0,
     },
     entry: {
       rung: step.index,
@@ -1982,7 +2049,7 @@ async function attempt(c: IsolatedContext, before: Operation): Promise<Step> {
       },
     },
     quoteMs,
-    tip: true,
+    viaJupiter: true,
   });
 }
 
@@ -2103,7 +2170,7 @@ async function advanceWithVerdict(c: IsolatedContext): Promise<Step> {
     leaveFor(
       sale,
       "pause",
-      `Venda isolada não concluída em ${SALE_ISOLATED_MAX_MS / 60_000} minutos: ${sale.salesSent ?? 0} envio(s) de venda, ${sale.salesExpired ?? 0} expiraram sem entrar em um bloco e ${sale.salesFailed ?? 0} falharam na rede; nenhum vendeu. Tokens preservados na carteira.${token.lastRefusal ? ` Último motivo: ${token.lastRefusal}` : ""}`,
+      `Venda isolada não concluída em ${SALE_ISOLATED_MAX_MS / 60_000} minutos: ${countOf(sale.salesSent ?? 0, "envio", "envios")} de venda, ${sale.salesExpired ?? 0} expiraram sem entrar em um bloco e ${sale.salesFailed ?? 0} falharam na rede; nenhum vendeu. Tokens preservados na carteira.${token.lastRefusal ? ` Último motivo: ${token.lastRefusal}` : ""}`,
     );
     return { op: await c.save(before) };
   }
@@ -2152,7 +2219,7 @@ export function isolatedMessage(token: ZapToken) {
     return "Venda isolada: devolvendo os tokens à conta normal da carteira e fechando a conta temporária.";
   if (sale.phase === "funding")
     return "Venda isolada: movendo os tokens da retirada para uma conta temporária.";
-  return `Venda isolada: até ${SALE_ISOLATED_MAX_IN_FLIGHT} tentativas no ar, cada uma com a sua cotação (gorjetas de envio: ${SALE_ISOLATED_TIP_LAMPORTS / 1e9} SOL na criação da conta e ${SALE_ISOLATED_TIP_LAMPORTS / 1e9} SOL na venda que entrar).`;
+  return `Venda isolada. Até ${SALE_ISOLATED_MAX_IN_FLIGHT} tentativas em paralelo, cada uma com sua cotação. Sem gorjeta da Jupiter.`;
 }
 
 /** The last net before the ordinary path quotes a token the isolated sale

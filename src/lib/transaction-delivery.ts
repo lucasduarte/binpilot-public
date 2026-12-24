@@ -1,6 +1,7 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import {
   Connection,
+  VersionedTransaction,
   SystemProgram,
   PublicKey,
   type Message,
@@ -12,10 +13,11 @@ import bs58 from "bs58";
 import {
   backupRpcUrls,
   deliveryTuning,
-  jupiterTipLamports,
   runtimeSettings,
+  serverEnv,
 } from "./runtime-config";
-import type { Operation } from "./types";
+import type { Operation, OperationInput } from "./types";
+import { jupiterFetch } from "./jupiter-budget";
 import { jitoScheduler } from "./transaction-scheduler";
 import { scheduledRpcFetch } from "./rpc-scheduler";
 import { chooseJitoTip, jitoTipFloor } from "./jito-tip-floor";
@@ -23,6 +25,10 @@ import { logSwallowed } from "./diagnostic-log";
 type DeliveryHooks = {
   beforeSend?: () => Promise<void>;
   onQueue?: (milliseconds: number) => void;
+  onJitoMode?: (multiRegion: boolean) => void;
+  onFirstAccept?: (via: "jito" | "rpc", elapsedMs: number) => void;
+  /** Observation only. A valid RPC acknowledgement already released the caller. */
+  onLateBundleId?: (id: string) => void;
 };
 type Delivery = NonNullable<Operation["delivery"]>;
 /** Thrown by a non-blocking provider read when a send holds the slot. */
@@ -106,13 +112,21 @@ export function jitoEndpoint(region: string = "mainnet") {
     throw new Error("Região Jito inválida.");
   return `https://${region === "mainnet" ? "mainnet" : `${region}.mainnet`}.block-engine.jito.wtf/api/v1/bundles`;
 }
+const JUPITER_RPC = "https://solana.mainnet.jup.ag";
+// Only one active credential at a time. Remember a digest, never the API key.
+let jupiterBackoff: { key: string; until: number } | undefined;
+
 async function jsonRpc(
   url: string,
   method: string,
   params: unknown[],
   headers: Record<string, string> = {},
   hooks: DeliveryHooks = {},
-  options: { nonBlocking?: boolean } = {},
+  options: {
+    nonBlocking?: boolean;
+    protective?: boolean;
+    queueSignal?: AbortSignal;
+  } = {},
 ) {
   const scheduler = new URL(url).hostname.endsWith(".block-engine.jito.wtf")
     ? jitoScheduler(url)
@@ -121,22 +135,80 @@ async function jsonRpc(
     if (!scheduler.tryAcquire())
       throw new ProviderBusy("Provedor ocupado com envios.");
   } else if (scheduler) {
-    const elapsed = await scheduler.acquire();
+    const elapsed =
+      options.queueSignal && scheduler.tryAcquire()
+        ? 0
+        : await scheduler.acquire(options.queueSignal);
+    options.queueSignal?.throwIfAborted();
     hooks.onQueue?.(elapsed);
   }
   // Cancellation and grants are checked after waiting for a shared send slot.
   await hooks.beforeSend?.();
+  const submission = url === JUPITER_RPC;
+  const credential = submission
+    ? createHash("sha256").update(headers["x-api-key"]).digest("hex")
+    : undefined;
+  if (
+    credential &&
+    jupiterBackoff?.key === credential &&
+    jupiterBackoff.until > Date.now()
+  )
+    throw new ProviderBusy(
+      "Jupiter ocupada (HTTP 429). Aguardando a próxima janela de envio.",
+    );
   let response: Response;
   try {
-    response = await fetch(url, {
+    const init: RequestInit = {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       signal: AbortSignal.timeout(8000),
-    });
+    };
+    // Account for RPC traffic in the shared API quota. A signed POST is never
+    // retried inside fetch: cancellation and chain status must be checked first.
+    response = submission
+      ? await jupiterFetch(
+          url,
+          { ...init, redirect: "error" },
+          {
+            origin: options.protective ? "protective-exit" : "submission",
+            signedSubmission: true,
+          },
+        )
+      : await fetch(url, init);
   } catch {
     throw new Error(
       "Provedor de envio indisponível. A assinatura será conferida antes de tentar novamente.",
+    );
+  }
+  if (credential && !response.ok) {
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status === 429) {
+      const retry = response.headers.get("retry-after");
+      const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
+      const now = Date.now();
+      const delay =
+        retry && Number.isFinite(Number(retry))
+          ? Number(retry) * 1000
+          : retry && Number.isFinite(Date.parse(retry))
+            ? Date.parse(retry) - now
+            : reset > now
+              ? reset - now
+              : 1000;
+      const until = now + Math.max(250, Math.min(60_000, delay));
+      jupiterBackoff = {
+        key: credential,
+        until: Math.max(
+          until,
+          jupiterBackoff?.key === credential ? jupiterBackoff.until : 0,
+        ),
+      };
+    }
+    // Never copy a provider body into a log for authenticated submissions.
+    throw new Error(
+      response.status === 403
+        ? "Jupiter recusou a chave (HTTP 403). Autorize solana.mainnet.jup.ag nas permissões da chave."
+        : `Jupiter indisponível (HTTP ${response.status}). A assinatura será conferida antes de tentar novamente.`,
     );
   }
   if (response.status === 429 && scheduler) {
@@ -184,14 +256,15 @@ export function deliverySettings(network: string): Delivery {
     throw new Error("Configure a chave Jupiter.");
   return {
     transport: settings.transactionTransport,
+    ...(settings.transactionTransport === "jupiter"
+      ? { jupiterSubmission: "rpc-v2" as const }
+      : {}),
     tipLamports:
-      settings.transactionTransport === "jupiter"
-        ? jupiterTipLamports() // DEFAULT_JUPITER_TIP_LAMPORTS unless configured.
-        : settings.transactionTransport === "jito"
-          ? settings.jitoTipLamports
-          : settings.transactionTransport === "sender"
-            ? deliveryTuning().senderTipLamports
-            : 0,
+      settings.transactionTransport === "jito"
+        ? settings.jitoTipLamports
+        : settings.transactionTransport === "sender"
+          ? deliveryTuning().senderTipLamports
+          : 0,
     jitoRegion: settings.jitoRegion,
   };
 }
@@ -204,6 +277,7 @@ export async function resolveDeliverySettings(
   network: string,
   floor: typeof jitoTipFloor = jitoTipFloor,
   pinned?: Operation["delivery"],
+  vault?: { input: OperationInput; wallet: string; endpoint: string },
 ): Promise<Delivery> {
   const delivery = deliverySettings(network);
   const tuning = deliveryTuning();
@@ -212,6 +286,7 @@ export async function resolveDeliverySettings(
   if (
     pinned &&
     pinned.transport === delivery.transport &&
+    pinned.jupiterSubmission === delivery.jupiterSubmission &&
     pinned.jitoRegion === delivery.jitoRegion &&
     (delivery.transport === "jito"
       ? pinned.tipLamports >=
@@ -229,12 +304,40 @@ export async function resolveDeliverySettings(
     return kept;
   }
   if (delivery.transport === "jito") {
-    const choice = chooseJitoTip({
+    const quote = {
       floor: tuning.jitoTipPercentile === "fixed" ? undefined : await floor(),
       percentile: tuning.jitoTipPercentile,
       minimum: delivery.tipLamports,
       cap: tuning.jitoTipMaxLamports,
-    });
+    };
+    let choice = chooseJitoTip(quote);
+    if (
+      !pinned &&
+      vault?.input.action === "reshape" &&
+      quote.floor &&
+      quote.percentile !== "p50" &&
+      quote.percentile !== "ultra" &&
+      choice.lamports > quote.minimum &&
+      tuning.jitoRpcFanout &&
+      serverEnv().BINPILOT_JITO_ADAPTIVE === "on"
+    ) {
+      try {
+        const { adaptiveTip } = await import("./jito-adaptive");
+        const adjusted = adaptiveTip(quote, choice, {
+          ...vault,
+          network,
+          region: delivery.jitoRegion,
+          multiRegion: tuning.jitoMultiRegion,
+        });
+        if (adjusted && adjusted.lamports < choice.lamports) {
+          delivery.tipAdaptiveFromLamports = choice.lamports;
+          choice = adjusted;
+        }
+      } catch (error) {
+        // History is optional. Never postpone or refuse a conventional quote.
+        logSwallowed("transaction-delivery:adaptiveTip", error);
+      }
+    }
     delivery.tipLamports = choice.lamports;
     delivery.tipSource = choice.source;
     // Dynamic tips are approved "up to the cap": renewals may raise them.
@@ -275,8 +378,6 @@ export function estimatedTipLamports() {
   const settings = runtimeSettings();
   const tuning = deliveryTuning();
   switch (settings.transactionTransport) {
-    case "jupiter":
-      return jupiterTipLamports();
     case "jito":
       return tuning.jitoTipPercentile === "fixed"
         ? settings.jitoTipLamports
@@ -361,6 +462,8 @@ export function resetJitoTipAccounts() {
   tipState.pending = undefined;
 }
 export async function deliveryTip(delivery: Delivery, payer: PublicKey) {
+  if (delivery.jupiterSubmission === "rpc-v2" && delivery.tipLamports !== 0)
+    throw new Error("O RPC da Jupiter não admite gorjeta.");
   if (!delivery.tipLamports) return undefined;
   const accounts =
     delivery.transport === "sender"
@@ -478,15 +581,6 @@ function firstBundleId(sends: Promise<unknown>[]) {
       });
   });
 }
-/** After the RPC accepted the same bytes, how long the bundle id (only
- * recorded: these steps are never supervised as a rejectable bundle) may
- * still hold the worker. */
-export const BUNDLE_ID_GRACE_MS = 250;
-/** The bundle to the configured region (it waits for its provider slot) and
- * to every other region that is free. `id`: the first valid bundle id, or the
- * primary's error once every region answered without one. `queued` settles
- * once the primary left its provider queue: from then on every request of
- * this send has run its hooks or is running them. */
 /** A region's answer that the bundle (or one of its transactions) was
  * already processed: it came in through another region. */
 export const alreadyProcessed = (error: unknown) =>
@@ -499,6 +593,16 @@ function sendBundleToRegions(
   delivery: NonNullable<Operation["delivery"]>,
   hooks: DeliveryHooks,
 ) {
+  const started = performance.now();
+  // Only the primary can be queued. The signal is never passed to fetch:
+  // a request that has already left the queue can still return a bundle id.
+  const waiting = new AbortController();
+  const accepted = (via: "jito" | "rpc") => {
+    if (waiting.signal.aborted) return;
+    const elapsed = Math.round(performance.now() - started);
+    waiting.abort();
+    hooks.onFirstAccept?.(via, elapsed);
+  };
   const params = [transactions, { encoding: "base64" }];
   let multiRegion = true;
   try {
@@ -506,50 +610,46 @@ function sendBundleToRegions(
   } catch {
     /* settings unreadable: keep the default */
   }
+  hooks.onJitoMode?.(multiRegion);
   const extra = (multiRegion ? JITO_REGIONS : [])
     .filter((region) => region !== (delivery.jitoRegion ?? "mainnet"))
     .map((region) =>
       jsonRpc(jitoEndpoint(region), "sendBundle", params, {}, hooks, {
         nonBlocking: true,
       }).catch(
-        (error) =>
-          (
+        (error) => (
+          error instanceof ProviderBusy ||
             alreadyProcessed(error) ||
-              logSwallowed("transaction-delivery:sendBundleToRegions", error, {
-                region,
-                ...(error as { providerHost?: string; providerBody?: string }),
-              }),
-            undefined
-          ),
+            logSwallowed("transaction-delivery:sendBundleToRegions", error, {
+              region,
+              ...(error as { providerHost?: string; providerBody?: string }),
+            }),
+          undefined
+        ),
       ),
     );
-  let dequeued!: () => void;
-  const queued = new Promise<void>((resolve) => (dequeued = resolve));
   const primary = jsonRpc(
     jitoEndpoint(delivery.jitoRegion),
     "sendBundle",
     params,
     {},
-    {
-      beforeSend: hooks.beforeSend,
-      onQueue: (milliseconds) => {
-        dequeued();
-        hooks.onQueue?.(milliseconds);
-      },
-    },
+    hooks,
+    { queueSignal: waiting.signal },
   ).catch((error: unknown) => error);
-  void primary.then(dequeued);
   // The first region with an id answers; the others go on in the background
   // (their failures are already handled above).
   const id = firstBundleId([primary, ...extra]).then(async (id) => {
-    if (id) return id;
+    if (id) {
+      accepted("jito");
+      return id;
+    }
     const failure = await primary;
     if (failure instanceof Error) throw failure;
     throw new Error(
       "Resposta Jito desconhecida. Conferindo as assinaturas na rede.",
     );
   });
-  return { id, queued };
+  return { id, accepted };
 }
 export async function sendDeliveryBundle(
   transactions: string[],
@@ -558,13 +658,7 @@ export async function sendDeliveryBundle(
 ) {
   if (transactions.length < 1 || transactions.length > 5)
     throw new Error("Um bundle aceita de 1 a 5 transações.");
-  const send = sendBundleToRegions(transactions, delivery, hooks);
-  // The first id answers, but never while the primary still waits for its
-  // slot: its queue time and pre-send check run before the operation moves
-  // on, and a rebroadcast never queues a second copy of the same bytes (the
-  // provider limit is shared by every operation).
-  const [id] = await Promise.all([send.id, send.queued]);
-  return id;
+  return sendBundleToRegions(transactions, delivery, hooks).id;
 }
 export async function sendDeliveryTransaction(
   encoded: string,
@@ -573,19 +667,22 @@ export async function sendDeliveryTransaction(
   delivery: Operation["delivery"],
   simulationSlot?: number,
   hooks: DeliveryHooks = {},
-  options: { parallelRpc?: boolean } = {},
+  options: { parallelRpc?: boolean; protective?: boolean } = {},
 ): Promise<string | undefined> {
   if (delivery?.transport === "jito") {
     if (!options.parallelRpc)
       return sendDeliveryBundle([encoded], delivery, hooks);
     // Same signed bytes through Jito and the RPC: whichever path reaches the
     // leader first lands it; the shared signature makes a double landing
-    // impossible. The first acceptance answers (the other path goes on in
-    // the background, never with Jito's primary still queued: see
-    // sendDeliveryBundle); fails only when both paths fail.
+    // impossible. The first acceptance cancels only unsent queue work.
+    // A refusal on one path still leaves the other path eligible.
     const send = sendBundleToRegions([encoded], delivery, hooks);
+    let readyId: string | undefined;
     const bundle = send.id.then(
-      (id) => ({ id }),
+      (id) => {
+        readyId = id;
+        return { id };
+      },
       (error: unknown) => ({ error }),
     );
     const direct = (async () => {
@@ -601,50 +698,70 @@ export async function sendDeliveryTransaction(
         },
       );
     })().then(
-      () => true,
+      (signature) => {
+        if (!validSignature(signature, expectedSignature)) return false;
+        send.accepted("rpc");
+        return true;
+      },
       () => false,
     );
     const first = await Promise.race([bundle, direct]);
     if (first === true) {
-      // The RPC accepted first: the bundle id gets a short grace.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = await Promise.race([
-        bundle,
-        new Promise<undefined>((resolve) => {
-          const grace = setTimeout(
-            () => resolve(undefined),
-            BUNDLE_ID_GRACE_MS,
-          );
-          grace.unref?.();
-          timer = grace;
-        }),
-      ]);
-      clearTimeout(timer);
-      await send.queued;
-      return late && "id" in late ? late.id : undefined;
+      // Neither a timer nor a late provider failure should hold confirmation.
+      // The signed bytes have already been accepted. Keep any eventual id
+      // for diagnostics on this signature, never as a reason to send again.
+      if (readyId) return readyId;
+      const report = hooks.onLateBundleId;
+      if (report)
+        void bundle
+          .then((result) => {
+            if ("id" in result) return report(result.id);
+          })
+          .catch((error) => logSwallowed("transaction-delivery:lateId", error));
+      return undefined;
     }
     // One path failed: the other one decides.
     if (first === false) {
       const settled = await bundle;
-      await send.queued;
       if ("id" in settled) return settled.id;
       throw settled.error;
     }
-    await send.queued;
     if ("id" in first) return first.id;
     if (await direct) return undefined;
     throw first.error;
   }
+  // The standard RPC accepts legacy signed plans as-is, including an
+  // already authorized tip. Never rebuild or strip a pending signature.
+  if (delivery?.transport === "jupiter") {
+    if (delivery.jupiterSubmission === "rpc-v2" && delivery.tipLamports !== 0)
+      throw new Error("O RPC da Jupiter não admite gorjeta.");
+    if (!Number.isSafeInteger(simulationSlot) || !(simulationSlot! > 0)) {
+      // A migrated record may have no simulation slot. The endpoint ignores
+      // skipPreflight=false, so fail closed before any broadcast.
+      const simulation = await connection.simulateTransaction(
+        VersionedTransaction.deserialize(Buffer.from(encoded, "base64")),
+        { sigVerify: true, commitment: "confirmed" },
+      );
+      if (simulation.value.err !== null || !(simulation.context.slot > 0))
+        throw new Error(
+          "A simulação recusou a transação antes do envio pela Jupiter.",
+        );
+    }
+  }
   await hooks.beforeSend?.();
   let signature: unknown;
-  if (delivery?.transport === "jupiter")
+  if (delivery?.transport === "jupiter") {
+    const apiKey = runtimeSettings().jupiterApiKey;
+    if (!apiKey) throw new Error("Configure a chave Jupiter.");
     signature = await jsonRpc(
-      "https://tx.jup.ag",
+      JUPITER_RPC,
       "sendTransaction",
-      [encoded, { encoding: "base64", skipPreflight: true, maxRetries: 0 }],
-      { "x-api-key": runtimeSettings().jupiterApiKey },
+      [encoded, { encoding: "base64" }],
+      { "x-api-key": apiKey },
+      {},
+      { protective: options.protective },
     );
-  else if (delivery?.transport === "sender") {
+  } else if (delivery?.transport === "sender") {
     keepSenderWarm();
     signature = await jsonRpc(
       senderEndpoint(deliveryTuning().senderSwqosOnly),

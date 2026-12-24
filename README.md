@@ -6,7 +6,7 @@
 
 Run a local terminal for Meteora DLMM liquidity positions on Solana. Scan pools, compare strategies, manage positions and track realized and unrealized PnL. The browser displays the dashboard. A separate engine runs on your computer, so enabled automations can keep working when the tab is closed.
 
-**v1.1.1** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
+**v1.2.0** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
 
 > [!WARNING]
 > The default network is **Solana mainnet-beta**. Signing a transaction can move real funds. Start with the scanner and the separate simulator. Verify token addresses and use a dedicated wallet before enabling a strategy. Execution, fill prices, returns and recovery are never guaranteed.
@@ -103,6 +103,9 @@ Create `.env.local` only if needed. Use one `NAME=value` per line and restart th
 | `TERMINAL_VAULT_PATH` | Optional absolute path for the encrypted vault. |
 | `BINPILOT_STATE_DIR` | Separate directory for Linux automatic unlock state. |
 | `BINPILOT_ENGINE_PORT` | Local engine port. Defaults to `3477`. |
+| `BINPILOT_V1_EXECUTION` | Experimental. `adaptive` lets the local vault group opening and deposit steps when a simulation shows lower fees. Defaults to `off`. |
+| `BINPILOT_JITO_ADAPTIVE` | Experimental. `on` lowers the dynamic Jito tip of ordinary reshapes after healthy confirmations. Defaults to `off`. |
+| `BINPILOT_RESHAPE_RETRY` | Experimental. `on` rebuilds a reshape once when the price moved before it landed. A failed attempt can cost a fee. Defaults to `off`. |
 
 Never put a wallet private key or vault password in this file. Use the same absolute paths for both processes. Changing a directory does not migrate existing data. BinPilot uses local SQLite and does not require `DATABASE_URL`.
 
@@ -135,6 +138,8 @@ Notifications can contain wallet and operation details. Verify each destination.
 4. **Submit and monitor.** Quick actions can start immediately. One operation can involve several transactions. Check progress and signatures in History.
 5. **Reshape if needed.** Reshape redistributes liquidity inside the existing range. Fast reshape uses the saved preset. Block mode can execute in separate stages and applies the distribution within each block.
 6. **Verify the exit.** Closing a position and converting tokens are separate outcomes. Zap Out attempts to combine withdrawal and swap when possible. If it runs in stages, check both the close and the final balance before retrying a sale in any app.
+
+Each SOL position shows its result in dollars and in SOL. The two can have opposite signs because the dollar result uses the price on the day of each deposit and withdrawal. Choose **SOL** or **USD** on a card to set how that position counts in the summary.
 
 PnL depends on the selected unit, prices, deposits, withdrawals and reconciled events. A pending reading is different from a zero return. Coverage can be partial. Performance uses its own reporting period.
 

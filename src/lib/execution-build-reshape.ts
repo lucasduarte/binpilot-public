@@ -24,6 +24,7 @@ import {
   reshapeUnchanged,
 } from "./position-reshape";
 import { buildReshapeBlock } from "./reshape-block-build";
+import { reshapeRetryEnabled, reshapeShares } from "./reshape-build-retry";
 import {
   ReshapeEpisodeNothing,
   readReshapeBins,
@@ -501,6 +502,14 @@ export async function buildReshapeAction(build: BuildContext) {
       strategy,
       mode: input.reshapeMode,
       selectedRanges: options.reshapeRanges,
+      belowFloorToken:
+        gridRule?.grid &&
+        (input.rebalanceNow === true || input.belowFloorExit === true) &&
+        viewBin(gridRule, pool.lbPair.activeId) < gridRule.minBin
+          ? gridRule.solSide === "x"
+            ? "y"
+            : "x"
+          : undefined,
       // The dual redeposits in the shape of the request (a Bid-Ask +
       // Spot with its own split included).
       ...(dualShape
@@ -653,6 +662,15 @@ export async function buildReshapeAction(build: BuildContext) {
   input.maxBin = built.range.maxBin;
   build.transactions = built.transactions;
   build.reshapeGroups = built;
+  if (
+    reshapeRetryEnabled() &&
+    built.mode === "full" &&
+    !gridRule &&
+    !dualRule
+  ) {
+    const shares = reshapeShares(d.positionBinData);
+    if (shares) details.reshape6004Shares = shares;
+  }
   Object.assign(details, built.range, {
     position: position.publicKey.toBase58(),
     strategy,

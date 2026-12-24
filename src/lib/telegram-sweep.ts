@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { formatNumber } from "./display-format";
 import {
   escapeHtml,
@@ -137,7 +138,7 @@ export function sweepReviewLines(input: {
     ...shown.map(line),
     ...(hidden.length
       ? [
-          `… e mais ${hidden.length} não vendido(s): ${[...hiddenCounts].map(([label, count]) => `${label} ${count}`).join(" · ")}`,
+          `… e mais ${countOf(hidden.length, "não vendido", "não vendidos")}: ${[...hiddenCounts].map(([label, count]) => `${label} ${count}`).join(" · ")}`,
         ]
       : []),
     `💰 Total estimado ~${formatSolAmount(Number(input.totalLamports) / 1e9)} · ${sell.length} ${sell.length === 1 ? "token" : "tokens"} a vender`,
@@ -147,7 +148,7 @@ export function sweepReviewLines(input: {
     "▶ Um swap por token, em sequência",
     ...(input.otherAccounts
       ? [
-          `ℹ️ ${input.otherAccounts} saldo(s) em contas auxiliares ficam fora da varredura`,
+          `ℹ️ ${countOf(input.otherAccounts, "saldo em conta auxiliar fica", "saldos em contas auxiliares ficam")} fora da varredura`,
         ]
       : []),
   ];

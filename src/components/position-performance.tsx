@@ -66,7 +66,7 @@ export function PositionPerformance({
   const wholeTitle =
     wholeValue === undefined
       ? whole?.reason
-      : `Taxas + ganho ou perda de preço (inclui o que os reshapes realizaram), anualizado, em ${dollar ? "US$" : "SOL"}.${whole?.status === "estimated" && whole.reason ? ` ${whole.reason}` : ""}`;
+      : `Taxas + ganho ou perda de preço (inclui o que os reshapes realizaram), anualizado, em ${dollar ? "USD" : "SOL"}.${whole?.status === "estimated" && whole.reason ? ` ${whole.reason}` : ""}`;
   const reasonTitle = (reason?: string) => (reason ? reason : undefined);
   const rows = [
     ["Taxas e recompensas", split?.feesUsd, split?.feesSol, false],
@@ -167,8 +167,8 @@ export function PositionPerformance({
           <thead>
             <tr>
               <th scope="col">{uiText("Componente")}</th>
-              <th scope="col">{dollar ? uiText("US$") : uiText("USD")}</th>
-              {!dollar && <th scope="col">{uiText("SOL")}</th>}
+              <th scope="col">USD</th>
+              {!dollar && <th scope="col">SOL</th>}
             </tr>
           </thead>
           <tbody>
@@ -216,7 +216,7 @@ export function PositionPerformance({
                 ? "—"
                 : uiText(
                     veil(
-                      `${compactPercent(wholeValue)} em ${dollar ? "US$" : "SOL"}`,
+                      `${compactPercent(wholeValue)} em ${dollar ? "USD" : "SOL"}`,
                     ),
                   )}
             </dd>
@@ -263,7 +263,7 @@ export function PositionPerformance({
                   "—"
                 ) : (
                   <span>
-                    {uiText(veil(`${compactPercent(apr.usd)} em US$`))}
+                    {uiText(veil(`${compactPercent(apr.usd)} em USD`))}
                   </span>
                 )
               ) : apr?.usd === undefined && apr?.sol === undefined ? (

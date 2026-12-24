@@ -32,6 +32,12 @@ export {
   formatSignedSol,
   formatSignedUsd,
   pnlText,
+  pnlBothText,
+  positionDollarResult,
+  dollarResultText,
+  besideDollars,
+  closedDollars,
+  realizedDollars,
 } from "./telegram-format-basics";
 export {
   rangeBar,
@@ -73,7 +79,9 @@ export {
   formatPnlPercent,
   valueWithFees,
   portfolioPnl,
+  portfolioDollarPnl,
   listPnl,
+  pnlTotalDollarLine,
   pnlTotalLine,
   portfolioValue,
   usdPortfolioValueText,

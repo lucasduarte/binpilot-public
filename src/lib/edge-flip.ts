@@ -9,8 +9,8 @@ import type {
   Strategy,
 } from "./types";
 
-/** "Troca de forma na borda" (HawkFi's Precision Flip, in the position's own
- * range): the position keeps one shape while the price is in the middle of
+/** "Troca de forma na borda":
+ * the position keeps one shape while the price is in the middle of
  * the range (Curve, by default) and another near its edges (50% Bid-Ask +
  * 50% Spot), each change one reshape of the whole range in ONE transaction
  * (position-reshape.ts: the withdrawal and the deposit are one atomic

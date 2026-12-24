@@ -1,5 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
+import { DisclosureSummary } from "./disclosure-summary";
 import { Skeleton } from "./skeleton";
 
 import { terminalFetch } from "@/lib/browser-key";
@@ -156,6 +157,11 @@ export function ScannerPoolCard({
   const suspect = quality.filter((f) => f.level === "suspect");
   const [qualityOpen, setQualityOpen] = useState(false);
   const lead = suspect[0] || quality[0];
+  const market = poolMarketTokens(pool);
+  const capTitle = (token: Pool["x"]) =>
+    marketCaps[token.mint]?.source
+      ? `MCap de ${token.symbol} · ${marketCaps[token.mint].source}`
+      : `MCap de ${token.symbol} indisponível`;
   return (
     <article
       className={sibling ? "scan-card sibling" : "scan-card"}
@@ -172,46 +178,7 @@ export function ScannerPoolCard({
         <TokenPair pool={pool} />
         <div className="scan-card-identity">
           <h2 title={pool.name}>{pool.name}</h2>
-          <CopyButton
-            className="scan-address"
-            value={pool.address}
-            label={`Copiar endereço da pool ${pool.name}`}
-          >
-            {pool.address.slice(0, 5)}…{pool.address.slice(-5)}
-          </CopyButton>
           <div className="scan-parameters">
-            <span>
-              <BinStepIndicator value={pool.binStep} scale={binStepScale} />
-            </span>
-            <span>
-              {uiText("Taxa base")} <b>{uiText(decimal(pool.fee, 4))}%</b>
-            </span>
-            {feeNow !== undefined && (
-              <span
-                title={uiText(
-                  "Taxa base + taxa dinâmica cobrada agora. Sobe com a volatilidade e é a que remunera o LP neste momento.",
-                )}
-              >
-                {uiText("Taxa agora")}{" "}
-                <b className="scan-fee-now">{uiText(decimal(feeNow, 3))}%</b>
-              </span>
-            )}
-            <SurgeBadge pool={pool} />
-            {momentum && momentum.trend !== "steady" && (
-              <span
-                className={`scan-momentum ${momentum.trend}`}
-                title={uiText(
-                  `Volume da última hora no ritmo de ${decimal(momentum.pace, 1)}× a média horária de 24 h.`,
-                )}
-              >
-                {momentum.trend === "up" ? "▲" : "▼"}{" "}
-                {uiText(momentumLabel[momentum.trend])}{" "}
-                <b>
-                  {uiText(decimal(momentum.pace, 1))}
-                  {uiText("×")}
-                </b>
-              </span>
-            )}
             {group && group.others > 0 && (
               <button
                 type="button"
@@ -254,6 +221,7 @@ export function ScannerPoolCard({
                 )}
               </button>
             )}
+            {!lead && <span className="badge">{uiText("Nenhum risco")}</span>}
           </div>
         </div>
         <span className="scan-protocol">{uiText("DLMM")}</span>
@@ -261,35 +229,14 @@ export function ScannerPoolCard({
       {lead && qualityOpen && (
         <QualityFlagList flags={quality} id={`quality-${pool.address}`} />
       )}
-      <dl className="scan-market-caps">
-        {poolMarketTokens(pool).map((token) => (
-          <div
-            key={token.mint}
-            title={
-              marketCaps[token.mint]?.source
-                ? uiText(
-                    `MCap de ${token.symbol} · ${marketCaps[token.mint].source}`,
-                  )
-                : uiText(`MCap de ${token.symbol} indisponível`)
-            }
-          >
-            <dt>
-              {uiText("MCap ·")} {token.symbol}
-            </dt>
-            <dd>{money(marketCaps[token.mint]?.marketCap)}</dd>
-          </div>
-        ))}
-      </dl>
       <dl className="scan-metrics">
+        <div className="scan-metric" title={uiText(capTitle(market[0]))}>
+          <dt>{uiText("MCap")}</dt>
+          <dd>{money(marketCaps[market[0].mint]?.marketCap)}</dd>
+        </div>
         <div className="scan-metric liquidity">
           <dt>{uiText("Liquidez")}</dt>
           <dd>{money(pool.tvl)}</dd>
-        </div>
-        <div className="scan-metric fees">
-          <dt>
-            {uiText("Taxas ·")} {uiText(volumeWindowLabel(volumeWindow))}
-          </dt>
-          <dd>{money(poolFees(pool, volumeWindow))}</dd>
         </div>
         <div className="scan-metric">
           <dt>
@@ -312,29 +259,93 @@ export function ScannerPoolCard({
           )}
         </div>
       </dl>
-      <PoolDepthPanel pool={pool} capitalSol={data.depthCapitalSol} />
-      <PoolEdgePanel pool={pool} widthPercent={data.edgeWidthPercent} />
-      {poolMarketTokens(pool).map((token) => (
-        <div className="scan-token-risk" key={token.mint}>
-          <TokenRiskStatus
-            token={token}
-            risk={risks[token.mint]}
-            loading={riskLoading}
-          />
-          <TokenRiskFigures risk={risks[token.mint]} />
-          <TokenFlow token={token} insight={marketCaps[token.mint]?.insight} />
-          {risks[token.mint]?.message && (
-            <small>{uiText(risks[token.mint].message)}</small>
+      {/* The rest waits behind "Mais" (a phone shows a card per screen
+          otherwise): the address, the fees, the second token, the panels
+          that read only when asked, the holders and the links. */}
+      <details className="scan-card-more">
+        <DisclosureSummary>
+          {uiText("Mais")}
+          <span className="sr-only"> {uiText(`sobre ${pool.name}`)}</span>
+        </DisclosureSummary>
+        <CopyButton
+          className="scan-address"
+          value={pool.address}
+          label={`Copiar endereço da pool ${pool.name}`}
+        >
+          {pool.address.slice(0, 5)}…{pool.address.slice(-5)}
+        </CopyButton>
+        <div className="scan-parameters">
+          <span>
+            <BinStepIndicator value={pool.binStep} scale={binStepScale} />
+          </span>
+          <span>
+            {uiText("Taxa base")} <b>{decimal(pool.fee, 4)}%</b>
+          </span>
+          {feeNow !== undefined && (
+            <span
+              title={uiText(
+                "Taxa base + taxa dinâmica cobrada agora. Sobe com a volatilidade e é a que remunera o LP neste momento.",
+              )}
+            >
+              {uiText("Taxa agora")}{" "}
+              <b className="scan-fee-now">{decimal(feeNow, 3)}%</b>
+            </span>
           )}
-          <SentimentControl
-            token={token}
-            network={network}
-            report={data.sentiments[token.mint]}
-            onSentiment={data.onSentiment}
-          />
+          <SurgeBadge pool={pool} />
+          {momentum && momentum.trend !== "steady" && (
+            <span
+              className={`scan-momentum ${momentum.trend}`}
+              title={uiText(
+                `Volume da última hora no ritmo de ${decimal(momentum.pace, 1)}× a média horária de 24 h.`,
+              )}
+            >
+              {momentum.trend === "up" ? "▲" : "▼"}{" "}
+              {uiText(momentumLabel[momentum.trend])}{" "}
+              <b>{decimal(momentum.pace, 1)}×</b>
+            </span>
+          )}
         </div>
-      ))}
-      <div className="scan-card-footer">
+        <dl className="scan-market-caps">
+          <div>
+            <dt>
+              {uiText("Taxas ·")} {uiText(volumeWindowLabel(volumeWindow))}
+            </dt>
+            <dd>{money(poolFees(pool, volumeWindow))}</dd>
+          </div>
+          {market.slice(1).map((token) => (
+            <div key={token.mint} title={uiText(capTitle(token))}>
+              <dt>
+                {uiText("MCap ·")} {token.symbol}
+              </dt>
+              <dd>{money(marketCaps[token.mint]?.marketCap)}</dd>
+            </div>
+          ))}
+        </dl>
+        <PoolDepthPanel pool={pool} capitalSol={data.depthCapitalSol} />
+        <PoolEdgePanel pool={pool} widthPercent={data.edgeWidthPercent} />
+        {poolMarketTokens(pool).map((token) => (
+          <div className="scan-token-risk" key={token.mint}>
+            <TokenRiskStatus
+              token={token}
+              risk={risks[token.mint]}
+              loading={riskLoading}
+            />
+            <TokenRiskFigures risk={risks[token.mint]} />
+            <TokenFlow
+              token={token}
+              insight={marketCaps[token.mint]?.insight}
+            />
+            {risks[token.mint]?.message && (
+              <small>{uiText(risks[token.mint].message)}</small>
+            )}
+            <SentimentControl
+              token={token}
+              network={network}
+              report={data.sentiments[token.mint]}
+              onSentiment={data.onSentiment}
+            />
+          </div>
+        ))}
         <div className="scan-card-links">
           <PoolTokenActions pool={pool} network={network} />
           {network !== "devnet" && (
@@ -349,6 +360,8 @@ export function ScannerPoolCard({
             </a>
           )}
         </div>
+      </details>
+      <div className="scan-card-footer">
         <PoolActions pool={pool} onOpen={data.onOpen} onZapIn={data.onZapIn} />
       </div>
     </article>
@@ -543,7 +556,7 @@ export function PoolScanner({
       if (aborted) return;
       setRiskError(
         failed
-          ? "Holders/bundles indisponíveis. Conecte uma carteira e configure o Solana Tracker nos settings."
+          ? "Holders/bundles indisponíveis. Conecte uma carteira e configure o Solana Tracker em Sistema → Configurações."
           : "",
       );
       if (!failed) loaded.current.risks = pools;
@@ -885,6 +898,25 @@ export function PoolScanner({
             ))}
           </select>
         </label>
+        <div
+          className="scan-volume-window"
+          role="group"
+          aria-label={uiText("Período das métricas")}
+        >
+          <span>
+            <ChartLineUp size={16} /> {uiText("Período")}
+          </span>
+          {volumeWindows.map((window) => (
+            <button
+              key={window}
+              type="button"
+              aria-pressed={window === volumeWindow}
+              onClick={() => chooseVolumeWindow(window)}
+            >
+              {uiText(volumeWindowLabel(window))}
+            </button>
+          ))}
+        </div>
         {!listTab && (
           <button
             className={`button scan-filter-button ${filtersOpen ? "selected" : ""}`}
@@ -921,25 +953,6 @@ export function PoolScanner({
             ))}
           </div>
         )}
-      </div>
-      <div
-        className="scan-volume-window"
-        role="group"
-        aria-label={uiText("Período das métricas")}
-      >
-        <span>
-          <ChartLineUp size={16} /> {uiText("Período")}
-        </span>
-        {volumeWindows.map((window) => (
-          <button
-            key={window}
-            type="button"
-            aria-pressed={window === volumeWindow}
-            onClick={() => chooseVolumeWindow(window)}
-          >
-            {uiText(volumeWindowLabel(window))}
-          </button>
-        ))}
       </div>
       {filtersOpen && !listTab && (
         <div id="scanner-filters">
@@ -1015,13 +1028,12 @@ export function PoolScanner({
                   `Colunas ocultas: nenhuma pool desta busca tem esse dado.${missing.some((key) => JUPITER_COLUMNS.includes(key)) ? " A variação de preço (5m a 24h) e Compras 1h vêm da Jupiter: precisam da chave Jupiter." : ""}`,
                 )}
               >
-                {uiText("Sem dados:")}{" "}
                 {uiText(
-                  missing
+                  `Colunas ocultas, sem dado: ${missing
                     .map((key) =>
                       columnLabel(key, volumeWindowLabel(volumeWindow)),
                     )
-                    .join(", "),
+                    .join(", ")}`,
                 )}
               </span>
             )}

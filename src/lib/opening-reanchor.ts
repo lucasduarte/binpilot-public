@@ -1,4 +1,6 @@
+import { countOf } from "./plural";
 import { marketPriceLine } from "./opening-checks";
+import { dlmmError } from "./dlmm-error";
 import type { Operation } from "./types";
 
 /** Opening that failed because the price moved (Meteora 6004,
@@ -29,18 +31,14 @@ export const REANCHOR_MAX_DEVIATION_BPS = 2_000;
  * than four minutes; past it the follow-up is taken for stuck. */
 export const OPENING_HOLD_MAX_MS = 20 * 60_000;
 
-const PRICE_MOVED =
-  /"Custom"\s*:\s*6004\b|\b0x1774\b|ExceededBinSlippageTolerance/;
 /** An error text (recorded on a step or thrown) is the price-moved refusal. */
 export const priceMovedError = (text: string | undefined) =>
-  PRICE_MOVED.test(text || "");
+  dlmmError(text, 6004);
 /** DLMM ExceededAmountSlippageTolerance (6003): the amounts the removal
  * returned or the deposit took fell outside the tolerance because the pool
  * moved between the build and the landing. */
-const AMOUNT_SLIPPAGE =
-  /"Custom"\s*:\s*6003\b|\b0x1773\b|ExceededAmountSlippageTolerance/;
 export const amountSlippageError = (text: string | undefined) =>
-  AMOUNT_SLIPPAGE.test(text || "");
+  dlmmError(text, 6003);
 /** The failure recorded on the operation is the price-moved refusal. */
 export function priceMovedFailure(op: Pick<Operation, "steps">) {
   return op.steps.some(
@@ -208,7 +206,7 @@ export function priceMovedOpeningText(
   const confirmed = op.steps.filter((s) => s.status === "confirmed").length;
   // A confirmed step may be a deposit or only the setup of accounts.
   if (confirmed)
-    return `${head} ${confirmed} de ${op.steps.length} etapa(s) confirmaram antes da falha; o restante não foi enviado. Confira a posição.`;
+    return `${head} ${confirmed} de ${countOf(op.steps.length, "etapa", "etapas")} com confirmação antes da falha; o restante não foi enviado. Confira a posição.`;
   if (action === "reposition")
     return `${head} A faixa não foi movida e nada saiu da posição.`;
   // A transaction that failed on chain still paid its network fee.
@@ -637,7 +635,7 @@ export function openingOutcomeNotice(
         level: "warning",
         title: `Abertura parcial: ${label}`,
         details: [
-          `Existe uma posição em ${shortPosition(outcome.op)}: ${outcome.confirmed} de ${outcome.total} etapa(s) confirmaram.`,
+          `Existe uma posição em ${shortPosition(outcome.op)}: ${outcome.confirmed} de ${countOf(outcome.total, "etapa", "etapas")} com confirmação.`,
           outcome.live
             ? "O restante ainda pode confirmar."
             : "O restante não foi concluído.",

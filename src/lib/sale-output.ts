@@ -24,7 +24,7 @@ export const USDC_OUTPUT: SaleOutput = Object.freeze({
   mint: USDC_MINT,
   decimals: 6,
   name: "USDC",
-  tag: "US$",
+  tag: "USD",
 });
 
 /** The output of a world; absent = SOL (every record written before the

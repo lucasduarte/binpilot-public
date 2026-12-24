@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { compactUsd, formatNumber } from "./display-format";
 import {
   activeBinTolerance,
@@ -293,7 +294,7 @@ export function prefsScreen(
         // the same percentage is fewer bins the larger the bin step.
         prefs.depositMinBins
           ? `🎚 Abrir e adicionar: mín. ${OPENING_TOLERANCE_BINS} bins (${formatNumber(slippageBpsForBins(OPENING_TOLERANCE_BINS, 100) / 100)}% em bin step 100)`
-          : `🎚 Abrir e adicionar: só a tolerância (${activeBinTolerance(prefs.slippageBps, 100)} bin(s) em bin step 100)`,
+          : `🎚 Abrir e adicionar: só a tolerância (${countOf(activeBinTolerance(prefs.slippageBps, 100), "bin", "bins")} em bin step 100)`,
       ]),
       keyboard: [
         chips(
@@ -682,7 +683,7 @@ export function prefsScreen(
         ...(plan.warning ? [plan.warning] : []),
         ...(follow.outMinutes
           ? [
-              `⏱ Com o tempo ligado a faixa pode mover até ${Math.max(1, Math.floor(60 / follow.outMinutes))} vez(es) por hora só por o preço ficar parado acima dela; o limite de movimentos de cada acompanhamento vale.`,
+              `⏱ Com o tempo ligado a faixa pode mover até ${countOf(Math.max(1, Math.floor(60 / follow.outMinutes)), "vez", "vezes")} por hora só por o preço ficar parado acima dela; o limite de movimentos de cada acompanhamento vale.`,
             ]
           : []),
         "A alta e o tempo valem para acompanhamentos novos. A distância vale para aberturas com acompanhar: ao ligar numa posição que já existe, começa colada (1 bin) ou na que a regra dela já tinha, e dá para escolher na tela 📈 Acompanhar.",
@@ -732,7 +733,7 @@ export function prefsScreen(
       // market cap or in its price in US$ (telegram-format-range.ts).
       [
         button(
-          `📏 Faixa em: ${prefs.valueScale === "usd" ? "Preço US$" : "Market cap"}`,
+          `📏 Faixa em: ${prefs.valueScale === "usd" ? "Preço USD" : "Market cap"}`,
           menuData.prefsSet("vs", 0),
         ),
       ],

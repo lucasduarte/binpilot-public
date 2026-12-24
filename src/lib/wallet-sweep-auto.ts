@@ -47,7 +47,6 @@ import {
 } from "./wallet-sweep";
 import { logSwallowed } from "./diagnostic-log";
 
-
 export const AUTO_SWEEP_STATE_KIND = "wallet-sweep-auto";
 /** How often the service looks at the clock (the passes follow the owner's
  * interval). */

@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import { join, win32 } from "node:path";
 
 /** Windows Task Scheduler integration (scripts/engine-task.ts) and the
@@ -257,7 +258,7 @@ export function engineReloadDecision(status: {
   if ((status.activeOperations ?? 0) > 0)
     return {
       action: "wait",
-      reason: `${status.activeOperations} operação(ões) em andamento`,
+      reason: `${countOf(status.activeOperations ?? 0, "operação", "operações")} em andamento`,
     };
   if (status.vault.state === "opening")
     return { action: "wait", reason: "cofre abrindo" };

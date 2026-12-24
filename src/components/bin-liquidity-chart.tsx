@@ -346,7 +346,8 @@ export function BinLiquidityChart({
     const observer = new ResizeObserver(read);
     observer.observe(box);
     return () => observer.disconnect();
-  }, []);
+    // Zoomed or not, the plot is another element (the strip wraps it).
+  }, [zoom > 1]);
   useLayoutEffect(() => {
     const width = plotWidth;
     if (!width) return;

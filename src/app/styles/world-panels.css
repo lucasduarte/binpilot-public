@@ -54,7 +54,6 @@
   min-height: 40px;
   padding: 0 var(--s-4);
   border: 1px solid var(--rule);
-  border-bottom: 3px solid var(--rule);
   border-radius: var(--r-ctl);
   background: var(--deck);
   color: var(--muted);
@@ -64,12 +63,11 @@
 }
 .world-tab:hover {
   color: var(--text);
-  border-bottom-color: var(--world-line);
+  border-color: var(--rule-strong);
 }
 .world-tab.active {
-  border-color: var(--world-line);
-  border-bottom-color: var(--world);
-  background: var(--world-soft);
+  border-color: transparent;
+  background: var(--selected);
   color: var(--text);
 }
 .world-tab:focus-visible {
@@ -120,36 +118,8 @@
   }
 }
 
-/* The open world's header strip, framed while both worlds have one. */
-.world-strip {
-  margin-bottom: var(--s-4);
-  padding: var(--s-2) var(--s-3) 0;
-  border: 1px solid var(--world-line);
-  border-top: 3px solid var(--world);
-  border-radius: var(--r-panel);
-  background: color-mix(in srgb, var(--world) 6%, transparent);
-}
-.world-strip > .instrument-strip {
-  margin-bottom: var(--s-3);
-}
-.world-strip-tag {
-  margin: 0 0 var(--s-2);
-  color: var(--world);
-  font-size: var(--fs-12);
-  font-weight: var(--w-bold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 /* The positions section takes its world's accent. SOL resolves to the same
    brass as before; the dollar panel is where it differs. */
-.positions-panel[data-world] .filter-tabs button[aria-pressed="true"],
-.positions-panel[data-world] .segmented button[aria-pressed="true"] {
-  box-shadow: inset 0 -2px 0 var(--world);
-}
-.positions-panel[data-world="usd"] th {
-  border-bottom: 2px solid var(--world-line);
-}
 .positions-panel[data-world="usd"] tr.position-row-clickable:hover > td,
 .positions-panel[data-world="usd"] tbody tr:hover td {
   background: var(--world-soft);
@@ -160,9 +130,6 @@
 }
 .positions-panel[data-world="usd"] .position-row-toggle[aria-expanded="true"] {
   border-color: var(--world-line);
-}
-.positions-panel[data-world="usd"] .position-card:not(.out-range) {
-  border-top-color: var(--world);
 }
 .positions-panel[data-world="usd"] .count {
   color: var(--world);
@@ -209,34 +176,27 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The board's summary strip, compact (owner, 04/11): the same cards and
-   lines, with less padding, smaller figures and a tighter grid. Only the
-   board's world strips; Histórico and the watched wallet keep theirs. */
+/* The open tab's summary: what it sums, then its figures. Compact:
+    less padding and smaller figures than Histórico and the watched
+   wallet, which keep theirs. */
 .world-strip {
-  margin-bottom: var(--s-3);
-  padding: 6px var(--s-2) 0;
-}
-.world-strip-tag {
-  margin: 0 0 6px 2px;
-  font-size: 11px;
+  margin-bottom: var(--s-4);
 }
 .world-strip > .instrument-strip {
-  margin-bottom: var(--s-2);
+  margin-bottom: 0;
 }
-.world-strip .instrument-row {
-  gap: var(--s-2);
+.world-strip-tag {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
 }
 .world-strip .instrument {
   gap: 2px;
-  padding: 8px 10px 9px;
+  padding: 10px 14px 11px;
 }
 .world-strip .instrument-head {
   gap: 6px;
-}
-.world-strip .instrument-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
 }
 .world-strip .instrument-icon svg {
   width: 14px;
@@ -253,18 +213,46 @@
   font-size: var(--fs-12);
   line-height: 1.35;
 }
+/* The one-line name of a tile: only in the Painel's strip on a phone (the
+   same tiles on Carteiras keep their full names). */
+.instrument-short {
+  display: none;
+}
+/* Phone: each tile in one line (its short name and the value), so the first
+   position shows without scrolling. The lines under the values are in
+   "Resultado total" and on each card. */
 @media (max-width: 640px) {
   .world-strip {
-    padding: 6px 6px 0;
-  }
-  .world-strip .instrument-row {
-    gap: 6px;
+    margin-bottom: var(--s-3);
   }
   .world-strip .instrument {
-    padding: 7px 8px 8px;
+    flex-flow: row wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 6px;
+    padding: 7px 10px;
+  }
+  .world-strip :is(.instrument-icon, .instrument-sub) {
+    display: none;
+  }
+  .world-strip .instrument-short {
+    display: inline;
+    color: var(--muted);
+    font-size: var(--fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+  .world-strip .instrument-label.has-short {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .world-strip .instrument-value {
-    font-size: 16px;
+    max-width: 100%;
+    margin: 0 0 0 auto;
+    font-size: var(--fs-14);
   }
 }
 
@@ -403,6 +391,22 @@
 @media (max-width: 640px) {
   .board-top-actions {
     margin-left: 0;
+  }
+  /* Four columns fit a phone; the percent is the one it can do without. */
+  .overall-pnl-table {
+    width: 100%;
+    min-width: 0;
+    font-size: var(--fs-12);
+  }
+  .overall-pnl-table th,
+  .overall-pnl-table td {
+    padding: 4px 2px;
+  }
+  .overall-pnl-table th[scope="row"] {
+    white-space: normal;
+  }
+  .overall-pnl-table tr > :last-child {
+    display: none;
   }
   .overall-pnl-pop {
     right: auto;

@@ -8,7 +8,6 @@ import {
   type PositionOpening,
 } from "./performance-openings";
 
-
 export interface BreakdownBucket {
   label: string;
   closes: number;
@@ -240,7 +239,7 @@ function resultGroup(closes: Close[]): BreakdownGroup {
     key: "result",
     title: "Pelo tamanho do resultado de cada posição",
     covered: closes.filter((c) => c.usd !== undefined).length,
-    coveredNote: "com resultado em US$",
+    coveredNote: "com resultado em USD",
     buckets: ranged(
       closes,
       (c) => c.usd,
@@ -378,4 +377,78 @@ export function performanceBreakdown(
     topTenShare: net > 0 ? (topTen / net) * 100 : undefined,
     periods: [7, 30, 90].map((d) => periodOf(closes, d, now)),
   };
+}
+
+/** Closes a bar needs before the sentence under the title compares it: one
+ * good day is not "the best day". */
+export const VERDICT_MIN_CLOSES = 3;
+
+const WEEKDAY_NAMES: Record<string, string> = {
+  Dom: "domingo",
+  Seg: "segunda",
+  Ter: "terça",
+  Qua: "quarta",
+  Qui: "quinta",
+  Sex: "sexta",
+  Sáb: "sábado",
+};
+const spoken = (key: BreakdownGroup["key"], label: string) => {
+  switch (key) {
+    case "weekday":
+      return WEEKDAY_NAMES[label] ?? label;
+    case "hour":
+      return `${label}h`;
+    case "deposit":
+      return `depósito ${label}`;
+    case "held":
+      return `aberta ${label}`;
+    case "baseFee":
+      return `taxa ${label}`;
+    case "binStep":
+      return `bin step ${label}`;
+    case "depth":
+      return `faixa ${label}`;
+    default:
+      return label;
+  }
+};
+const closesText = (n: number) =>
+  `${n} ${n === 1 ? "fechamento" : "fechamentos"}`;
+
+/** What a chart says, in one plain sentence: its best and worst bars by the
+ * total PnL they plot, among those with enough closes. `amount` writes a
+ * total as the bars do (veiled in privacy mode). */
+export function breakdownVerdict(
+  group: BreakdownGroup,
+  amount: (pnl: number) => string,
+): string {
+  const few = "Ainda são poucos fechamentos para comparar.";
+  const enough = group.buckets.filter((b) => b.closes >= VERDICT_MIN_CLOSES);
+  if (group.key === "result") {
+    // The bars ARE the results: what they tell is which one is usual.
+    const total = group.buckets.reduce((sum, b) => sum + b.closes, 0);
+    const most = Math.max(...group.buckets.map((b) => b.closes));
+    if (most < VERDICT_MIN_CLOSES) return few;
+    const usual = group.buckets.filter((b) => b.closes === most);
+    return usual.length === 1
+      ? `Resultado mais comum: ${usual[0].label} (${most} de ${closesText(total)}).`
+      : `Resultados mais comuns: ${usual.map((b) => b.label).join(" e ")} (${closesText(most)} cada).`;
+  }
+  if (enough.length < 2) return few;
+  const ordered = [...enough].sort((a, b) => b.pnl - a.pnl);
+  const best = ordered[0],
+    worst = ordered.at(-1)!;
+  // Written equal: nothing to tell apart.
+  if (Math.abs(best.pnl - worst.pnl) < 0.005)
+    return "Sem diferença entre as barras comparadas.";
+  const name = (b: BreakdownBucket) =>
+    `${spoken(group.key, b.label)} (${amount(b.pnl)} em ${closesText(b.closes)})`;
+  // "Todas" is every bar drawn, the ones with few closes too.
+  const every = (agrees: (pnl: number) => boolean) =>
+    group.buckets.every((b) => !b.closes || agrees(b.pnl));
+  if (every((pnl) => pnl > 0))
+    return `Todas deram lucro. Mais: ${name(best)}. Menos: ${name(worst)}.`;
+  if (every((pnl) => pnl < 0))
+    return `Todas deram prejuízo. Menor perda: ${name(best)}. Maior: ${name(worst)}.`;
+  return `Melhor: ${name(best)}. Pior: ${name(worst)}.`;
 }

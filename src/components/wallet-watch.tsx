@@ -1,15 +1,16 @@
 "use client";
 import { uiText, uiLocale } from "@/lib/i18n";
+import { dollarResultSum } from "@/lib/position-unit";
 import { Skeleton } from "./skeleton";
 import { terminalFetch } from "@/lib/browser-key";
 import { numberFormat } from "@/lib/display-format";
 import { performanceSummary } from "@/lib/consolidated-pnl";
 import { SolStrip } from "./sol-strip";
 import { ConfirmRemove, removeWalletText } from "./confirm-remove";
+import { WalletForm, walletSaveBody } from "./wallet-form";
 import { portfolioTotals } from "@/lib/dashboard";
 import {
   feesToCollectCard,
-  pnlUsdFromSol,
   portfolioPnlTotals,
   solPriceUsd,
 } from "@/lib/portfolio-pnl-totals";
@@ -19,7 +20,6 @@ import { capitalSum } from "@/lib/position-capital";
 import { blueChipClosedCard } from "@/lib/blue-chip-closed-pnl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { solanaAddress } from "@/lib/solana-address";
 import {
   ArrowClockwise,
   ArrowSquareOut,
@@ -139,7 +139,6 @@ export function WatchedSolStrip({
   const price = solPriceUsd(positions) ?? solUsd;
   const totals = portfolioTotals(positions);
   const pnl = portfolioPnl(positions, loaded);
-  const fromSol = pnlUsdFromSol(pnl.sol.value, price);
   const solPositions = filterWorld(positions, "SOL");
   return (
     <SolStrip
@@ -156,11 +155,7 @@ export function WatchedSolStrip({
       )}
       pnl={pnl.sol}
       pnlTotal={pnl.total}
-      pnlUsd={
-        fromSol !== undefined
-          ? { value: fromSol, fromSol: true }
-          : { value: pnl.usd.value, fromSol: false }
-      }
+      pnlUsd={dollarResultSum(solPositions).value}
       pnlPercent={portfolioPnlTotals(positions).percent}
       pnlSplit={capitalSum(solPositions, "sol")?.split}
       closed={blueChipClosedCard([], false)}
@@ -330,15 +325,13 @@ function Events({
                           <TokenAmount
                             token={{ mint: e.tokenX, symbol: symbol(e.tokenX) }}
                           >
-                            {number(Number(e.amountX))}{" "}
-                            {uiText(symbol(e.tokenX))}
+                            {number(Number(e.amountX))} {symbol(e.tokenX)}
                           </TokenAmount>
                           {" + "}
                           <TokenAmount
                             token={{ mint: e.tokenY, symbol: symbol(e.tokenY) }}
                           >
-                            {number(Number(e.amountY))}{" "}
-                            {uiText(symbol(e.tokenY))}
+                            {number(Number(e.amountY))} {symbol(e.tokenY)}
                           </TokenAmount>
                         </>
                       )}
@@ -381,6 +374,7 @@ export function WalletWatch({
   onShareOperation,
   solUsd,
   focus,
+  onFocused,
 }: {
   hidden: boolean;
   network: string;
@@ -388,6 +382,8 @@ export function WalletWatch({
   /** The header search's wallet: selected when saved, else put in the
    * form with the name field focused (a wallet is viewed once saved). */
   focus?: { address: string; at: number };
+  /** That wallet was selected (or put in the form). */
+  onFocused?: () => void;
   /** The panel's SOL price (US$), for a wallet with no SOL position. */
   solUsd?: number;
   notify: (text: string) => void;
@@ -440,10 +436,17 @@ export function WalletWatch({
   /** The saved wallet whose removal is being asked. */
   const [removing, setRemoving] = useState("");
   const labelField = useRef<HTMLInputElement>(null);
+  /** The saved wallet the form is about, and its star: as saved, unless the
+   * owner changes it. */
+  const existing = wallets.find((w) => w.address === input.trim());
+  const [starChoice, setStarChoice] = useState<boolean>();
+  const star = starChoice ?? !!existing?.smart;
   const focusDone = useRef(0);
   useEffect(() => {
     if (!focus || !loaded || focusDone.current === focus.at) return;
     focusDone.current = focus.at;
+    // Used once: coming back to Carteiras keeps the wallet chosen there.
+    onFocused?.();
     if (wallets.some((w) => w.address === focus.address)) {
       setSelected(focus.address);
       return;
@@ -451,7 +454,7 @@ export function WalletWatch({
     setInput(focus.address);
     labelField.current?.focus();
     notify("Dê um nome à carteira e salve para ver as posições dela.");
-  }, [focus, loaded, wallets, notify]);
+  }, [focus, loaded, wallets, notify, onFocused]);
   const closeShare = useCallback(() => setShare(null), []);
   const active = wallets.find((w) => w.address === selected);
   const selection = useRef(selected);
@@ -623,13 +626,9 @@ export function WalletWatch({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setListError("");
-    const address = solanaAddress(input);
-    if (!address) {
-      setListError("Endereço Solana inválido.");
-      return;
-    }
-    if (!label.trim()) {
-      setListError("Informe um nome para a carteira.");
+    const asked = walletSaveBody({ address: input, label, star, existing });
+    if ("error" in asked) {
+      setListError(asked.error);
       return;
     }
     setSaving(true);
@@ -637,13 +636,18 @@ export function WalletWatch({
       const data = await request<{ wallets: WatchedWallet[] }>(
         "watched-wallets",
         undefined,
-        { command: "save", address, label: label.trim() },
+        asked.body,
       );
       setWallets(data.wallets);
-      setSelected(address);
+      setSelected(asked.body.address);
       setInput("");
       setLabel("");
-      notify("Carteira salva.");
+      setStarChoice(undefined);
+      notify(
+        star && !existing?.smart
+          ? "Carteira salva e seguida em Smart."
+          : "Carteira salva.",
+      );
     } catch (e) {
       setListError(e instanceof Error ? e.message : "Não foi possível salvar.");
     } finally {
@@ -733,40 +737,21 @@ export function WalletWatch({
               <span className="count">{uiText(wallets.length)}</span>
             </h2>
           </div>
-          <form className="wallet-watch-form" onSubmit={save}>
-            <label>
-              {uiText("Nome da carteira")}
-              <input
-                ref={labelField}
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                maxLength={60}
-                placeholder={uiText("Ex.: LP principal")}
-                disabled={!loaded || saving}
-                required
-              />
-            </label>
-            <label>
-              {uiText("Endereço público")}
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                maxLength={44}
-                placeholder={uiText("Endereço Solana")}
-                disabled={!loaded || saving}
-                required
-                spellCheck={false}
-              />
-            </label>
-            <button className="button primary" disabled={!loaded || saving}>
-              <Plus size={17} />
-              {saving
-                ? uiText("Salvando…")
-                : wallets.some((w) => w.address === input.trim())
-                  ? uiText("Salvar nome")
-                  : uiText("Salvar carteira")}
-            </button>
-          </form>
+          <WalletForm
+            className="wallet-watch-form"
+            address={input}
+            label={label}
+            star={star}
+            existing={existing}
+            smartCount={wallets.filter((w) => w.smart).length}
+            saving={saving}
+            disabled={!loaded}
+            labelRef={labelField}
+            onAddress={setInput}
+            onLabel={setLabel}
+            onStar={setStarChoice}
+            onSubmit={(e) => void save(e)}
+          />
           {listError && (
             <p className="error-banner" role="alert">
               {uiText(listError)}
@@ -807,9 +792,12 @@ export function WalletWatch({
                 <button
                   className="icon-button"
                   aria-label={uiText(`Renomear ${w.label}`)}
+                  title={uiText("Renomear")}
                   onClick={() => {
                     setInput(w.address);
                     setLabel(w.label);
+                    setStarChoice(undefined);
+                    labelField.current?.focus();
                   }}
                   disabled={saving}
                 >
@@ -818,6 +806,7 @@ export function WalletWatch({
                 <button
                   className="icon-button"
                   aria-label={uiText(`Remover ${w.label} da lista`)}
+                  title={uiText("Remover da lista")}
                   aria-expanded={removing === w.address}
                   onClick={() => setRemoving(w.address)}
                   disabled={saving}
@@ -891,19 +880,21 @@ export function WalletWatch({
               />
               {/* The dollar world (TOKEN-USDC pools) of this wallet, in US$
                   and apart: nothing above sums it. Hidden without one. */}
-              <UsdStrip
-                strip={usdStrip(
-                  portfolio?.positions || [],
-                  [],
-                  !!portfolio,
-                  true,
-                  portfolioBusy,
-                )}
-                hidden={hidden}
-                positionCount={
-                  filterWorld(portfolio?.positions || [], "USDC").length
-                }
-              />
+              {filterWorld(portfolio?.positions || [], "USDC").length > 0 && (
+                <UsdStrip
+                  strip={usdStrip(
+                    portfolio?.positions || [],
+                    [],
+                    !!portfolio,
+                    true,
+                    portfolioBusy,
+                  )}
+                  hidden={hidden}
+                  positionCount={
+                    filterWorld(portfolio?.positions || [], "USDC").length
+                  }
+                />
+              )}
               <div
                 className="wallet-watch-tabs"
                 role="group"
@@ -965,7 +956,7 @@ export function WalletWatch({
                     />
                   )}
                   {portfolio && !portfolio.positions.length && (
-                    <section className="panel wallet-watch-empty">
+                    <section className="panel empty-state">
                       <h3>{uiText("Sem posições abertas")}</h3>
                     </section>
                   )}

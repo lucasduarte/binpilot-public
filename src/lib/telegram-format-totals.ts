@@ -9,9 +9,11 @@ import {
 } from "./portfolio-usd-totals";
 import { rangeDirectionArrow, tokenRangeDirection } from "./range-direction";
 import { DUAL_ICON, DUAL_LABEL, dualRuleOf } from "./telegram-dual";
+import { resultPnl } from "./position-unit";
 import type { Position } from "./types";
 import {
   escapeHtml,
+  dollarResultText,
   formatSignedSol,
   formatSolAmount,
   pairName,
@@ -115,6 +117,44 @@ export function portfolioPnl(allPositions: Position[]) {
     total: positions.length,
   };
 }
+/** The same positions measured in dollars: the sum of their real results
+ * (resultPnl) over the dollars put into them. World: SOL only. */
+export function portfolioDollarPnl(allPositions: Position[]) {
+  const positions = filterWorld(allPositions, "SOL");
+  let usd = 0;
+  let deposits = 0;
+  let covered = 0;
+  for (const position of positions) {
+    const pnl = resultPnl(position);
+    if (
+      !pnl ||
+      pnl.status === "unavailable" ||
+      !known(pnl.usd) ||
+      !known(pnl.depositsUsd) ||
+      pnl.depositsUsd <= 0
+    )
+      continue;
+    usd += pnl.usd;
+    deposits += pnl.depositsUsd;
+    covered++;
+  }
+  return {
+    usd: covered ? usd : undefined,
+    percent: covered ? (usd / deposits) * 100 : undefined,
+    covered,
+    total: positions.length,
+  };
+}
+/** "💲 PnL em $ +$10.00 (+1.0%)", under pnlTotalLine; it says when it leaves
+ * positions out, and is empty when it knows none. */
+export function pnlTotalDollarLine(positions: Position[]) {
+  const pnl = portfolioDollarPnl(positions);
+  const text = dollarResultText(pnl.usd, pnl.percent);
+  if (!text) return "";
+  const left =
+    pnl.covered < pnl.total ? ` · ${pnl.covered} de ${pnl.total} posições` : "";
+  return `💲 PnL em $ ${text}${left}`;
+}
 /** What a list line shows as PnL: the SOL percent; when the position has
  * none but has a USD percent, that one with `usd: true` (marked "$", never
  * in the SOL total). */
@@ -146,22 +186,22 @@ export function portfolioValue(positions: Position[]) {
 /** The dollar world's counterparts of the lines above: US$ over the
  * USDC-pool positions only (portfolio-usd-totals.ts), never a SOL figure and
  * never summed with the SOL ones. */
-/** What the open dollar positions are worth, fees included ("US$ 123,45";
+/** What the open dollar positions are worth, fees included ("$123,45";
  * "≥ " when a position lacks a figure; "—" when none has it). */
 export function usdPortfolioValueText(positions: Position[]) {
   const total = portfolioUsdTotals(positions).value;
   return totalText(total, (value) => usdText(value));
 }
-/** "📈 PnL total +US$ 1,23 (+0.08%) sobre US$ 1.500,00 colocados"; with
+/** "📈 PnL total +$1,23 (+0.08%) sobre $1.500,00 colocados"; with
  * positions missing it, "📈 PnL em US$ de 1 de 2 posições: …". */
 export function usdPnlTotalLine(positions: Position[]) {
   const totals = portfolioUsdTotals(positions);
   if (totals.pnl === undefined || totals.deposits === undefined)
-    return "📈 PnL em US$ —";
+    return "📈 PnL em USD —";
   const head =
     totals.covered === totals.total
       ? "PnL total"
-      : `PnL em US$ de ${totals.covered} de ${totals.total} posições:`;
+      : `PnL em USD de ${totals.covered} de ${totals.total} posições:`;
   return `📈 ${head} ${usdText(totals.pnl, true)} (${formatPnlPercent(totals.percent)}) sobre ${totals.depositsComplete ? "" : "≥ "}${usdText(totals.deposits)} colocados`;
 }
 /** The dollar world's totals card: its own blockquote, in US$. */
@@ -188,6 +228,7 @@ export function totalsCard(positions: Position[]) {
     return quote([
       `💰 ${totalText(value.sol, formatSolAmount)}${usd} · com taxas`,
       pnlTotalLine(positions),
+      pnlTotalDollarLine(positions),
     ]);
   };
   if (!dollar.length) return solCard();
@@ -220,6 +261,9 @@ export function modeLegend(positions: Position[], rules: PositionRules) {
     .map(([icon, name]) => `${icon} ${name}`)
     .join(" · ");
 }
+/** The dollar world's compact line: "2 🟢 ECHO/USDC  $12,34 · +2.70% · 📦".
+ * The value carries its "US$" (the small tag that tells the world apart); the
+ * percent is the real-dollar one, without the SOL list's "$" marker. */
 function usdPositionLine(
   index: number,
   position: Position,
@@ -228,7 +272,7 @@ function usdPositionLine(
   const worth = valueWithFees(position, "usd");
   const value = worth
     ? `${worth.exact ? "" : "≥ "}${usdText(worth.value)}`
-    : "US$ —";
+    : "$—";
   const percent = positionPnlPercent(position, "usd");
   const mode = strategyLabel(position, rules).split(" ")[0];
   // No TP/SL or fees-above icon in this world: only the follower's mode.

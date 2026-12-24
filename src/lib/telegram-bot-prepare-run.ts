@@ -3,7 +3,7 @@ import type { WriteCommand } from "./telegram-commands";
 import type { AutoGridSettings } from "./auto-grid-policy";
 import {
   formatSolAmount,
-  pnlText,
+  pnlBothText,
   rangeText,
   shortAddress,
   type Review,
@@ -46,8 +46,8 @@ export const positionLines = (
 ) => [
   `📍 ${shortAddress(position.address)} · ${rangeText(position, marketCapUsd)}`,
   worldOf(position) === "USDC"
-    ? `💰 ${usdText(position.valueUsd)} · 💸 ${usdText(position.feesUsd)} · 📈 ${pnlText(position)}`
-    : `💰 ${formatSolAmount(position.valueSol)} · 💸 ${formatSolAmount(position.feesSol)} · 📈 ${pnlText(position)}`,
+    ? `💰 ${usdText(position.valueUsd)} · 💸 ${usdText(position.feesUsd)} · 📈 ${pnlBothText(position)}`
+    : `💰 ${formatSolAmount(position.valueSol)} · 💸 ${formatSolAmount(position.feesSol)} · 📈 ${pnlBothText(position)}`,
 ];
 export const dollarCost = (position: Position) =>
   worldOf(position) === "USDC" ? { solUsd: position.costSolUsd } : undefined;

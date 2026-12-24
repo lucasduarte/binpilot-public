@@ -41,6 +41,7 @@ export function TerminalTopbar({
   alertsInbox,
   busy,
   config,
+  configRead = true,
   engine,
   group,
   hidden,
@@ -76,6 +77,8 @@ export function TerminalTopbar({
     rpcConfigured: boolean;
     storage: string;
   };
+  /** false: the engine has not said yet which RPC and network it uses. */
+  configRead?: boolean;
   engine: ReturnType<typeof useEngineStatus>;
   group: TerminalGroup | undefined;
   hidden: boolean;
@@ -108,8 +111,8 @@ export function TerminalTopbar({
 }) {
   const network = `${config.network === "devnet" ? "Solana Devnet" : "Solana Mainnet"} · ${config.rpcConfigured ? "RPC próprio" : "RPC público"}`;
   const networkWarning = [
-    config.network === "devnet" ? "Devnet" : "",
-    config.rpcConfigured ? "" : "RPC público",
+    configRead && config.network === "devnet" ? "Devnet" : "",
+    !configRead || config.rpcConfigured ? "" : "RPC público",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -156,7 +159,7 @@ export function TerminalTopbar({
           <PanelSearch positions={searchPositions} onPick={onSearchPick} />
           <EngineChip
             view={engine.view}
-            network={network}
+            network={configRead ? network : undefined}
             onOpen={() => setTab("services")}
           />
           <RpcLatencyChip onOpen={() => setTab("services")} />

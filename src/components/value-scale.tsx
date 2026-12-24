@@ -43,12 +43,12 @@ export function ValueScaleSwitch() {
     <span
       className="segmented value-scale-switch"
       role="group"
-      aria-label={uiText("Faixa e valor em market cap ou em preço US$")}
+      aria-label={uiText("Faixa e valor em market cap ou em preço USD")}
     >
       {(
         [
           ["mc", "MC", "Faixa e valor em market cap"],
-          ["usd", "US$", "Faixa e valor no preço do token em US$"],
+          ["usd", "USD", "Faixa e valor no preço do token em USD"],
         ] as const
       ).map(([value, text, title]) => (
         <button

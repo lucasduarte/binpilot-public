@@ -1,3 +1,4 @@
+import { usdPrice } from "./card-format";
 import {
   valueScaleLabel,
   valueScaleText,
@@ -12,6 +13,8 @@ import { positionCapital } from "./position-capital";
 import { worldOf } from "./portfolio-world";
 import { usdText } from "./portfolio-usd-totals";
 import { feesAboveOn } from "./fees-above-policy";
+import { tpLadderOn } from "./tp-ladder";
+import { edgeFlipOn } from "./edge-flip";
 import { pricedInDollars, tokenIsInverted, tokenPrice } from "./token-side";
 import { isExitActive, isFollowActive } from "./rule-state";
 import { exitProtectsNothing } from "./usdc-exit-rules";
@@ -49,6 +52,7 @@ import {
   formatSolAmount,
   pairName,
   pnlText,
+  positionDollarResult,
   quote,
 } from "./telegram-format-basics";
 import {
@@ -279,10 +283,24 @@ function moveForms(position: Position, rules: PositionRules) {
     "Move on",
   ];
 }
+/** The TP em escada or the troca de forma na borda of this position, in the
+ * follower's place of the automations line: neither runs with it (the engine
+ * refuses the pair both ways), so the line keeps its three parts. A ladder
+ * that stopped sells nothing until it is armed again: it says so. */
+function ladderForms(position: Position, rules: PositionRules) {
+  const follow = rules.followers.find((r) => r.position === position.address);
+  if (followOn(follow)) return undefined;
+  const fees = rules.feesAbove?.find((r) => r.position === position.address);
+  if (!fees) return undefined;
+  if (tpLadderOn(fees))
+    return [fees.ladder?.review ? "Escada parada" : "Escada on"];
+  return edgeFlipOn(fees) ? ["Borda on"] : undefined;
+}
 /** The card's automations, always one phone line, on or off, so switching
  * one never moves a button under the owner's thumb: "🤖 TP/SL off · Taxas
- * off · Move off". The details are on each automation's screen. `follower`
- * false: its lines are the Auto Grid dual's, no "Move". */
+ * off · Move off" ("Escada on" or "Borda on" in place of the Move). The
+ * details are on each automation's screen. `follower` false: its lines are
+ * the Auto Grid dual's, no "Move". */
 export function automationsLine(
   position: Position,
   rules: PositionRules,
@@ -295,7 +313,9 @@ export function automationsLine(
     ...(dollar
       ? []
       : [[`Taxas ${feesAboveActive(position, rules) ? "on" : "off"}`]]),
-    ...(follower ? [moveForms(position, rules)] : []),
+    ...(follower
+      ? [ladderForms(position, rules) ?? moveForms(position, rules)]
+      : []),
   ]);
 }
 const MOVE_PREFIX = "📈 move: ";
@@ -408,7 +428,7 @@ function dualOpenedLine(
   );
   const priceText =
     price !== undefined && Number.isFinite(price) && price > 0
-      ? `${worldOf(position) === "USDC" ? "$" : ""}${formatPrice(price)}`
+      ? (worldOf(position) === "USDC" ? usdPrice : formatPrice)(price)
       : undefined;
   const changeForms =
     change === undefined
@@ -441,7 +461,7 @@ export function ruleIcons(position: Position, rules: PositionRules) {
 const solPtBr = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 const solPt = (value: number) =>
   `${value < 0 ? "−" : ""}${solPtBr.format(Math.abs(value))} SOL`;
-/** "💰 US$ 550,51 (na pool 540,52 + taxas 9,99) · 0,1% MET": "Meu capital"
+/** "💰 $550,51 (na pool 540,52 + taxas 9,99) · 0,1% MET": "Meu capital"
  * (position-capital.ts, the panel's figure), so value − placed = the PnL
  * below; the breakdown says how much is in the pool and how much already
  * went to the wallet (fees collected, withdrawals: "fora" when not only
@@ -462,7 +482,7 @@ function worthLine(position: Position, split = true) {
   const capital = found?.complete ? found : undefined;
   const money = dollar ? usdText : solPt;
   const bare = (value: number) =>
-    dollar ? usdText(value).replace("US$ ", "") : solPtBr.format(value);
+    dollar ? usdText(value).replace("$", "") : solPtBr.format(value);
   const total = capital
     ? capital.total
     : dollar
@@ -538,6 +558,29 @@ function resultLine(position: Position) {
     [`💸 ${fees}`],
   ]);
 }
+/** "💲 PnL em $ +$12.00 (+0.8%)": the same position measured in dollars.
+ * Always there for a SOL pool ("—" without the figure), so the card keeps its
+ * height; a dollar pool's PnL is in dollars already. */
+function dollarResultLine(position: Position) {
+  if (worldOf(position) === "USDC") return [];
+  const text = positionDollarResult(position) ?? "—";
+  return [
+    fitLine("", [
+      [
+        `💲 PnL em $ ${text}`,
+        `💲 ${text}`,
+        `💲 ${text.replace(/ \(.*\)$/, "")}`,
+      ],
+    ]),
+  ];
+}
+/** One position card:
+ *   <b>1 · DARK/SOL</b>  🟢 na faixa
+ *   <blockquote>💰 value · 📈 PnL · 📏 range · 🤖 automations</blockquote>
+ * `detail` adds the market cap (or the price) and the strategy; with
+ * `marketCapUsd` (the token's, now: TokenValue) the range is in market cap
+ * or in the token's price in US$. Without
+ * `index` the title has no number. */
 export function positionBlock(
   index: number | undefined,
   position: Position,
@@ -564,6 +607,7 @@ export function positionBlock(
     // The dual's own sides line says what each token is; no split besides.
     worthLine(position, !dual),
     resultLine(position),
+    ...dollarResultLine(position),
     rangeLine(position, value),
     rangeDetailLine(position, inverted),
     ...(options.detail && position.entry

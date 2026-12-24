@@ -187,7 +187,7 @@ export const isWriteCommand = (
  * /ajuda list and the SOL world's text): said where a dollar position or a
  * unit is involved. */
 export const usageDollarAdd =
-  "/adicionar <n> <valor> usdc [estratégia] — adicionar USDC (em US$) na faixa de uma posição em dólar";
+  "/adicionar <n> <valor> usdc [estratégia] — adicionar USDC (em USD) na faixa de uma posição em dólar";
 export const usage = {
   menu: "/menu — menu com botões",
   pools: "/pools — posições com faixa, valor e regras",
@@ -322,7 +322,7 @@ export function parseSolAmount(token: string | undefined) {
   return SOL_AMOUNT.test(value) && Number(value) > 0 ? value : undefined;
 }
 /** The unit tokens of a typed dollar-world amount (`/abrir <pool> 10 usdc`). */
-const USDC_UNITS = new Set(["usdc", "us$"]);
+const USDC_UNITS = new Set(["usdc", "usd", "us$"]);
 /** US$ as typed ("10", "25,5"), at most 6 decimals (USDC's), greater than 0. */
 export function parseUsdAmount(token: string | undefined) {
   if (!token) return undefined;

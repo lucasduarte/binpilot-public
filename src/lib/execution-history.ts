@@ -215,7 +215,7 @@ async function readEvent(
   step: TxStep,
 ): Promise<LedgerEvent | null> {
   const tx = await rpc().getTransaction(step.signature!, {
-    maxSupportedTransactionVersion: 0,
+    maxSupportedTransactionVersion: 1,
     commitment: "confirmed",
   });
   if (!tx?.meta) return null;

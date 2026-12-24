@@ -6,7 +6,6 @@ import type { NotificationEvent } from "./notify";
 import type { Operation, OperationInput } from "./types";
 import { logSwallowed } from "./diagnostic-log";
 
-
 export const AFTERMATH_TICK_MS = 15_000;
 /** Openings changed longer ago than this are history, unless this service
  * already has them in hand (AFTERMATH_PENDING_KIND). */
@@ -300,7 +299,7 @@ export function emptyClosedNotice(
       `Fechei a posição vazia: ${rentText(rentLamports)} ${rentLamports && rentLamports > 0 ? "voltaram" : "voltou"} para a carteira.`,
       ...(op.input.followRange || op.input.exitTrigger
         ? [
-            `${[op.input.followRange ? "Acompanhar" : "", op.input.exitTrigger ? "TP/SL" : ""].filter(Boolean).join(" e ")} pedido(s) na abertura: sem posição, não há o que acompanhar ou proteger; a regra é arquivada com ela.`,
+            `${[op.input.followRange ? "Acompanhar" : "", op.input.exitTrigger ? "TP/SL" : ""].filter(Boolean).join(" e ")} ${op.input.followRange && op.input.exitTrigger ? "pedidos" : "pedido"} na abertura: sem posição, não há o que acompanhar ou proteger; a regra é arquivada com ela.`,
           ]
         : []),
       "Nenhuma transação daquela abertura pode mais confirmar. Para abrir de novo, revise no preço atual.",

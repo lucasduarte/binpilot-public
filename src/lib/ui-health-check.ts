@@ -1,4 +1,3 @@
-
 /** HTTP status of a GET on the panel, or null when nothing answered. */
 export type UiProbe = (path: string) => Promise<number | null>;
 

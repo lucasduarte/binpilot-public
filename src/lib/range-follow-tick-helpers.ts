@@ -2,6 +2,8 @@ import { viewBin } from "./grid-mirror";
 import { amountSlippageError } from "./opening-reanchor";
 import { ruleQuote } from "./quote";
 import { SimulationRejected } from "./transaction-rpc";
+import { episodeHasTransit } from "./block-episode";
+import { BELOW_MINIMUM_RUN_MS, type StandingRefusal } from "./follow-failure";
 import { appendAudit } from "./store";
 import { get } from "./store";
 import { cancelOperation, isRecoveryActive } from "./operation-recovery";
@@ -363,11 +365,15 @@ export async function amountRefusalRaced(
 export async function tooLargeRefused(
   job: Job,
   rule: RangeFollowRule,
-  cause: "size" | "compute",
+  cause: StandingRefusal,
   trace: Record<string, unknown>,
 ) {
-  const count = job.tooLarge?.cause === cause ? job.tooLarge.count + 1 : 1;
-  job.tooLarge = { cause, count };
+  const run = job.tooLarge;
+  const same =
+    run?.cause === cause &&
+    (cause !== "minimum" || Date.now() - (run.at ?? 0) <= BELOW_MINIMUM_RUN_MS);
+  const count = same ? run.count + 1 : 1;
+  job.tooLarge = { cause, count, at: Date.now() };
   trace.tooLarge = count;
   if (count < FOLLOW_TOO_LARGE_PAUSE_AT) {
     await retryFailure(
@@ -387,6 +393,20 @@ export async function tooLargeRefused(
   await pauseRangeFollower(rule.wallet, rule.position, text.message);
   followStopNotice(rule, text.stop, text.details);
 }
+/** Part of the rule's rebalance may be on chain already (one side of two,
+ * any block of an episode that was sent: a new plan drops the blocks done,
+ * never the count of sends): only its own retries finish it. */
+export const rebalanceUnderWay = ({
+  halfRebalance,
+  grid,
+}: Pick<RangeFollowRule, "halfRebalance" | "grid">) =>
+  !!halfRebalance ||
+  (!!grid?.episode &&
+    (grid.episode.sends > 0 ||
+      episodeHasTransit(grid.episode) ||
+      grid.episode.steps.some((step) =>
+        ["sent", "done"].includes(step.state),
+      )));
 /** One more attempt of a move that a later attempt can complete, with
  * nothing signed: a build the price outran ("price") or the RPC failed
  * ("rpc"). One episode for both: retried by itself (priceRaceDelayMs), told

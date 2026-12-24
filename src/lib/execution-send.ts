@@ -16,6 +16,11 @@ import {
   expiryEntry,
 } from "./transaction-rpc";
 import { assertDepositFunding } from "./operation-funding";
+import {
+  checkSigningWindow,
+  readSigningHeight,
+  sendUntil,
+} from "./blockhash-window";
 import { standaloneSwap } from "./signed-batch-policy";
 import { rpc } from "./meteora";
 import { logSwallowed } from "./diagnostic-log";
@@ -137,7 +142,16 @@ async function prepareNextScoped(
     throw new Error("A cotação do swap deve ser refeita em uma nova operação.");
   assertAtomicZapQuoteFresh(op);
   await assertDepositFunding(op, rpc());
+  if (op.details.v1Execution)
+    throw new Error("Retome o lote V1 pelo cofre local.");
   await simulateStep(op, index);
+  checkSigningWindow(
+    rpc(),
+    op,
+    [step],
+    "wallet",
+    await readSigningHeight(rpc(), op, [step]),
+  );
   op.status = index > 0 ? "partial" : "review";
   if (!(await replace("operation", id, wallet, before, op)))
     throw new Error(
@@ -165,6 +179,8 @@ async function submitMeasured(
     (await get<Operation>("operation", id, wallet)) ?? undefined,
     "Operação",
   );
+  if (op.details.v1Execution)
+    throw new Error("O lote V1 exige execução pelo cofre local.");
   assertNotCancelled(op);
   assertOperationQuote(op);
   const { reservePositionExecution } = await import("./position-command");
@@ -192,8 +208,13 @@ async function submitMeasured(
   );
   if (!(await canZapBroadcast(op)))
     throw new Error("Zap Out interrompido. Nenhum novo swap foi enviado.");
-  await assertDepositFunding(op, rpc());
-  if (op.input.action === "swap") {
+  const c = rpc();
+  const [, reading] = await Promise.all([
+    assertDepositFunding(op, c),
+    readSigningHeight(c, op, [step]),
+  ]);
+  const jupiterRpc = op.delivery?.jupiterSubmission === "rpc-v2";
+  if (op.input.action === "swap" || jupiterRpc) {
     const simulationStarted = performance.now();
     const simulation = await rpc().simulateTransaction(
       VersionedTransaction.deserialize(raw),
@@ -201,13 +222,17 @@ async function submitMeasured(
     );
     assertSimulationContext(simulation, contextFloor(op, step));
     if (simulation.value.err) {
-      noteSimulationRefusal("swap-before-send", simulation.value, {
-        operation: op,
-        step,
-        slot: simulation.context?.slot,
-      });
+      noteSimulationRefusal(
+        jupiterRpc ? "before-send" : "swap-before-send",
+        simulation.value,
+        {
+          operation: op,
+          step,
+          slot: simulation.context?.slot,
+        },
+      );
       throw new Error(
-        `Swap recusado antes do envio: ${simulationRefusal(simulation.value.err, simulation.value.logs)}`,
+        `${jupiterRpc ? "Transação recusada" : "Swap recusado"} antes do envio: ${simulationRefusal(simulation.value.err, simulation.value.logs)}`,
       );
     }
     step.metrics = {
@@ -215,11 +240,12 @@ async function submitMeasured(
       simulationMs: Math.round(performance.now() - simulationStarted),
       unitsConsumed: simulation.value.unitsConsumed,
       simulationSlot: simulation.context.slot,
-      provider: "jupiter-execute",
+      provider: jupiterRpc ? "jupiter" : "jupiter-execute",
       bytes: raw.length,
     };
   }
   assertAtomicZapQuoteFresh(op);
+  checkSigningWindow(c, op, [step], "signed", reading);
   step.signature = signature;
   step.transaction = signed;
   step.status = "submitted";
@@ -282,7 +308,7 @@ async function submitMeasured(
         signature,
         rpc(),
         op.delivery,
-        undefined,
+        jupiterRpc ? step.metrics?.simulationSlot : undefined,
         deliveryHooks(op, [step], submitted),
         { parallelRpc: step.parallelRpc },
       );
@@ -362,10 +388,7 @@ async function rebroadcastPending(op: Operation) {
         rebroadcastInterval(step.broadcastAttempts || 1, op.delivery?.transport)
       )
         continue;
-      if (
-        (await pollingBlockHeight(rpc())) > step.lastValidBlockHeight ||
-        op.cancelledAt
-      )
+      if ((await pollingBlockHeight(rpc())) > sendUntil(step) || op.cancelledAt)
         continue;
       const before = structuredClone(op);
       step.lastBroadcastAt = new Date().toISOString();
@@ -420,8 +443,7 @@ async function rebroadcastPending(op: Operation) {
   const c = rpc();
   if (op.bundle && op.delivery?.transport === "jito")
     return rebroadcastJitoBundle(op, c);
-  if ((await pollingBlockHeight(c, "confirmed")) > step.lastValidBlockHeight)
-    return op;
+  if ((await pollingBlockHeight(c, "confirmed")) > sendUntil(step)) return op;
   const before = structuredClone(op);
   step.broadcastAttempts = (step.broadcastAttempts || 1) + 1;
   step.lastBroadcastAt = new Date().toISOString();
@@ -440,7 +462,10 @@ async function rebroadcastPending(op: Operation) {
       step.signature!,
       c,
       op.delivery,
-      op.details.optimizedExecution ? step.metrics?.simulationSlot : undefined,
+      op.details.optimizedExecution ||
+        op.delivery?.jupiterSubmission === "rpc-v2"
+        ? step.metrics?.simulationSlot
+        : undefined,
       deliveryHooks(op, [step]),
       { parallelRpc: step.parallelRpc },
     );
@@ -484,7 +509,7 @@ async function rebroadcastJitoBundle(
     return op;
   if (
     (await pollingBlockHeight(connection, "confirmed")) >
-    Math.min(...selected.map((s) => s.lastValidBlockHeight))
+    Math.min(...selected.map(sendUntil))
   )
     return op;
   const before = structuredClone(op);
@@ -592,8 +617,7 @@ async function rebroadcastSwapScoped(
   )
     return op;
   if (!(await canZapBroadcast(op))) return op;
-  if ((await rpc().getBlockHeight("confirmed")) > step.lastValidBlockHeight)
-    return op;
+  if ((await rpc().getBlockHeight("confirmed")) > sendUntil(step)) return op;
   const before = structuredClone(op);
   step.lastBroadcastAt = new Date().toISOString();
   step.broadcastAttempts = (step.broadcastAttempts || 1) + 1;

@@ -16,21 +16,25 @@
  *
  * Unknown balance (loading or unreadable): `unknown`, the button is disabled. */
 import Decimal from "decimal.js";
+import {
+  estimateRent,
+  BIN_ARRAY_BYTES,
+  BITMAP_BYTES,
+} from "../lib/account-rent";
 
-/** DLMM account rent (rent-exempt minimum, in lamports), as the SDK
- * charges it (@meteora-ag/dlmm POSITION_FEE, BIN_ARRAY_FEE,
- * BIN_ARRAY_BITMAP_FEE and TOKEN_ACCOUNT_FEE; a test holds them to the
- * SDK's). The client bundle does not load the SDK for four numbers. */
-export const POSITION_RENT_LAMPORTS = 57_406_080;
-export const BIN_ARRAY_RENT_LAMPORTS = 71_437_440;
-export const BITMAP_EXTENSION_RENT_LAMPORTS = 11_804_160;
-export const TOKEN_ACCOUNT_RENT_LAMPORTS = 2_039_280;
+/** Offline estimates for the wizard. SDK fees can lag the chain. The
+ * signing path verifies the actual size and RPC rent before sending. */
+const POSITION_BYTES = 8120;
+export const POSITION_RENT_LAMPORTS = estimateRent(POSITION_BYTES);
+export const BIN_ARRAY_RENT_LAMPORTS = estimateRent(BIN_ARRAY_BYTES);
+export const BITMAP_EXTENSION_RENT_LAMPORTS = estimateRent(BITMAP_BYTES);
+export const TOKEN_ACCOUNT_RENT_LAMPORTS = estimateRent(165);
 /** The token accounts an opening may create and the engine counts: the
  * token's and the wrapped SOL's. */
 const TOKEN_ACCOUNTS = 2;
-/** Each bin of a position past its first 70 widens its account by 112 bytes
- * of rent-exempt data (6 960 lamports a byte). */
-export const POSITION_EXTRA_BIN_RENT_LAMPORTS = 112 * 6_960;
+/** A wider position adds 112 bytes per bin, without a new account header. */
+export const POSITION_EXTRA_BIN_RENT_LAMPORTS =
+  estimateRent(POSITION_BYTES + 112) - POSITION_RENT_LAMPORTS;
 const BINS_PER_ARRAY = 70;
 const BINS_PER_POSITION = 70;
 /** The widest position the protocol allows (MAX_BINS_PER_POSITION). */
@@ -93,7 +97,7 @@ export function maxTokenAmount(
 export const maxUsdcAmount = (
   balance: number | null | undefined,
   maxUsd?: number,
-) => maxTokenAmount(balance, USDC_DECIMALS, maxUsd, "US$ ");
+) => maxTokenAmount(balance, USDC_DECIMALS, maxUsd, "$");
 
 /** A range of bins (inclusive), as the wizard has it. */
 export type BinRange = { minBin: number; maxBin: number };

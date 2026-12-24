@@ -115,6 +115,7 @@ export async function assertStoredReshapeAttemptsResolved(op: Operation) {
         statuses: new Map<string, SignatureStatus | null>(),
       };
   assertReshapeAttemptsResolved(op, resolution);
+  return resolution.statuses;
 }
 
 function rangesFor(op: Operation) {

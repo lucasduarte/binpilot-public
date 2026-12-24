@@ -180,7 +180,7 @@ export function useWizardChecks({
   const opening = dollarOpeningOf(selected, usdcWorld);
   // A dollar pool opens an Auto Grid (USDC only, below the price: the
   // dollar opening's own screen) or, with Auto Grid off, a plain position
-  // with both tokens through the plain screen (owner 12/12).
+  // with both tokens through the plain screen.
   const dollarReady = wizard === "open" && opening.kind === "ready";
   const dollarFlow = dollarReady && !!autoGrid;
   const dollarPlain = dollarReady && !autoGrid;
@@ -201,13 +201,13 @@ export function useWizardChecks({
       ? DOLLAR_OPEN_VAULT
       : dollarFlow && step === 3
         ? !amountY.trim()
-          ? "Informe o valor em US$."
+          ? "Informe o valor em USD."
           : quoteAmountProblem(amountY, usdcWorld.maxOpenUsd)
         : addJudged?.kind === "ready"
           ? signingMode !== "vault"
             ? DOLLAR_ADD_VAULT
             : !amountY.trim()
-              ? "Informe o valor em US$."
+              ? "Informe o valor em USD."
               : quoteAmountProblem(amountY, addJudged.maxOpenUsd)
           : undefined);
   // Distribution and range are lines of the capital screen: nothing stops

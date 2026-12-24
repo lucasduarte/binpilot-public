@@ -28,6 +28,8 @@ import {
 import { assertStoredQuoteMatches, quoteOfPool } from "./quote";
 import type { OperationInput, Operation, ExitPreview } from "./types";
 import { required } from "./execution-common";
+import { observePoolBins } from "./pool-bin-motion";
+import { reshapePool } from "./reshape-prefetch";
 
 /** buildOperation's read of the pool every action but "create-pool" builds
  * on: the client (reused from a TP/SL preview when it has one), the token
@@ -48,12 +50,25 @@ export async function readBuildPool(
       ? takeExitPreviewRead(exitPreview, address, input.position)
       : undefined;
   const pool =
-    input.action === "reshape" || input.action === "reposition"
-      ? await DLMM.create(c, new PublicKey(address), {
-          ...opt,
-          skipSolWrappingOperation: true,
-        })
-      : (previewRead?.client ?? (await poolClient(address)));
+    input.action === "reshape" &&
+    input.position &&
+    !input.gridBlock &&
+    !input.reshapeBlock &&
+    (!input.reshapeMode || input.reshapeMode === "full") &&
+    !input.followRange
+      ? await reshapePool(
+          c,
+          new PublicKey(address),
+          new PublicKey(input.position),
+          new PublicKey(wallet),
+          opt,
+        )
+      : input.action === "reshape" || input.action === "reposition"
+        ? await DLMM.create(c, new PublicKey(address), {
+            ...opt,
+            skipSolWrappingOperation: true,
+          })
+        : (previewRead?.client ?? (await poolClient(address)));
   // A move of a position that already carries a token of the owner's
   // transfer-hook allowlist (reshape, reposition, the follower's and the
   // Auto Grid's moves, "Rebalancear agora"): the pinned profile is judged
@@ -69,6 +84,7 @@ export async function readBuildPool(
   const cachedTickers = !!(
     input.exitRuleId ||
     input.followRuleId ||
+    input.action === "reshape" ||
     input.action === "reposition"
   );
   const [info, supported] = await Promise.all([
@@ -106,6 +122,12 @@ export async function readBuildPool(
       info.y.decimals,
     );
   }
+  observePoolBins(
+    c,
+    address,
+    pool.lbPair,
+    Number(pool.clock?.slot?.toString()),
+  );
   const details: Operation["details"] = {
     pool: address,
     name: info.name,
@@ -124,8 +146,8 @@ export async function readBuildPool(
       : {}),
   };
   // The pool's own mints decide the world (never the input's say-so, and
-  // NEVER the token's price: a grid opened at US$ 0.50 is still a dollar
-  // grid at US$ 0.99). SOL pools and pools of no world: nothing below runs
+  // NEVER the token's price: a grid opened at $0.50 is still a dollar
+  // grid at $0.99). SOL pools and pools of no world: nothing below runs
   // (today's behaviour); a stored `quote` that the pool contradicts is
   // refused. The price band applies only to the admission of a NEW opening.
   const poolShape = {
@@ -152,7 +174,7 @@ export async function readBuildPool(
     await assertUsdcExitLink(input, wallet);
     assertUsdcAdmission(input, poolShape);
     assertQuoteDecimals("USDC", info.y.decimals);
-    // USDC counts as US$ 1 (its peg): the amount IS the dollar value, no
+    // USDC counts as $1 (its peg): the amount IS the dollar value, no
     // price is read. Amounts are read with the pool's own decimals below,
     // which the assert above pinned to 6.
     if (

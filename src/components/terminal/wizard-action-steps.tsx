@@ -11,7 +11,7 @@ import { DecimalTextInput } from "../decimal-field";
 import { TokenLabel, MintPreview } from "../token-avatar";
 import { strategyLabels } from "@/lib/strategies";
 import type { Strategy } from "@/lib/types";
-import { money, short } from "./terminal-helpers";
+import { money, short, tokenFigure } from "./terminal-helpers";
 import type { Action, Operation, Pool, Position } from "@/lib/types";
 import type { MovePlan } from "../move-reopen";
 import type { Dispatch, SetStateAction } from "react";
@@ -91,6 +91,11 @@ export function WizardActionSteps({
   zapMinSol: string;
   zapOut: boolean;
 }) {
+  // Coletar takes only the fees: its amounts are theirs, not the liquidity.
+  const collecting = claimSale || wizard === "claim";
+  const rewards = (selectedPosition?.rewards ?? []).filter(
+    (reward) => Number(reward.amount) > 0,
+  );
   return (
     <>
       {!currentOp && wizard === "swap" && (
@@ -222,9 +227,11 @@ export function WizardActionSteps({
                 <strong>
                   {uiText(
                     veil(
-                      (claimSale
-                        ? selectedPosition?.feeX
-                        : selectedPosition?.amountX) || "0",
+                      tokenFigure(
+                        collecting
+                          ? selectedPosition?.feeX
+                          : selectedPosition?.amountX,
+                      ),
                     ),
                   )}
                 </strong>
@@ -234,15 +241,17 @@ export function WizardActionSteps({
                 <strong>
                   {uiText(
                     veil(
-                      (claimSale
-                        ? selectedPosition?.feeY
-                        : selectedPosition?.amountY) || "0",
+                      tokenFigure(
+                        collecting
+                          ? selectedPosition?.feeY
+                          : selectedPosition?.amountY,
+                      ),
                     ),
                   )}
                 </strong>
               </span>
               <span>
-                {uiText("Taxas a coletar")}
+                {uiText(collecting ? "Valor das taxas" : "Taxas a coletar")}
                 <strong>
                   {uiText(
                     veil(
@@ -257,28 +266,21 @@ export function WizardActionSteps({
                 </strong>
               </span>
             </div>
+            {collecting && rewards.length > 0 && (
+              <p>
+                {uiText("Recompensas:")}{" "}
+                {veil(
+                  rewards
+                    .map(
+                      (reward) =>
+                        `${tokenFigure(reward.amount)} ${short(reward.mint)}`,
+                    )
+                    .join(" + "),
+                )}
+              </p>
+            )}
             {claimSale && (
               <>
-                {!!selectedPosition?.rewards?.some(
-                  (reward) => Number(reward.amount) > 0,
-                ) && (
-                  <p>
-                    {uiText("Recompensas:")}{" "}
-                    {uiText(
-                      veil(
-                        selectedPosition
-                          .rewards!.filter(
-                            (reward) => Number(reward.amount) > 0,
-                          )
-                          .map(
-                            (reward) =>
-                              `${reward.amount} ${short(reward.mint)}`,
-                          )
-                          .join(" + "),
-                      ),
-                    )}
-                  </p>
-                )}
                 <div className="notice amber">
                   <Warning size={20} />
                   <span>
@@ -342,16 +344,15 @@ export function WizardActionSteps({
                 {afterAction !== "reposition" &&
                   (selectedPosition?.quote !== "USDC" ||
                     (usdcWorld.sell === true && signingMode === "vault")) && (
-                    <label className="field-label">
-                      <span>
-                        <input
-                          type="checkbox"
-                          checked={zapOut}
-                          onChange={(e) => setZapOut(e.target.checked)}
-                        />{" "}
-                        {uiText("Zap Out → converter para")} {uiText(saleName)}{" "}
-                        {uiText("pela Jupiter")}
-                      </span>
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={zapOut}
+                        onChange={(e) => setZapOut(e.target.checked)}
+                      />
+                      {uiText(
+                        `Zap Out → converter para ${saleName} pela Jupiter`,
+                      )}
                     </label>
                   )}
                 <div className="notice amber">

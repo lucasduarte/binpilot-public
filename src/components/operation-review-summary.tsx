@@ -160,7 +160,7 @@ export function OperationReviewSummary({
             <dt>{uiText("Moeda")}</dt>
             <dd>
               {uiText(
-                "USDC (US$) · taxas, aluguel e gorjetas são pagos em SOL",
+                "USDC (USD) · taxas, aluguel e gorjetas são pagos em SOL",
               )}
             </dd>
           </div>

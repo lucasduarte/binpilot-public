@@ -1,3 +1,4 @@
+import { usdPrice } from "./card-format";
 import { isExitActive, isFollowActive } from "./rule-state";
 import { gridNoticeFlags } from "./auto-grid-policy";
 import { binPrice } from "./math";
@@ -26,7 +27,6 @@ import {
 import type { NotificationEvent } from "./notify";
 import type { Position, PositionExitRule, RangeFollowRule } from "./types";
 import { logSwallowed } from "./diagnostic-log";
-
 
 type RangePosition = Pick<Position, "minBin" | "maxBin" | "activeId"> & {
   pool: Pick<Position["pool"], "binStep" | "x" | "y">;
@@ -62,8 +62,7 @@ export function rangeNoticeDetails(
       : "";
   const where = !side ? "dentro" : side === "below" ? "abaixo" : "acima";
   if (pricedInDollars(pool)) {
-    const usd = (value: number) => `US$ ${formatPrice(value)}`;
-    return `Preço ${usd(price)} ${where} da faixa ${usd(low)} – ${usd(high)}${tail}.`;
+    return `Preço ${usdPrice(price)} ${where} da faixa ${usdPrice(low)} – ${usdPrice(high)}${tail}.`;
   }
   // The caller reads token X's market cap: an inverted pool falls back.
   const at = marketCapScale(

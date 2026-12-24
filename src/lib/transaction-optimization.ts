@@ -5,6 +5,7 @@ import {
   type PublicKey,
 } from "@solana/web3.js";
 import type { Operation, TxStep } from "./types";
+import { MOTION_SLOTS, poolBinPriorityPct } from "./pool-bin-motion";
 import { noteSimulationRefusal } from "./operation-log";
 import {
   compileTransaction,
@@ -125,13 +126,53 @@ export function priorityPrice(
     estimate = options.minimum;
   return estimate < maximum ? estimate : maximum;
 }
-// Last successful market estimate per endpoint: used when sampling fails or
-// is empty, instead of defaulting to the maximum.
+// Last ordinary estimate per connection and pool. A volatile pool's
+// market price or raised bid must not leak to another pool on RPC failure.
 const lastGoodPrice = new WeakMap<
   Connection,
-  { until: number; value: bigint }
+  Map<string, { until: number; value: bigint }>
 >();
 const LAST_GOOD_TTL_MS = 10000;
+function ordinaryFallback(
+  connection: Connection,
+  op: Operation,
+  ordinary?: number,
+) {
+  let prices = lastGoodPrice.get(connection);
+  const pool = op.input.pool ?? "";
+  const cached = prices?.get(pool);
+  if (
+    ordinary !== undefined &&
+    Number.isSafeInteger(ordinary) &&
+    ordinary >= 0
+  ) {
+    if (!prices) {
+      prices = new Map();
+      lastGoodPrice.set(connection, prices);
+    }
+    prices.delete(pool);
+    prices.set(pool, {
+      until: Date.now() + LAST_GOOD_TTL_MS,
+      value: priorityPrice([ordinary], 1, Number.MAX_SAFE_INTEGER),
+    });
+    if (prices.size > 256) prices.delete(prices.keys().next().value!);
+  }
+  return cached && cached.until > Date.now() ? cached.value : undefined;
+}
+// A verified idle market uses the floor. Missing data permits a fallback.
+function idleMarket(
+  samples: Awaited<ReturnType<typeof recentPrioritySamples>>,
+  knownSlot: number,
+) {
+  return samples.some(
+    (s) =>
+      Number.isSafeInteger(s.slot) &&
+      s.slot >= Math.max(0, knownSlot - 30) &&
+      s.prioritizationFee === 0,
+  )
+    ? 0
+    : undefined;
+}
 /** Market bid (µL/CU) for these writable accounts: Helius' own estimate when
  * the RPC is Helius (VeryHigh on renewals), else the recent non-zero fees.
  * Undefined when neither is available (the caller's fallback applies). The
@@ -140,15 +181,68 @@ export async function priorityMarket(
   connection: Connection,
   writable: PublicKey[],
   level: PriorityLevel,
+  knownSlot = 0,
+) {
+  return (await readBid(connection, writable, level, knownSlot))?.value;
+}
+async function readBid(
+  connection: Connection,
+  writable: PublicKey[],
+  level: PriorityLevel,
+  knownSlot: number,
 ) {
   const estimate = await heliusPriorityEstimate(connection, writable, level);
-  if (estimate !== undefined) return estimate;
+  if (estimate !== undefined) return { value: estimate, samples: undefined };
   try {
-    return recentFeeMarket(await recentPrioritySamples(connection, writable));
+    const samples = await recentPrioritySamples(
+      connection,
+      writable,
+      level === "VeryHigh",
+    );
+    const value =
+      recentFeeMarket(samples, 0.75, knownSlot) ??
+      idleMarket(samples, knownSlot);
+    return { value, samples };
   } catch (error) {
     logSwallowed("transaction-optimization:priorityMarket", error);
     return undefined;
   }
+}
+// The generic RPC estimate may rest on a sparse 150-slot history. Only
+// increase it when at least three distinct, recent banks also show demand.
+// Helius supplies one account-specific estimate instead of individual slots.
+function motionBid(
+  connection: Connection,
+  op: Operation,
+  writable: PublicKey[],
+  slot: number,
+  bid: Awaited<ReturnType<typeof readBid>>,
+) {
+  const pool = op.input.pool;
+  if (
+    !pool ||
+    pool !== op.details.pool ||
+    !writable.some((key) => key.toBase58() === pool) ||
+    !bid?.value ||
+    !Number.isSafeInteger(bid.value) ||
+    bid.value <= Number(PRIORITY_FLOOR_MICROLAMPORTS)
+  )
+    return 0;
+  const pct = poolBinPriorityPct(connection, pool, slot, op.details.binStep);
+  if (!pct || !bid.samples) return pct;
+  const activeSlots = new Set(
+    bid.samples
+      .filter(
+        (s) =>
+          Number.isSafeInteger(s.slot) &&
+          s.slot <= slot &&
+          s.slot > slot - MOTION_SLOTS &&
+          Number.isSafeInteger(s.prioritizationFee) &&
+          s.prioritizationFee > Number(PRIORITY_FLOOR_MICROLAMPORTS),
+      )
+      .map((s) => s.slot),
+  );
+  return activeSlots.size >= 3 ? pct : 0;
 }
 // A renewal after expiry bids 1.5x the previous attempt of the same step.
 function renewalMinimum(op: Operation, step: TxStep) {
@@ -171,6 +265,7 @@ function renewalMinimum(op: Operation, step: TxStep) {
 export async function protectiveMarket(
   connection: Connection,
   writable: PublicKey[],
+  knownSlot = 0,
 ): Promise<{ bid?: number; ordinary?: number }> {
   const estimate = await heliusPriorityEstimate(
     connection,
@@ -179,10 +274,14 @@ export async function protectiveMarket(
   );
   if (estimate !== undefined) return { bid: estimate };
   try {
-    const samples = await recentPrioritySamples(connection, writable);
+    const samples = await recentPrioritySamples(connection, writable, true);
     return {
-      bid: recentFeeMarket(samples, 1),
-      ordinary: recentFeeMarket(samples),
+      bid:
+        recentFeeMarket(samples, 1, knownSlot) ??
+        idleMarket(samples, knownSlot),
+      ordinary:
+        recentFeeMarket(samples, 0.75, knownSlot) ??
+        idleMarket(samples, knownSlot),
     };
   } catch (error) {
     logSwallowed("transaction-optimization:protectiveMarket", error);
@@ -236,7 +335,7 @@ export async function optimizeStep(
     ).values(),
   ].slice(0, 128);
   const minimum = renewalMinimum(op, step);
-  const [sim, market] = await Promise.all([
+  const [sim, bid] = await Promise.all([
     measured
       ? Promise.resolve({
           context: { slot: measured.slot },
@@ -260,9 +359,15 @@ export async function optimizeStep(
           contextFloor(op, step),
         ),
     op.input.priorityFeeLamports
-      ? priorityMarket(connection, writable, minimum ? "VeryHigh" : "High")
+      ? readBid(
+          connection,
+          writable,
+          minimum ? "VeryHigh" : "High",
+          contextFloor(op, step),
+        )
       : Promise.resolve(undefined),
   ]);
+  const market = bid?.value;
   const samples = market === undefined ? [] : [market];
   assertSimulationContext(sim, contextFloor(op, step));
   if (sim.value.err) {
@@ -280,20 +385,24 @@ export async function optimizeStep(
   const units = computeLimit(sim.value.unitsConsumed || 1400000, {
     swap: hasSwapInstruction(business),
   });
-  const cached = lastGoodPrice.get(connection);
-  const fallback =
-    cached && cached.until > Date.now() ? cached.value : undefined;
-  if (samples.length) {
-    const market = priorityPrice(samples, 1, Number.MAX_SAFE_INTEGER);
-    lastGoodPrice.set(connection, {
-      until: Date.now() + LAST_GOOD_TTL_MS,
-      value: market,
-    });
-  }
-  const price = priorityPrice(samples, units, op.input.priorityFeeLamports, {
+  const fallback = ordinaryFallback(
+    connection,
+    op,
+    minimum ? undefined : market,
+  );
+  const base = priorityPrice(samples, units, op.input.priorityFeeLamports, {
     fallback,
     minimum,
   });
+  const pct =
+    protective !== undefined || minimum || op.previousAttempts?.length
+      ? 0
+      : motionBid(connection, op, writable, sim.context.slot, bid);
+  const price = pct
+    ? priorityPrice(samples, units, op.input.priorityFeeLamports, {
+        minimum: base + base / (pct === 25 ? 4n : 8n),
+      })
+    : base;
   const optimized = new Transaction().add(
     ComputeBudgetProgram.setComputeUnitLimit({ units }),
     ...(price
@@ -320,6 +429,7 @@ export async function optimizeStep(
     unitsConsumed: sim.value.unitsConsumed,
     unitsRequested: units,
     priorityMicroLamports: price.toString(),
+    binMotionPriorityPct: price > base ? pct : undefined,
     ...(protectiveFallback ? { protectiveFallback } : {}),
     simulationMs: Math.round(performance.now() - started),
     simulationSlot: sim.context.slot,
@@ -359,7 +469,13 @@ async function optimizeProtective(
   // What else the wallet may still have to pay while this one is in
   // flight: the other exits that can fire beside it and this exit's own
   // later steps (protective-priority.ts). Proven together with it.
-  const reserve = await protectiveReserveLamports(op, step, total);
+  const reserve = await protectiveReserveLamports(
+    op,
+    step,
+    total,
+    undefined,
+    connection,
+  );
   const proof = (BigInt(total + reserve) * 1000000n + 1399999n) / 1400000n;
   const test = new Transaction().add(
     ComputeBudgetProgram.setComputeUnitLimit({ units: 1400000 }),
@@ -393,7 +509,7 @@ async function optimizeProtective(
         ),
       contextFloor(op, step),
     ),
-    protectiveMarket(connection, writable),
+    protectiveMarket(connection, writable, contextFloor(op, step)),
   ]);
   assertSimulationContext(sim, contextFloor(op, step));
   if (sim.value.err) {
@@ -418,16 +534,9 @@ async function optimizeProtective(
   const units = computeLimit(sim.value.unitsConsumed || 1400000, {
     swap: hasSwapInstruction(business),
   });
-  const cached = lastGoodPrice.get(connection);
-  const fallback =
-    cached && cached.until > Date.now() ? cached.value : undefined;
   // The ordinary operations' fallback is refreshed with the ordinary value
   // when these samples tell it, never with the protective one.
-  if (market.ordinary !== undefined)
-    lastGoodPrice.set(connection, {
-      until: Date.now() + LAST_GOOD_TTL_MS,
-      value: priorityPrice([market.ordinary], 1, Number.MAX_SAFE_INTEGER),
-    });
+  const fallback = ordinaryFallback(connection, op, market.ordinary);
   // Proven payable: the rule's own total, in full, is the least it bids
   // (the most it could bid before); a renewal still bids 1.5× its last.
   const renewal = renewalMinimum(op, step);
@@ -467,6 +576,7 @@ async function optimizeProtective(
     unitsConsumed: sim.value.unitsConsumed,
     unitsRequested: units,
     priorityMicroLamports: price.toString(),
+    binMotionPriorityPct: undefined,
     priorityCapLamports: total,
     ...(reserve ? { priorityReserveLamports: reserve } : {}),
     simulationMs: Math.round(performance.now() - started),

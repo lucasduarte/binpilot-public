@@ -1,7 +1,6 @@
 import { SIM_DEFAULT, type SimStrategy } from "./simulator";
 import { strategies } from "./strategies";
 
-
 export const SAVED_STRATEGIES_KEY = "binpilot-community:saved-strategies:v1";
 export const SAVED_STRATEGIES_MAX = 20;
 const NAME_MAX = 40;
@@ -46,12 +45,18 @@ function strategyOf(raw: unknown): SimStrategy | undefined {
   };
 }
 
+/** What was accepted for one pool only: "confirmo" of a stop loss tighter
+ * than that pool's exit cost. The next pool asks again. */
+const POOL_ONLY = ["stopBelowCostConfirmed"];
 /** Only plain text and on/off fields of a TP/SL draft. */
 function exitOf(raw: unknown): SavedExit | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const out: SavedExit = {};
   for (const [key, value] of Object.entries(raw))
-    if (typeof value === "string" || typeof value === "boolean")
+    if (
+      (typeof value === "string" || typeof value === "boolean") &&
+      !POOL_ONLY.includes(key)
+    )
       out[key] = value;
   return Object.keys(out).length ? out : undefined;
 }

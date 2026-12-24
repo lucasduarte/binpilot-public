@@ -38,7 +38,7 @@ const POLL_MS = 2_000;
 export const OPEN_SOL_POOL_REFUSAL =
   "Esta pool não é em dólar (USDC). Este comando só abre pools TOKEN-USDC; abertura em pools SOL não é feita por aqui. Nada foi aberto.";
 export const OPEN_ARGS_INVALID =
-  "Pool, valor, largura ou gatilho inválidos. Use <pool> --amount <US$ com até 2 casas> --width <1 a 90> [--trigger N].";
+  "Pool, valor, largura ou gatilho inválidos. Use <pool> --amount <USD com até 2 casas> --width <1 a 90> [--trigger N].";
 
 export type OpenPositionRequest = {
   link: UsdcOpenLink;
@@ -91,7 +91,7 @@ export function parseOpenPositionBody(raw: unknown): OpenPositionParsed {
   if (extra.length)
     return {
       ok: false,
-      message: `Campo não aceito: ${extra.slice(0, 3).join(", ").slice(0, 60)}. Este comando só aceita valor em US$ (amountUsd) numa pool TOKEN-USDC.`,
+      message: `Campo não aceito: ${extra.slice(0, 3).join(", ").slice(0, 60)}. Este comando só aceita valor em USD (amountUsd) numa pool TOKEN-USDC.`,
     };
   if (body.quote !== undefined && body.quote !== "usdc")
     return {
@@ -154,7 +154,7 @@ export function parseOpenPositionBody(raw: unknown): OpenPositionParsed {
 }
 
 export const OPEN_POSITION_USAGE =
-  "Uso: open-position.ts <pool> --amount <US$> --width <1 a 90> [--mode autogrid] [--trigger N] [--quote usdc] [--send] [--accept-hook-risk] (sem --send, só simula)";
+  "Uso: open-position.ts <pool> --amount <USD> --width <1 a 90> [--mode autogrid] [--trigger N] [--quote usdc] [--send] [--accept-hook-risk] (sem --send, só simula)";
 const VALUE_FLAGS = ["--amount", "--width", "--mode", "--trigger", "--quote"];
 export function openPositionBodyFromArgs(
   argv: readonly string[],
@@ -181,7 +181,7 @@ export function openPositionBodyFromArgs(
       i++;
     } else if (arg.startsWith("--"))
       return fail(
-        `Opção não aceita: ${arg.slice(0, 30)}. Este comando só aceita valor em US$ (--amount). ${OPEN_POSITION_USAGE}`,
+        `Opção não aceita: ${arg.slice(0, 30)}. Este comando só aceita valor em USD (--amount). ${OPEN_POSITION_USAGE}`,
       );
     else positional.push(arg);
   }
@@ -545,7 +545,7 @@ function reviewLines(c: {
     `Abrir ${c.name} · ${pool.x.symbol}-${pool.y.symbol} (${pool.address})`,
     ...(tokenHookLine(op.details) ? [tokenHookLine(op.details)!.text] : []),
     `Capital: ${usd(Number(c.amountUsd))} (USDC)`,
-    "Pool em dólar (USDC): tudo em US$, nunca misturado com SOL",
+    "Pool em dólar (USDC): tudo em USD, nunca misturado com SOL",
     `Faixa: ${c.settings.widthPercent}% abaixo${
       Number.isFinite(bins) && bins > 0 ? ` · ${bins} bins` : ""
     } · bins ${op.input.minBin} a ${op.input.maxBin} (bin ativo ${String(op.details.activeId ?? pool.activeId)})`,

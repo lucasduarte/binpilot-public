@@ -143,8 +143,8 @@ export function inertDollarExitNotice(
     position: rule.position,
     title: "TP/SL antigo não protege esta posição em dólar",
     details: [
-      `O TP/SL (${triggerText(rule.config)}) foi armado em SOL, antes do mundo em dólar. Esta posição é lida em US$: ele não dispara, e a saída dele seria recusada.`,
-      "Para voltar a proteger: com a venda em USDC ligada nas configurações, salve o TP/SL de novo (ele passa a valer em US$). Até lá, para sair, feche a posição manualmente.",
+      `O TP/SL (${triggerText(rule.config)}) foi armado em SOL, antes do mundo em dólar. Esta posição é lida em USD: ele não dispara, e a saída dele seria recusada.`,
+      "Para voltar a proteger: com a venda em USDC ligada nas configurações, salve o TP/SL de novo (ele passa a valer em USD). Até lá, para sair, feche a posição manualmente.",
     ],
     subject: `${rule.position}:dollar-legacy-exit`,
   };

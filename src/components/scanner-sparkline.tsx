@@ -112,8 +112,7 @@ export function VolumeWithFlow({
   sell?: number;
   /** The split's window, for the hint ("1h", "24h"). */
   window: string;
-  /** The volume against the stretch before it, under the value (HawkFi
-   * review, package 4). */
+  /** The volume against the stretch before it, under the value. */
   change?: VolumeChange;
 }) {
   const share = buyPercent(buy, sell);

@@ -1,5 +1,6 @@
 "use client";
 import { uiText, uiLocale } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { realRange } from "@/lib/grid-mirror";
 import { terminalFetch } from "@/lib/browser-key";
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +20,7 @@ import {
   Warning,
 } from "@phosphor-icons/react";
 import type {
+  Position,
   FeesAboveRule,
   Pool,
   PositionExitRule,
@@ -63,7 +65,9 @@ import { followCeilingText } from "./usdc-ui";
 
 const short = (value: string) => `${value.slice(0, 5)}…${value.slice(-5)}`;
 const time = (value?: string) =>
-  value ? new Date(value).toLocaleString(uiLocale()) : "Ainda não verificado";
+  value
+    ? new Date(value).toLocaleString(uiLocale())
+    : uiText("Ainda não verificado");
 async function request<T>(
   path: string,
   body?: unknown,
@@ -181,7 +185,7 @@ export function ServiceTiming({
       {job.busy && <span>{uiText("Consulta em andamento")}</span>}
       {job.errors > 0 && (
         <span className="amber">
-          {uiText(job.errors)} {uiText("falha(s) consecutiva(s)")}
+          {uiText(countOf(job.errors, "falha seguida", "falhas seguidas"))}
         </span>
       )}
     </div>
@@ -268,10 +272,10 @@ export function FollowService({
       </div>
       <p className="service-rule-summary">
         <Crosshair size={18} aria-hidden="true" /> {uiText("Move com")}{" "}
-        {uiText(followTriggerSummary(rule))} {uiText("· fica a")}{" "}
-        {uiText(rule.gap)} {uiText("bin(s) do preço ·")}{" "}
-        {uiText(strategyLabels[rule.strategy])} · {uiText(rule.moves)}{" "}
-        {uiText("reposicionamento(s)")}
+        {uiText(followTriggerSummary(rule))}{" "}
+        {uiText(`· fica a ${countOf(rule.gap, "bin", "bins")} do preço ·`)}{" "}
+        {uiText(strategyLabels[rule.strategy])} ·{" "}
+        {uiText(countOf(rule.moves, "reposicionamento", "reposicionamentos"))}
       </p>
       <ServiceTiming job={job} />
       <p className="service-message" role="status">
@@ -435,6 +439,7 @@ export function ServicesPanel({
   services,
   wallet,
   pools,
+  positions = [],
   hidden,
   onUnlock,
   onOperation,
@@ -444,6 +449,9 @@ export function ServicesPanel({
   services: Poll<ServicesSnapshot>;
   wallet?: string;
   pools: Pool[];
+  /** The open positions: a TP/SL by level is typed against the token's
+   * value at the position's bin. */
+  positions?: Position[];
   hidden: boolean;
   onUnlock: () => void;
   onOperation: (id: string) => void;
@@ -688,6 +696,9 @@ export function ServicesPanel({
                     <ServiceTiming job={job} checkedAt={rule.lastCheckedAt} />
                     <PositionExitControl
                       rule={view}
+                      levelPosition={positions.find(
+                        (p) => p.address === rule.position,
+                      )}
                       busy={!!busy}
                       hidden={hidden}
                       onCommand={(action, config) =>

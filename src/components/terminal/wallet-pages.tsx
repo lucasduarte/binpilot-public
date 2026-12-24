@@ -33,6 +33,7 @@ export function WalletPages({
   watchWallet,
   watchedWallet,
   walletFocus,
+  onWalletFocused,
 }: {
   account: { address: string } | null;
   config: {
@@ -64,6 +65,8 @@ export function WalletPages({
   watchedWallet: string;
   /** The header search's wallet, for Salvas. */
   walletFocus?: { address: string; at: number };
+  /** Salvas used it: it is not applied again on the next visit. */
+  onWalletFocused: () => void;
 }) {
   return (
     <>
@@ -143,6 +146,7 @@ export function WalletPages({
           onShareOperation={onShareOperation}
           solUsd={solUsd}
           focus={walletFocus}
+          onFocused={onWalletFocused}
         />
       )}
     </>

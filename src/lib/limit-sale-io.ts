@@ -23,6 +23,7 @@ import {
   type LimitPlaceLimits,
   type LimitRedeemLimits,
 } from "./limit-order-guard";
+import { accountRent, type RentReader } from "./account-rent";
 import {
   ladderBinArrays,
   ladderPremiums,
@@ -35,6 +36,7 @@ import {
   LIMIT_SALE_TARGETS,
   LIMIT_SALE_TTL_MS,
   orderRentLamports,
+  orderBytes,
   type LimitOrderPlace,
   type LimitOrderRedeem,
   type LimitSaleSide,
@@ -77,7 +79,7 @@ const SIMULATION_UNITS = 1_400_000;
  * one outside needs the pool's bitmap extension account. */
 const BITMAP_BIN_ARRAYS = 512;
 export const LIMIT_SALE_NEEDS_NEW_BIN_ARRAY =
-  "A escada passaria por uma parte da pool que ainda não existe (criá-la custaria ~0.07 SOL que não voltam): escolha um alvo menor.";
+  "A escada passaria por uma parte da pool que ainda não existe (criá-la custaria SOL que não volta): escolha um alvo menor.";
 
 type Deps = {
   connection: Pick<
@@ -87,7 +89,8 @@ type Deps = {
     | "getLatestBlockhash"
     | "simulateTransaction"
     | "getProgramAccounts"
-  >;
+  > &
+    Partial<RentReader>;
   pool: (address: string) => Promise<DlmmClient>;
   search: typeof pools;
   info: (address: string, client: DlmmClient) => Promise<Pool>;
@@ -557,7 +560,9 @@ export async function planLimitSale(
     "limit-place-build",
   );
   const premiums = ladderPremiums(place);
-  const rent = orderRentLamports(bins.length);
+  const rent = d.connection.getMinimumBalanceForRentExemption
+    ? await accountRent(d.connection as RentReader, orderBytes(bins.length))
+    : orderRentLamports(bins.length);
   const op: Operation = {
     id: randomUUID(),
     wallet,

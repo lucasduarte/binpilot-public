@@ -303,14 +303,15 @@ const EXIT_KIND: Record<PositionExitTriggerKind, string> = {
 };
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
-/** The panel's price notation: below 0.01 the leading zeros in subscript. */
-const priceText = (value: number) =>
+/** The panel's price notation: below 0.01 the leading zeros in subscript,
+ * dollars from 1 up in cents. */
+const priceText = (value: number, unit: string) =>
   Math.abs(value) < 0.01
     ? cardPrice(value)
     : formatNumber(
         value,
         Math.abs(value) >= 1
-          ? { maximumFractionDigits: 4 }
+          ? { maximumFractionDigits: unit === "SOL" ? 4 : 2 }
           : { maximumSignificantDigits: 4 },
       );
 const signedPercent = (value: number) =>
@@ -337,7 +338,7 @@ export function marketPriceLine(d: Details): CheckLine | undefined {
   )
     return undefined;
   return {
-    text: `⚠️ Preço da pool ${formatNumber(Math.round(Math.abs(percent)))}% ${percent > 0 ? "acima" : "abaixo"} do mercado (pool ${priceText(d.marketPoolPrice)} · mercado ${priceText(d.marketPrice)} ${d.marketPriceUnit})`,
+    text: `⚠️ Preço da pool ${formatNumber(Math.round(Math.abs(percent)))}% ${percent > 0 ? "acima" : "abaixo"} do mercado (pool ${priceText(d.marketPoolPrice, d.marketPriceUnit)} · mercado ${priceText(d.marketPrice, d.marketPriceUnit)} ${d.marketPriceUnit})`,
   };
 }
 /** "⚠️ Você saiu deste token há 40 min (stop loss −12%)". */

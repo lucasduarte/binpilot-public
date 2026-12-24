@@ -9,8 +9,13 @@ import { ClockLayout, createProgram } from "./sdk";
 
 /** Build-local read coalescing only. A new scope is required for every revision;
  * execution, signatures, blockhashes and simulations are never cached here. */
-export function createReshapeReadScope(original: DLMM) {
-  const source = original.program.provider.connection;
+export function createReshapeAccounts(
+  source: Connection,
+  extra?: (
+    keys: PublicKey[],
+    accounts: ReadonlyMap<string, AccountInfo<Buffer> | null>,
+  ) => PublicKey[],
+) {
   const accounts = new Map<string, AccountInfo<Buffer> | null>();
   const rents = new Map<number, Promise<number>>();
   let firstSlot: number | undefined;
@@ -20,9 +25,13 @@ export function createReshapeReadScope(original: DLMM) {
     // Serialise cache fills, including parallel SDK ATA requests, so duplicate
     // misses do not launch another read against a later bank.
     const job = tail.then(async () => {
+      const requested =
+        keys.some((k) => !accounts.has(k.toBase58())) && extra
+          ? keys.concat(extra(keys, accounts))
+          : keys;
       const missing = [
         ...new Map(
-          keys
+          requested
             .filter((key) => !accounts.has(key.toBase58()))
             .map((key) => [key.toBase58(), key]),
         ).values(),
@@ -35,6 +44,7 @@ export function createReshapeReadScope(original: DLMM) {
         });
         if (
           !Number.isSafeInteger(result.context.slot) ||
+          result.context.slot <= 0 ||
           result.context.slot < latestSlot ||
           result.value.length !== batch.length ||
           result.value.some((account) => account === undefined)
@@ -85,14 +95,9 @@ export function createReshapeReadScope(original: DLMM) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   }) as Connection;
-  // Do not mutate a DLMM instance shared by monitoring/execution. Program and
-  // account clients must use the scoped connection, not the original provider.
-  const client = Object.create(original) as DLMM;
-  client.program = createProgram(connection, {
-    programId: original.program.programId,
-  });
   return {
-    client,
+    source,
+    connection,
     read,
     get snapshotSlot() {
       return firstSlot;
@@ -100,8 +105,35 @@ export function createReshapeReadScope(original: DLMM) {
     get minimumContextSlot() {
       return latestSlot || undefined;
     },
+    clock: () => accounts.get(SYSVAR_CLOCK_PUBKEY.toBase58()),
+  };
+}
+
+export function createReshapeReadScope(
+  original: DLMM,
+  scope = createReshapeAccounts(original.program.provider.connection),
+) {
+  const { connection, read } = scope;
+  // Do not mutate a DLMM instance shared by monitoring/execution. Program and
+  // account clients must use the scoped connection, not the original provider.
+  const client = Object.create(original) as DLMM;
+  client.program =
+    original.program.provider.connection === connection
+      ? original.program
+      : createProgram(connection, {
+          programId: original.program.programId,
+        });
+  return {
+    client,
+    read,
+    get snapshotSlot() {
+      return scope.snapshotSlot;
+    },
+    get minimumContextSlot() {
+      return scope.minimumContextSlot;
+    },
     syncClock() {
-      const clock = accounts.get(SYSVAR_CLOCK_PUBKEY.toBase58());
+      const clock = scope.clock();
       if (clock) client.clock = ClockLayout.decode(clock.data);
     },
   };

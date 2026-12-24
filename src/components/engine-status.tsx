@@ -236,35 +236,50 @@ export function EngineChip({
         ? view.message
         : "Consultando o engine…";
   const title = network ? `${state} · ${network}` : state;
+  // All well: one word. How the vault opened is in the tooltip and in
+  // Serviços; any state that needs a look keeps its words.
+  const well = summary.tone === "info";
   return (
     <button
       type="button"
       className={`engine-chip tone-${summary.tone}`}
       title={uiText(title)}
       aria-label={uiText(
-        `${summary.label}: ${summary.detail}. Abrir Serviços.`,
+        well
+          ? `Engine ativo: ${summary.detail}. Abrir Serviços.`
+          : `${summary.label}: ${summary.detail}. Abrir Serviços.`,
       )}
       onClick={onOpen}
     >
       <span className="status-dot" aria-hidden="true" />
-      <span className="engine-chip-label">
-        {view.state === "offline" ? uiText("Offline") : uiText("Engine")}
-      </span>
-      {view.state !== "offline" && (
+      {!well && (
+        <span className="engine-chip-label">
+          {view.state === "offline" ? uiText("Offline") : uiText("Engine")}
+        </span>
+      )}
+      {!well && view.state !== "offline" && (
         <span className="engine-chip-detail">{uiText(summary.detail)}</span>
       )}
-      <span className="engine-chip-short">{summary.short}</span>
+      <span className="engine-chip-short">{uiText(summary.short)}</span>
     </button>
   );
 }
 
 export function EnginePanel({
   view,
+  setup,
   onReload,
   onUnlock,
   canControl,
 }: {
   view: EngineView;
+  /** How this install is set up; absent until it is read. */
+  setup?: {
+    network: string;
+    rpcConfigured: boolean;
+    jupiterConfigured: boolean;
+    storage: string;
+  };
   onReload: () => void;
   onUnlock: () => void;
   canControl: boolean;
@@ -311,8 +326,7 @@ export function EnginePanel({
               {uiText("Terminal:")} <code>{"npm run engine"}</code>
             </li>
             <li>
-              {uiText("Ou, uma vez:")}{" "}
-              <code>{"npm run engine:install"}</code>{" "}
+              {uiText("Ou, uma vez:")} <code>{"npm run engine:install"}</code>{" "}
               {uiText("(inicia com o Windows).")}
             </li>
             <li>
@@ -336,6 +350,40 @@ export function EnginePanel({
                 )}
               </dd>
             </div>
+            {setup && (
+              <>
+                <div>
+                  <dt>{uiText("Rede")}</dt>
+                  <dd>
+                    {uiText(
+                      setup.network === "devnet" ? "Devnet" : "Solana Mainnet",
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{uiText("RPC")}</dt>
+                  <dd
+                    className={setup.rpcConfigured ? undefined : "amber-text"}
+                  >
+                    {uiText(setup.rpcConfigured ? "Próprio" : "Público padrão")}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{uiText("Jupiter")}</dt>
+                  <dd
+                    className={
+                      setup.jupiterConfigured ? undefined : "amber-text"
+                    }
+                  >
+                    {uiText(
+                      setup.jupiterConfigured
+                        ? "Chave configurada"
+                        : "Sem chave",
+                    )}
+                  </dd>
+                </div>
+              </>
+            )}
           </dl>
           {view.status.vault.state === "locked" && (
             <div className="engine-locked" role="status">
@@ -403,6 +451,12 @@ export function EnginePanel({
                       : uiText("Travado")}
                 </dd>
               </div>
+              {setup && (
+                <div>
+                  <dt>{uiText("Dados guardados em")}</dt>
+                  <dd>{uiText(setup.storage)}</dd>
+                </div>
+              )}
             </dl>
             <ul
               className="engine-services"
@@ -449,8 +503,7 @@ export function EnginePanel({
               </button>
             ) : (
               <span className="muted engine-restart-hint">
-                {uiText("Manual: Ctrl+C e")}{" "}
-                <code>{"npm run engine"}</code>.
+                {uiText("Manual: Ctrl+C e")} <code>{"npm run engine"}</code>.
               </span>
             )}
           </div>

@@ -1,5 +1,5 @@
-import { cardPrice } from "./card-format";
-import { compactUsd, formatNumber } from "./display-format";
+import { usdPrice } from "./card-format";
+import { compactUsd } from "./display-format";
 import { MAJOR_MINTS } from "./tokens";
 import { pricedInDollars, tokenIsInverted } from "./token-side";
 
@@ -101,24 +101,8 @@ export const valueScaleLabel = (scale: ValueScale) =>
   scale === "usd" ? "Preço" : "MC";
 /** Its long name: "Market cap" or "Preço US$". */
 export const valueScaleName = (scale: ValueScale) =>
-  scale === "usd" ? "Preço US$" : "Market cap";
-/** A value in its scale: a market cap "$1.2M", a price "$0.0₅6253"
- * (tiny prices keep significant digits, like the cards' prices); "—" when
- * unknown. */
-export function valueScaleText(value: number | undefined, scale: ValueScale) {
-  if (value === undefined || !Number.isFinite(value)) return "—";
-  if (scale === "mc") return compactUsd(value);
-  const abs = Math.abs(value);
-  const text =
-    abs === 0
-      ? "0"
-      : abs < 0.01
-        ? cardPrice(abs)
-        : abs >= 100
-          ? // "$1,154.59": cents are all a price in the hundreds needs.
-            formatNumber(abs, { maximumFractionDigits: 2 })
-          : abs >= 1
-            ? formatNumber(abs, { maximumFractionDigits: 4 })
-            : formatNumber(abs, { maximumSignificantDigits: 4 });
-  return `${value < 0 ? "−" : ""}$${text}`;
-}
+  scale === "usd" ? "Preço USD" : "Market cap";
+/** A value in its scale: a market cap "$1.2M", a price "$70.56" or
+ * "$0.0₅6253" (card-format.ts usdPrice); "—" when unknown. */
+export const valueScaleText = (value: number | undefined, scale: ValueScale) =>
+  scale === "mc" ? compactUsd(value) : usdPrice(value);

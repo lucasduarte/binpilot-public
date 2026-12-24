@@ -19,7 +19,7 @@ import {
   formatSolAmount,
   gmgnLink,
   pairName,
-  pnlText,
+  pnlBothText,
   positionBlock,
   quote,
   type PositionRules,
@@ -40,6 +40,7 @@ import {
 import { worldOf } from "./portfolio-world";
 import {
   ENTRY_TPSL_NOTE,
+  calculatedOf,
   entryAmountText,
   entryLine,
   type EntrySuggestion,
@@ -656,9 +657,8 @@ export function entryScreen(input: {
   const { position, ref, entry, suggestion } = input;
   const dollar = worldOf(position) === "USDC";
   const shown = position.entry;
-  const calculated = shown?.calculated
-    ? { ...position, pnl: shown.calculated }
-    : position;
+  // Without its entry: the result below is the calculated one in both units.
+  const calculated = calculatedOf(position);
   const lines = [
     `<b>💵 Entrada</b> · ${escapeHtml(pairName(position.pool))}`,
     entry
@@ -669,9 +669,9 @@ export function entryScreen(input: {
         )
       : "Entrada: não informada (PnL pelo colocado calculado)",
     ...(entry && shown?.status === "applied"
-      ? [`📈 PnL pela Entrada: ${pnlText(position)}`]
+      ? [`📈 PnL pela Entrada: ${pnlBothText(position)}`]
       : []),
-    `📈 PnL calculado: ${pnlText(calculated)}`,
+    `📈 PnL calculado: ${pnlBothText(calculated)}`,
     `🎯 ${ENTRY_TPSL_NOTE}`,
     ...(suggestion
       ? [
@@ -679,14 +679,14 @@ export function entryScreen(input: {
         ]
       : []),
     dollar
-      ? "Digite o valor em US$ ou em SOL (convertido pelo preço do SOL)."
-      : "Digite o valor em US$ (convertido pelo preço do SOL) ou em SOL.",
+      ? "Digite o valor em USD ou em SOL (convertido pelo preço do SOL)."
+      : "Digite o valor em USD (convertido pelo preço do SOL) ou em SOL.",
   ];
   return {
     text: lines.join("\n"),
     keyboard: [
       [
-        button("✏️ Em US$", menuData.entryType(ref, "usd")),
+        button("✏️ Em USD", menuData.entryType(ref, "usd")),
         button("✏️ Em SOL", menuData.entryType(ref, "sol")),
       ],
       ...(suggestion

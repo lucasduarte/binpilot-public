@@ -33,6 +33,7 @@ import type {
 import type { ExitPositionResult } from "./engine-exit-position";
 import {
   errorText,
+  closedDollars,
   escapeHtml,
   helpText,
   localDayKey,
@@ -1415,6 +1416,22 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     // Each world has its own figures (the SOL ones never read a dollar close).
     const stats = performanceStats(closed, "sol");
     const statsUsd = performanceStats(closed, "usd", "USDC");
+    // The SOL closes in dollars too (closedDollars), said only when every
+    // close counted above has them: one without a SOL result is left out, so
+    // equal counts are the same closes.
+    const inDollars = performanceStats(
+      closed.map((c) => ({
+        ...c,
+        pnl: {
+          ...c.pnl,
+          usd:
+            typeof c.pnl.sol === "number" && Number.isFinite(c.pnl.sol)
+              ? closedDollars(c.pnl)[0]
+              : undefined,
+        },
+      })),
+      "usd",
+    );
     // Fees earned since the previous summary, per world: SOL for a SOL
     // position, US$ for a dollar one (an address belongs to one world for
     // good, so the one saved map holds each in its own unit). A position of
@@ -1445,7 +1462,12 @@ export function createTelegramBot(d: TelegramBotDependencies) {
       day: `${day.slice(8, 10)}/${day.slice(5, 7)}`,
       positions: sortPositions(positions),
       balanceSol: snapshot.sol,
-      realized: { sol: stats.net, count: stats.closes, pending: stats.pending },
+      realized: {
+        sol: stats.net,
+        ...(inDollars.closes === stats.closes ? { usd: inDollars.net } : {}),
+        count: stats.closes,
+        pending: stats.pending,
+      },
       fees24h,
       // The dollar block exists only with a dollar-world position.
       ...(hasDollar
@@ -2284,7 +2306,11 @@ export async function defaultTelegramDependencies(
     retrySlippage: async (id, owner, grant, hash, bps) => {
       // Same guard as the panel's route: the unlocked vault.
       wallet.assertVaultUnlocked(grant, owner);
-      return (await slippage.retryWithSlippage(id, owner, hash, bps)).operation;
+      return (
+        await slippage.retryWithSlippage(id, owner, hash, bps, {
+          vaultPlan: true,
+        })
+      ).operation;
     },
     reviewRemainingExit: remainingExitReviewer({
       assertVaultUnlocked: wallet.assertVaultUnlocked,

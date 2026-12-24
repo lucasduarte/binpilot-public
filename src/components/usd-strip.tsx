@@ -42,7 +42,7 @@ export function UsdStrip({
   const empty = loaded && !positionCount ? "Sem posições abertas" : undefined;
   return (
     <InstrumentStrip
-      label="Resumo das posições em dólar (USDC), em US$"
+      label="Resumo das posições em dólar (USDC), em USD"
       footer={
         strip.warning ? (
           <p className="instrument-warning amber-text" role="status">
@@ -53,9 +53,9 @@ export function UsdStrip({
     >
       <Instrument
         label="Valor agora"
+        short={more ? undefined : "Valor"}
         card="placed-now"
         icon={<Stack size={17} weight="duotone" />}
-        accent="sky"
         value={veil(placedNow.value)}
         sub={
           placedNow.lines.length ? (
@@ -80,6 +80,11 @@ export function UsdStrip({
       <Instrument
         icon={<ChartLineUp size={17} weight="duotone" />}
         label="PnL"
+        short={
+          more
+            ? undefined
+            : `PnL${!hidden && pnl.amountLine ? ` ${pnl.amountLine}` : ""}`
+        }
         card="pnl"
         tone={hidden ? undefined : pnl.tone}
         value={veil(pnl.value)}
@@ -112,17 +117,21 @@ export function UsdStrip({
       />
       <Instrument
         label="Taxas a coletar"
+        short={more ? undefined : "Taxas"}
         card="fees"
         icon={<Coins size={17} weight="duotone" />}
-        accent="brass"
         value={veil(fees.value)}
         sub={fees.visible ? undefined : empty}
       />
-      <InRangeInstrument card={inRange} presence={performance} />
+      <InRangeInstrument
+        card={inRange}
+        presence={performance}
+        short={more ? undefined : "Na faixa"}
+      />
       {more && (
         <>
           <Instrument
-            label="PnL fechadas · US$"
+            label="PnL fechadas · USD"
             card="closed"
             icon={<CheckCircle size={17} weight="duotone" />}
             tone={hidden ? undefined : closed.tone}

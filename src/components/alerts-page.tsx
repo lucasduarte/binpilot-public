@@ -12,7 +12,7 @@ import {
   Pulse,
   Warning,
 } from "@phosphor-icons/react";
-import { sinceText, sinceTitle } from "@/lib/alert-since";
+import { byDay, sinceText, sinceTitle } from "@/lib/alert-since";
 import { NOTICE_KINDS } from "@/lib/notification-history";
 import type { Pool } from "@/lib/types";
 import { TokenPair } from "./token-avatar";
@@ -77,7 +77,8 @@ const LEVELS = [
 /** The /alertas page: the live conditions at the top (unread first, read
  * ones dimmed under "Lidos"; a position alert says since when it is on),
  * then the bot's notices (what goes to
- * Telegram, silenced ones too, which come read), newest first. Read marks
+ * Telegram, silenced ones too, which come read), by day, newest first and
+ * the unread ones at the top of each. Read marks
  * and privacy mode are the inbox's (use-alerts-inbox.ts). "Ver posição"
  * (about an open position: its card on the Painel, marked read) or "Ver
  * pool" (the pool in the wizard). Alerts never execute anything. */
@@ -111,6 +112,14 @@ export function AlertsPage({
   const [showRead, setShowRead] = useState(false);
   const [noticeFilter, setNoticeFilter] = useState<"all" | "unread">("all");
   const [kind, setKind] = useState("all");
+  // Marked read on this visit: they dim where they are.
+  const [justRead, setJustRead] = useState<ReadonlySet<string>>(new Set());
+  const markNotices = (ids: readonly string[]) =>
+    setJustRead((old) => new Set([...old, ...ids]));
+  const markNotice = (n: InboxNotice) => {
+    markNotices([n.id]);
+    inbox.markNoticeRead(n);
+  };
 
   // The filter only when there is something to split; else everything.
   const splits =
@@ -158,7 +167,7 @@ export function AlertsPage({
       <AlertSymbol level={a.level} />
       <div>
         <strong>{uiText(a.title)}</strong>
-        {uiText(pool(a.pool))}
+        {pool(a.pool)}
         <p>{uiText(a.text)}</p>
       </div>
       {a.since ? (
@@ -168,12 +177,9 @@ export function AlertsPage({
       ) : (
         <span className="small-label">{uiText(timeText(a.time))}</span>
       )}
-      {uiText(view(a, () => inbox.markAlertRead(a)))}
+      {view(a, () => inbox.markAlertRead(a))}
       {!a.read && (
-        <MarkRead
-          title={uiText(a.title)}
-          onClick={() => inbox.markAlertRead(a)}
-        />
+        <MarkRead title={a.title} onClick={() => inbox.markAlertRead(a)} />
       )}
     </div>
   );
@@ -193,14 +199,14 @@ export function AlertsPage({
           </p>
         )}
       </div>
-      <span className="small-label">{uiText(dateTimeText(n.at))}</span>
-      {uiText(view(n, () => inbox.markNoticeRead(n)))}
-      {!n.read && (
-        <MarkRead
-          title={uiText(n.title)}
-          onClick={() => inbox.markNoticeRead(n)}
-        />
-      )}
+      <span
+        className="small-label alert-time"
+        title={uiText(dateTimeText(n.at))}
+      >
+        {uiText(timeText(n.at))}
+      </span>
+      {view(n, () => markNotice(n))}
+      {!n.read && <MarkRead title={n.title} onClick={() => markNotice(n)} />}
     </div>
   );
   const empty = (text: string, icon: ReactNode = <Bell size={34} />) => (
@@ -252,7 +258,15 @@ export function AlertsPage({
         )}
         <div className="alerts-actions">
           {inbox.unread > 0 && (
-            <button className="button small" onClick={inbox.markAllRead}>
+            <button
+              className="button small"
+              onClick={() => {
+                markNotices(
+                  inbox.notices.filter((n) => !n.read).map((n) => n.id),
+                );
+                inbox.markAllRead();
+              }}
+            >
               <Checks size={16} />
               {uiText(markAllText(inbox.unread))}
             </button>
@@ -266,9 +280,7 @@ export function AlertsPage({
       <div className="alerts-list">
         {liveUnread.map(liveRow)}
         {!liveUnread.length &&
-          uiText(
-            empty(liveRead.length ? "Sem alertas não lidos" : "Sem alertas"),
-          )}
+          empty(liveRead.length ? "Sem alertas não lidos" : "Sem alertas")}
       </div>
       {liveRead.length > 0 && (
         <>
@@ -291,7 +303,11 @@ export function AlertsPage({
       )}
       <div className="section-heading alerts-history-heading">
         <h3 className="alerts-section-title">{uiText("Histórico do bot")}</h3>
-        <div className="filter-tabs">
+        <div
+          className="filter-tabs"
+          role="group"
+          aria-label={uiText("Avisos do bot")}
+        >
           {(
             [
               ["all", "Todos"],
@@ -300,7 +316,9 @@ export function AlertsPage({
           ).map(([id, label]) => (
             <button
               key={id}
+              type="button"
               className={noticeFilter === id ? "active" : ""}
+              aria-pressed={noticeFilter === id}
               onClick={() => setNoticeFilter(id)}
             >
               {uiText(label)}
@@ -321,12 +339,20 @@ export function AlertsPage({
         </select>
       </div>
       <div className="alerts-list">
-        {notices.map(noticeRow)}
+        {byDay(
+          notices,
+          (n) => Date.parse(n.at),
+          (n) => !n.read || justRead.has(n.id),
+          now,
+        ).flatMap((group) => [
+          <h4 className="alerts-day" key={`day:${group.label}`}>
+            {uiText(group.label)}
+          </h4>,
+          ...group.items.map(noticeRow),
+        ])}
         {!notices.length &&
-          uiText(
-            empty(
-              noticeFilter === "unread" ? "Nada não lido" : "Sem avisos do bot",
-            ),
+          empty(
+            noticeFilter === "unread" ? "Nada não lido" : "Sem avisos do bot",
           )}
       </div>
       <div className="table-footnote">

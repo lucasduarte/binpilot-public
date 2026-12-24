@@ -32,14 +32,17 @@ export interface PackingOptions {
   tailInstructions?: TransactionInstruction[];
   estimateCompute?: boolean;
 }
-function fits(tx: Transaction, payer: PublicKey, options: PackingOptions) {
-  const candidate = new Transaction().add(
+function withTail(tx: Transaction, options: PackingOptions) {
+  if (!options.tailInstructions?.length) return tx;
+  return new Transaction().add(
     ...tx.instructions,
     ...(options.tailInstructions ?? []),
   );
+}
+function fits(tx: Transaction, payer: PublicKey, options: PackingOptions) {
   return (
     compileTransaction(
-      candidate,
+      withTail(tx, options),
       payer,
       "11111111111111111111111111111111",
       options.lookupTables,
@@ -191,7 +194,7 @@ export async function packOptimizedTransactions(
       try {
         const sim = await connection.simulateTransaction(
           compileTransaction(
-            merged,
+            withTail(merged, options),
             payer,
             PublicKey.default.toBase58(),
             options.lookupTables,
@@ -203,7 +206,13 @@ export async function packOptimizedTransactions(
           },
         );
         const used = sim.value.unitsConsumed;
-        if (!sim.value.err && used && Math.ceil((used * 11) / 10) <= maxUnits) {
+        if (
+          sim.value.err === null &&
+          used !== undefined &&
+          Number.isSafeInteger(used) &&
+          used > 0 &&
+          Math.ceil((used * 11) / 10) <= maxUnits
+        ) {
           merged.instructions[0] = ComputeBudgetProgram.setComputeUnitLimit({
             units: Math.ceil((used * 11) / 10),
           });

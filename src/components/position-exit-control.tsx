@@ -112,7 +112,22 @@ export interface ExitTriggerDraft {
    * saved side keeps its saved bin, whatever the scale now. */
   levelTpTouched?: boolean;
   levelSlTouched?: boolean;
+  /** The unit the field showed when it was typed in. */
+  levelTpUnit?: LevelContext["scale"];
+  levelSlUnit?: LevelContext["scale"];
 }
+/** "0.0012" typed as a price in US$ is no market cap: with the MC | US$
+ * switch changed since, the text is not read in the other unit. */
+export const LEVEL_UNIT_CHANGED =
+  "A unidade mudou depois que você digitou. Volte à unidade anterior ou digite o nível de novo.";
+const levelUnitChanged = (
+  enabled: boolean | undefined,
+  touched: boolean | undefined,
+  typed: LevelContext["scale"] | undefined,
+  level: LevelContext | undefined,
+) => !!enabled && !!touched && !!typed && !!level && typed !== level.scale;
+/** What is known of the exit cost when a rule is edited: the cost the
+ * monitor measured (PnL points) or, without one, the pool fee (%). */
 export type ExitCostHint = {
   exitCostPercent?: number;
   poolFeePercent?: number;
@@ -405,6 +420,21 @@ export function exitTriggerDraftConfig(
 ): ExitTriggerConfig | undefined {
   if (!exitDraftEnabled(draft)) return undefined;
   const saved = draft.levelsSaved;
+  if (
+    levelUnitChanged(
+      draft.levelTpEnabled,
+      draft.levelTpTouched,
+      draft.levelTpUnit,
+      level,
+    ) ||
+    levelUnitChanged(
+      draft.levelSlEnabled,
+      draft.levelSlTouched,
+      draft.levelSlUnit,
+      level,
+    )
+  )
+    throw new Error(LEVEL_UNIT_CHANGED);
   const levels = resolveLevels({
     takeProfit: draft.levelTpEnabled ? (draft.levelTpValue ?? "") : undefined,
     stopLoss: draft.levelSlEnabled ? (draft.levelSlValue ?? "") : undefined,
@@ -598,7 +628,7 @@ function LevelFields({
     return now !== undefined ? levelValueText(now) : (text ?? "");
   };
   const scale = level?.scale ?? value.levelsSaved?.scale ?? "mc";
-  const name = scale === "usd" ? "preço US$" : "market cap";
+  const name = scale === "usd" ? "preço USD" : "market cap";
   const now = level ? valueScaleText(level.valueNow, scale) : undefined;
   const example = scale === "usd" ? "Ex.: 0.0025" : "Ex.: 2M";
   return (
@@ -612,9 +642,7 @@ function LevelFields({
             checked={!!value.levelTpEnabled}
             onChange={(event) => change("levelTpEnabled", event.target.checked)}
           />
-          <span>
-            {uiText("Take profit por")} {name}
-          </span>
+          <span>{uiText(`Take profit por ${name}`)}</span>
         </label>
         <label htmlFor={`${id}-level-tp`}>
           {uiText("Vende em ou acima de")}
@@ -628,16 +656,34 @@ function LevelFields({
           value={shown("take-profit", value.levelTpValue, value.levelTpTouched)}
           disabled={!value.levelTpEnabled}
           onChange={(event) =>
-            patch({ levelTpValue: event.target.value, levelTpTouched: true })
+            patch({
+              levelTpValue: event.target.value,
+              levelTpTouched: true,
+              levelTpUnit: scale,
+            })
           }
         />
         {value.levelTpEnabled && (
           <TriggerDistance
-            text={levelTriggerDistance(
-              "take-profit",
-              shown("take-profit", value.levelTpValue, value.levelTpTouched),
-              level,
-            )}
+            text={
+              levelUnitChanged(
+                true,
+                value.levelTpTouched,
+                value.levelTpUnit,
+                level,
+              )
+                ? LEVEL_UNIT_CHANGED
+                : levelTriggerDistance(
+                    "take-profit",
+                    shown(
+                      "take-profit",
+                      value.levelTpValue,
+                      value.levelTpTouched,
+                    ),
+                    level,
+                    !!saved && !value.levelTpTouched,
+                  )
+            }
           />
         )}
       </div>
@@ -650,9 +696,7 @@ function LevelFields({
             checked={!!value.levelSlEnabled}
             onChange={(event) => change("levelSlEnabled", event.target.checked)}
           />
-          <span>
-            {uiText("Stop loss por")} {name}
-          </span>
+          <span>{uiText(`Stop loss por ${name}`)}</span>
         </label>
         <label htmlFor={`${id}-level-sl`}>
           {uiText("Vende em ou abaixo de")}
@@ -668,16 +712,34 @@ function LevelFields({
           value={shown("stop-loss", value.levelSlValue, value.levelSlTouched)}
           disabled={!value.levelSlEnabled}
           onChange={(event) =>
-            patch({ levelSlValue: event.target.value, levelSlTouched: true })
+            patch({
+              levelSlValue: event.target.value,
+              levelSlTouched: true,
+              levelSlUnit: scale,
+            })
           }
         />
         {value.levelSlEnabled && (
           <TriggerDistance
-            text={levelTriggerDistance(
-              "stop-loss",
-              shown("stop-loss", value.levelSlValue, value.levelSlTouched),
-              level,
-            )}
+            text={
+              levelUnitChanged(
+                true,
+                value.levelSlTouched,
+                value.levelSlUnit,
+                level,
+              )
+                ? LEVEL_UNIT_CHANGED
+                : levelTriggerDistance(
+                    "stop-loss",
+                    shown(
+                      "stop-loss",
+                      value.levelSlValue,
+                      value.levelSlTouched,
+                    ),
+                    level,
+                    !!saved && !value.levelSlTouched,
+                  )
+            }
           />
         )}
       </div>
@@ -1125,7 +1187,7 @@ export function ExitTriggerFields({
             {dollar ? (
               <p className="exit-trigger-note">
                 {uiText(
-                  "PnL medido em dólar (US$), pelo preço de referência. O PnL pelo valor realizável não vale nas pools em dólar.",
+                  "PnL medido em dólar (USD), pelo preço de referência. O PnL pelo valor realizável não vale nas pools em dólar.",
                 )}
               </p>
             ) : (

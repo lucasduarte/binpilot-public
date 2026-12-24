@@ -6,7 +6,7 @@
 
 Terminal local em português e inglês para acompanhar pools e gerenciar posições de liquidez da Meteora DLMM na Solana. O painel roda no navegador. O motor roda no seu computador e mantém as automações enquanto a aba estiver fechada.
 
-**Versão 1.1.1** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
+**Versão 1.2.0** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
 
 > [!WARNING]
 > A rede padrão é **Solana mainnet-beta**. Operações assinadas podem movimentar fundos reais. O simulador é uma tela separada. Comece explorando o scanner, confira os endereços dos tokens e use uma carteira dedicada antes de ativar qualquer estratégia. Não há garantia de execução, preço, retorno ou recuperação de fundos.
@@ -96,6 +96,9 @@ Se precisar, crie `.env.local` na raiz com **somente** as linhas que deseja conf
 | `TERMINAL_VAULT_PATH` | Caminho absoluto alternativo para o cofre criptografado |
 | `BINPILOT_STATE_DIR` | Pasta separada da chave de abertura automática no Linux |
 | `BINPILOT_ENGINE_PORT` | Porta local do motor, por padrão `3477` |
+| `BINPILOT_V1_EXECUTION` | Experimental. Com `adaptive`, o cofre local agrupa etapas de abertura e depósito quando a simulação mostra taxa menor. O padrão é `off` |
+| `BINPILOT_JITO_ADAPTIVE` | Experimental. Com `on`, reduz a gorjeta dinâmica da Jito em reshapes comuns depois de confirmações saudáveis. O padrão é `off` |
+| `BINPILOT_RESHAPE_RETRY` | Experimental. Com `on`, refaz o reshape uma vez quando o preço andou antes da confirmação. Uma tentativa recusada pode custar taxa. O padrão é `off` |
 
 Não coloque a chave privada da carteira nem a senha do cofre em `.env.local`. Se mudar uma pasta após o primeiro uso, os dados antigos continuam no local anterior. Use os mesmos caminhos absolutos no motor e no painel. O app não usa `DATABASE_URL`.
 
@@ -128,6 +131,8 @@ O Telegram pode receber informações da sua carteira e das operações. Revise 
 4. **Confira antes de clicar.** Ações rápidas podem iniciar a execução imediatamente. Uma única operação pode gerar várias transações. Observe o progresso e confira as assinaturas no histórico.
 5. **Gerencie a posição.** Use **Reshape** para redistribuir os ativos nos bins da mesma faixa. **Fast Reshape** aplica o preset salvo. Confira as consequências de usar blocos, pois cada trecho pode ser executado separadamente.
 6. **Verifique o saldo final.** Fechar uma posição e converter o saldo em SOL são resultados distintos. O **Zap Out** tenta combinar retirada e venda quando possível. Se houver etapas separadas, confirme tanto o fechamento quanto a conversão. Consulte o histórico antes de repetir uma venda, inclusive em outro aplicativo.
+
+Cada posição em SOL mostra o resultado em dólar e em SOL. Os dois podem ter sinais opostos, porque o resultado em dólar usa o preço do dia de cada aporte e retirada. Escolha **SOL** ou **USD** no card para definir como a posição conta no resumo.
 
 O PnL depende da moeda selecionada, dos preços, dos aportes, das retiradas e da reconciliação de eventos. Uma leitura pendente não equivale a lucro zero. O painel usa os fechamentos disponíveis e pode exibir cobertura parcial. A página Desempenho tem seu próprio período de apuração.
 

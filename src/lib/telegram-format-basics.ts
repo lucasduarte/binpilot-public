@@ -6,10 +6,11 @@ import {
 } from "./position-pnl-display";
 import { isMintPrefixSymbol } from "./tokens";
 import { worldOf } from "./portfolio-world";
+import { resultPnl } from "./position-unit";
 import { usdText } from "./portfolio-usd-totals";
 import { fmtQuoteAmount } from "./quote";
 import { usage } from "./telegram-commands";
-import type { Pool, Position, Strategy } from "./types";
+import type { ClosedPositionPnl, Pool, Position, Strategy } from "./types";
 
 export const TELEGRAM_MESSAGE_LIMIT = 4000;
 export const escapeHtml = (value: string) =>
@@ -138,6 +139,8 @@ export function formatSignedPercent(value: number | undefined, fixed = false) {
   return `${sign}${formatNumber(Math.abs(value), { maximumFractionDigits: 1, ...(fixed ? { minimumFractionDigits: 1 } : {}) })}%`;
 }
 const sign = (value: number) => (value > 0 ? "+" : value < 0 ? "−" : "");
+/** What a position holds now, in its own world's unit: SOL ("1.6 SOL") or US$
+ * ("$12,34"); "—" when unknown. Never a SOL figure for a dollar position. */
 export const positionValueText = (
   position: Pick<Position, "valueSol" | "valueUsd" | "quote">,
 ) =>
@@ -147,6 +150,9 @@ export const positionValueText = (
 const solCostFormat = new Intl.NumberFormat("en-US", {
   maximumSignificantDigits: 2,
 });
+/** A network cost, always in SOL, said in the dollar world's words:
+ * "0,00007 SOL (≈ $0,01)" when the SOL price (US$ per SOL, only for this
+ * conversion) is known, "0,00007 SOL" otherwise. Two significant digits, pt-BR. */
 export function solCostText(sol: number, solUsd?: number) {
   if (!Number.isFinite(sol)) return "—";
   const base = `${solCostFormat.format(Math.max(0, sol))} SOL`;
@@ -155,11 +161,11 @@ export function solCostText(sol: number, solUsd?: number) {
     : base;
 }
 /** A US$ amount typed or linked as a decimal string ("10", "25.5", "0.123456"):
- * "US$ 10.00", "US$ 25.50", and up to 6 decimals when it has them. */
+ * "$10.00", "$25.50", and up to 6 decimals when it has them. */
 export function usdAmountText(decimal: string) {
   const [whole, fraction = ""] = decimal.split(".");
   const grouped = new Intl.NumberFormat("en-US").format(Number(whole));
-  return `US$ ${grouped}.${fraction.padEnd(2, "0")}`;
+  return `$${grouped}.${fraction.padEnd(2, "0")}`;
 }
 export function formatSignedSol(value: number) {
   const abs = Math.abs(value);
@@ -176,6 +182,66 @@ export const formatSignedUsd = (value: number) =>
 
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
+/** A result in dollars: "+$12.00 (+0.8%)"; undefined without the amount. */
+export function dollarResultText(usd?: number, percent?: number) {
+  if (!finite(usd)) return undefined;
+  return `${formatSignedUsd(usd)}${finite(percent) ? ` (${formatSignedPercent(percent)})` : ""}`;
+}
+/** The dollars of a finished result after its SOL figure: " · +$5.00
+ * (+2%)"; empty when they are not known. */
+export function besideDollars(usd?: number, percent?: number) {
+  const text = dollarResultText(usd, percent);
+  return text ? ` · ${text}` : "";
+}
+/** What a realized exit (realizedExitPnl) gave in real dollars, over the
+ * dollars put in: each receipt at the SOL price of its moment. */
+export const realizedDollars = (realized: {
+  usd?: number;
+  basisUsd?: number;
+}): [usd?: number, percent?: number] => [
+  realized.usd,
+  finite(realized.usd) && finite(realized.basisUsd) && realized.basisUsd > 0
+    ? (realized.usd / realized.basisUsd) * 100
+    : undefined,
+];
+/** The dollars of a closed SOL position beside its SOL result: the real ones;
+ * with an "Entrada" applied both are over what the owner typed, so the
+ * dollars are the re-based ones too (as resultPnl does for an open one). */
+export const closedDollars = (
+  pnl: Pick<
+    ClosedPositionPnl,
+    "usd" | "usdPercent" | "usdHistorical" | "usdHistoricalPercent" | "entry"
+  >,
+): [usd?: number, percent?: number] =>
+  pnl.entry?.status === "applied"
+    ? [pnl.usd, pnl.usdPercent]
+    : [pnl.usdHistorical, pnl.usdHistoricalPercent];
+/** The result of a SOL-pool position in dollars, as the panel's "Resultado em
+ * $" says it: against the dollars put in, each deposit at the price of its
+ * day, never the SOL result at today's price. Undefined in the dollar world:
+ * its PnL is that one already. */
+export function positionDollarResult(
+  position: Pick<Position, "pnl" | "quote" | "entry">,
+) {
+  const pnl = position.pnl;
+  if (worldOf(position) === "USDC" || !pnl || pnl.status === "unavailable")
+    return undefined;
+  const real = resultPnl(position as Position);
+  return dollarResultText(real?.usd, real?.usdPercent);
+}
+/** Both results in one text: "−0.1000 SOL (−0.5%) · +$12.00 (+0.8%)".
+ * Without a SOL figure pnlText may be in dollars already: said once. */
+export function pnlBothText(
+  position: Pick<Position, "pnl" | "quote" | "entry">,
+) {
+  const dollars = finite(position.pnl?.sol)
+    ? positionDollarResult(position)
+    : undefined;
+  return `${pnlText(position)}${dollars ? ` · ${dollars}` : ""}`;
+}
+/** PnL as the panel shows it (displayedPnlPercent: SOL first, then the USD
+ * fallback), with the absolute value in the same unit:
+ * "+0.0021 SOL (+0.4%)", "+$0.60 (+0.5%)"; "—" when nothing is known. */
 export function pnlText(position: Pick<Position, "pnl" | "quote">) {
   const pnl = position.pnl;
   if (!pnl || pnl.status === "unavailable") return "—";

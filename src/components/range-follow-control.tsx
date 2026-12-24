@@ -1,5 +1,6 @@
 "use client";
 import { uiText, uiLocale } from "@/lib/i18n";
+import { countOf } from "@/lib/plural";
 import { FOLLOW_ACTIVE_STATES } from "@/lib/rule-state";
 import { useEffect, useState } from "react";
 import {
@@ -144,13 +145,15 @@ export function RangeFollowControl({
                 : running
                   ? uiText("Ativo")
                   : uiText("Pausado")}{" "}
-            · {uiText(rule.moves)}{" "}
-            {uiText("reposicionamento(s) · próximo movimento:")}{" "}
+            {uiText(
+              `· ${countOf(rule.moves, "reposicionamento", "reposicionamentos")} · próximo movimento:`,
+            )}{" "}
             {uiText(
               followCardSummary(rule, position.activeId, position.pool.binStep),
             )}{" "}
-            {uiText("· depois fica a")} {uiText(rule.gap)}{" "}
-            {uiText("bin(s) do preço")}
+            {uiText(
+              `· depois fica a ${countOf(rule.gap, "bin", "bins")} do preço`,
+            )}
           </small>
         )}
       </div>

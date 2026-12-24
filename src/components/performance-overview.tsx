@@ -5,6 +5,7 @@ import { Skeleton } from "./skeleton";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { CaretLeft, CaretRight, ShareNetwork } from "@phosphor-icons/react";
 import { cardAmount } from "@/lib/card-format";
+import { countOf } from "@/lib/plural";
 import { useCardCurrency } from "./card-currency";
 import { formatNumber } from "@/lib/display-format";
 import {
@@ -195,13 +196,11 @@ export function PerformanceOverview({
                   )}
               <small>
                 <span className="gain">
-                  {uiText(stats.wins)}
-                  {uiText("W")}
+                  {uiText(countOf(stats.wins, "ganho", "ganhos"))}
                 </span>{" "}
                 ·{" "}
                 <span className="loss">
-                  {uiText(stats.losses)}
-                  {uiText("L")}
+                  {uiText(countOf(stats.losses, "perda", "perdas"))}
                 </span>
               </small>
             </dd>
@@ -232,7 +231,7 @@ export function PerformanceOverview({
               {uiText(MONTHS[month.month])} {uiText(month.year)}
             </strong>
             <span className="pnl-calendar-unit">
-              {uiText("em")} {unit === "usd" ? uiText("US$") : uiText("SOL")}
+              {uiText(`em ${unit === "usd" ? "USD" : "SOL"}`)}
             </span>
             <button
               type="button"
@@ -410,6 +409,7 @@ export function PerformanceOverview({
             hidden={hidden}
             money={money}
             operations={operations}
+            partial={partial}
             leading={
               <>
                 <div>

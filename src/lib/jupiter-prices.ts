@@ -24,6 +24,8 @@ const pending = new Map<string, Promise<PriceResult>>();
  * neither kept nor handed to a caller that is not deferred (the TP/SL
  * monitor may ask for the same mints). */
 const deferred = new WeakSet<PriceResult>();
+// Conservative slot ceiling (~150 s at the 200 ms target), independent of
+// the request's age in wall time and the tighter exit trigger checks.
 export const MAX_PRICE_AGE_SLOTS = 750;
 
 // Jupiter blockId is a Solana slot. Compare it with the portfolio's actual RPC
@@ -181,7 +183,8 @@ export async function jupiterPrices(
       parts.push(result);
       if (!deferred.has(result)) {
         cache.set(cacheKey, {
-          until: Date.now() + (result.message ? 5000 : 20000),
+          // A slow lookup must not extend the lifetime of the observation.
+          until: Date.parse(result.updatedAt) + (result.message ? 5000 : 20000),
           result,
         });
         if (cache.size > 200) cache.delete(cache.keys().next().value!);
@@ -192,7 +195,13 @@ export async function jupiterPrices(
   }
   return {
     prices: Object.assign({}, ...parts.map((p) => p.prices)),
-    updatedAt: parts[0]?.updatedAt || new Date().toISOString(),
+    // The first page can be a fresh fetch while a later page came from
+    // cache. Never present the whole snapshot as newer than its oldest page.
+    updatedAt: parts.length
+      ? new Date(
+          Math.min(...parts.map((p) => Date.parse(p.updatedAt))),
+        ).toISOString()
+      : new Date().toISOString(),
     message: parts.find((p) => p.message)?.message,
   };
 }

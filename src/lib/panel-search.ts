@@ -1,6 +1,6 @@
 import type { AddressKind } from "./address-kind";
 
-/** The panel's "/" search (HawkFi review, package 3): what one text finds.
+/** The panel's "/" search: what one text finds.
  * The owner's own positions first (on the Painel), then where the text
  * leads: the Scanner for a token, a pool or a name; Carteiras for a
  * wallet. */

@@ -16,6 +16,9 @@
   --well: #080a0e;
   --rule: #262c37;
   --rule-strong: #384252;
+  /* What is selected (tab, toggle, row): a neutral fill, never a coloured
+     line along an edge. */
+  --selected: #2b323e;
   /* The outline of a control (field, button): about 3:1 against the
      surfaces, so the control's edge is seen, not guessed. */
   --rule-ctl: #5c677c;
@@ -506,6 +509,22 @@ small.amber {
   padding: 0 10px;
   font-size: var(--fs-13);
 }
+/* A <details> title that is a button (disclosure-summary.tsx). */
+summary.disclosure {
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+summary.disclosure::-webkit-details-marker {
+  display: none;
+}
+.disclosure-caret {
+  color: var(--muted);
+  transition: rotate 0.12s var(--ease);
+}
+details[open] > summary > .disclosure-caret {
+  rotate: 180deg;
+}
 .button.full {
   width: 100%;
   margin-top: var(--s-3);
@@ -973,15 +992,17 @@ p.error-banner {
 .filter-tabs button.active,
 .segmented button[aria-pressed="true"],
 .filter-tabs button[aria-pressed="true"] {
-  background: var(--deck-2);
+  background: var(--selected);
   color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--brass);
 }
 
 /* Tables: ~40px rows, mono numerics, quiet headers. */
 .table-scroll {
   max-width: 100%;
   overflow: auto;
+  /* What is placed absolutely in a cell (visually hidden text) belongs to
+     this scroll: it must not stretch the page below the table. */
+  position: relative;
 }
 table {
   width: 100%;
@@ -1171,7 +1192,7 @@ td .button + * {
 .empty-state.is-error > svg {
   color: var(--warn);
 }
-/* Visual pass A: one empty state everywhere (Painel, Desempenho, Salvas):
+/* One empty state everywhere (Painel, Desempenho, Salvas):
    icon, title, a line, a button, the same spacing. */
 .empty-state > svg {
   display: block;
@@ -1399,7 +1420,7 @@ td .button + * {
   margin-top: 4px;
 }
 
-/* Visual pass C: the panel's own line icons where the bot's
+/* The panel's own line icons where the bot's
    texts had emoji (panel-text.ts strips them), and a reading width for the
    longer texts so a line never runs the whole screen. */
 .with-icon {
@@ -1426,7 +1447,7 @@ small.with-icon {
   max-width: 75ch;
 }
 
-/* Visual pass D: finish. A button sinks a little under the
+/* Finish. A button sinks a little under the
    finger (none with reduced motion); titles break into even lines and
    paragraphs avoid a lone last word. */
 .button,

@@ -975,7 +975,7 @@ function markedAmounts(p: Position, prices: MarketPrices) {
 }
 
 /** USDC is "a dollar" only as far as Jupiter says so: the position stays
- * priced at the real USDC price and this is the distance (0.5%) from US$ 1
+ * priced at the real USDC price and this is the distance (0.5%) from $1
  * past which the reading carries a depeg warning. */
 export const USDC_DEPEG_TOLERANCE = 0.005;
 

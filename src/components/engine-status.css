@@ -50,6 +50,10 @@
   display: none;
   color: var(--text);
 }
+/* All well: "Ativo" is all the chip says, at any width. */
+.engine-chip.tone-info .engine-chip-short {
+  display: inline;
+}
 .engine-chip.tone-warn .engine-chip-label,
 .engine-chip.tone-warn .engine-chip-detail,
 .engine-chip.tone-warn .engine-chip-short {
@@ -75,6 +79,10 @@
     margin-right: 0;
     padding: 0 8px;
   }
+  /* The green dot says "Ativo"; any other state keeps its words. */
+  .engine-chip:not(.tone-warn, .tone-neutral) .engine-chip-short {
+    display: none;
+  }
 }
 
 /* Serviços → engine */
@@ -88,13 +96,18 @@
   align-items: center;
   gap: var(--s-2) var(--s-3);
 }
-/* Visual pass A: the facts side by side from the left, not spread over
+/* The facts side by side from the left, not spread over
    halves of a wide card. */
 .engine-facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 180px));
   gap: var(--s-2) var(--s-5);
   margin: var(--s-4) 0 var(--s-3);
+}
+@media (max-width: 640px) {
+  .engine-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .engine-facts dt {
   color: var(--quiet);

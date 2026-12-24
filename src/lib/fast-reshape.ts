@@ -74,7 +74,8 @@ export function fastReshapeBlocksRetry(
     ? { ...input, reshapeMode: "blocks" }
     : null;
 }
-export const FAST_RESHAPE_BLOCKS_KEY = "binpilot-community:fast-reshape-blocks:v1";
+export const FAST_RESHAPE_BLOCKS_KEY =
+  "binpilot-community:fast-reshape-blocks:v1";
 export const FAST_RESHAPE_BLOCKS_DAYS = 7;
 const FAST_RESHAPE_BLOCKS_MAX = 200;
 export const fastReshapeRangeKey = (

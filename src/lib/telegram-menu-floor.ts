@@ -6,7 +6,6 @@ import { NEXT_FLOOR_MIN_BINS } from "./next-floor-limits";
 import type { Screen } from "./telegram-menu";
 import type { NextFloorPreview } from "./engine-next-floor";
 
-
 const sol = (text: string) => formatSolAmount(Number(text));
 
 /** The width chips: the position's own width, its half and its quarter

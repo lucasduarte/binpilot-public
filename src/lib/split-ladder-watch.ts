@@ -17,7 +17,6 @@ import {
 import type { SplitLadderResult } from "./engine-split-ladder";
 import type { Operation, OperationInput } from "./types";
 
-
 /** The Auto Grid's defaults for the rebuild above the top (the owner's
  * experience with it): 1% above, or 3 minutes above. */
 export const SPLIT_LADDER_REBUILD = {

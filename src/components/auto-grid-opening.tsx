@@ -129,8 +129,8 @@ export function linkOpeningNotice(link: {
   legacyAcumula?: boolean;
 }) {
   const filled = link.amount
-    ? `${link.dollar ? `US$ ${link.amount}` : `${link.amount} SOL`} preenchidos (${link.notRecommended ? "valor padrão" : "a mão sugerida"}): confira e revise.`
-    : `Defina quanto ${link.dollar ? "em US$" : "SOL"} e revise.`;
+    ? `${link.dollar ? `$${link.amount}` : `${link.amount} SOL`} preenchidos (${link.notRecommended ? "valor padrão" : "a mão sugerida"}): confira e revise.`
+    : `Defina quanto ${link.dollar ? "em USD" : "SOL"} e revise.`;
   return `${link.legacyAcumula ? `${LINK_ACUMULA_NOTICE} ` : ""}${link.name} em ${link.poolName}: faixa de ${link.settings.widthPercent}%, gatilho em preço (${autoGridTriggerLabel(link.settings)}). ${link.notRecommended ? `${LINK_NOT_RECOMMENDED} ` : ""}${filled}`;
 }
 

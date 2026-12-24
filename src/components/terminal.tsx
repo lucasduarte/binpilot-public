@@ -39,6 +39,7 @@ import type { DualForm } from "@/lib/auto-grid-dual-view";
 import { useAutoGridDual } from "./auto-grid-dual-poll";
 import { usePositionOpenings } from "./use-position-openings";
 import { openingMarkFor, openingMarkOfRule } from "@/lib/position-opening";
+import { rebalancesByPosition } from "@/lib/price-chart-marks";
 import {
   DUAL_LINK_KEYS,
   dualLinkOpenedNotice,
@@ -134,6 +135,7 @@ import {
   alertTime,
   dateTime,
   LEDGER_COLUMNS,
+  revealElement,
   revealPosition,
   type DepositFields,
 } from "./terminal/terminal-helpers";
@@ -162,6 +164,11 @@ import { useOperationExecution } from "./terminal/use-operation-execution";
 import { useOperationBuild } from "./terminal/use-operation-build";
 import { useAutomationCommands } from "./terminal/use-automation-commands";
 import { usePositionEntry } from "./terminal/use-position-entry";
+import {
+  positionUnitChange,
+  useUnitChoices,
+} from "./terminal/use-position-unit";
+import { resultPnl } from "@/lib/position-unit";
 import { useConnections } from "./terminal/use-connections";
 import { usePanelAlerts } from "./terminal/use-panel-alerts";
 import { usePanelViews } from "./terminal/use-panel-views";
@@ -178,7 +185,8 @@ export default function Terminal() {
     [router],
   );
   const [hidden, setHidden] = useState(false);
-  const [positions, setPositions] = useState<Position[]>([]);
+  const [readPositions, setPositions] = useState<Position[]>([]);
+  const { positions, setChoices } = useUnitChoices(readPositions);
   // The Simulador offers the open positions' pools, one each.
   const simulatorPools = useMemo(
     () =>
@@ -224,7 +232,9 @@ export default function Terminal() {
   const [monitorClock, setMonitorClock] = useState(Date.now());
   // Cards or Tabela: the choice is remembered per browser.
   const [chosenView, setPositionView] = useState<PositionView>();
+  const [narrow, setNarrow] = useState(false);
   useEffect(() => {
+    setNarrow(window.matchMedia("(max-width: 900px)").matches);
     try {
       const stored = localStorage.getItem(POSITION_VIEW_KEY);
       if (stored !== null) setPositionView(parsePositionView(stored));
@@ -235,7 +245,7 @@ export default function Terminal() {
   // Nothing chosen yet: the overview first. Three positions or more read
   // better as a table (each row opens its card); fewer, as cards.
   const positionView: PositionView =
-    chosenView ?? defaultPositionView(positions.length);
+    chosenView ?? defaultPositionView(positions.length, narrow);
   function choosePositionView(next: PositionView) {
     setPositionView(next);
     try {
@@ -307,6 +317,8 @@ export default function Terminal() {
     address: string;
     at: number;
   }>();
+
+  const walletFocused = useCallback(() => setWalletFocus(undefined), []);
 
   const [busy, setBusy] = useState(false);
   const [executionActivity, setExecutionActivity] =
@@ -382,6 +394,7 @@ export default function Terminal() {
     rpcConfigured: false,
     storage: "SQLite",
   });
+  const [configRead, setConfigRead] = useState(false);
   // "Configurações" is a page of Sistema: the tab shown.
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("operation");
   const engine = useEngineStatus();
@@ -456,7 +469,7 @@ export default function Terminal() {
   // Nova posição lists the pools of the scanner as it always was ("Degen",
   // with the owner's filters; a search also offers what they hide), whatever
   // tab the Scanner shows: a category tab chosen there left only its pools
-  // in the wizard (owner 12/12). Its own read only while the wizard is open
+  // in the wizard. Its own read only while the wizard is open
   // on another tab; on "Degen" both lists are the same read.
   const wizardOwnSearch = wizard === "open" && scannerTab !== "degen";
   const wizardSearch = usePoolSearch(
@@ -617,6 +630,11 @@ export default function Terminal() {
       savedOpenings[position],
     );
   };
+  // The rebalances the bot made of each position, for the price charts.
+  const rebalances = useMemo(
+    () => rebalancesByPosition(operations),
+    [operations],
+  );
   const [dualMode, setDualMode] = useState(false);
   const [dualLink, setDualLink] = useState<DualLinkPreset | null>(null);
   // How the Auto Grid dual opening ended (the wizard's Execução step shows
@@ -707,7 +725,7 @@ export default function Terminal() {
     setShareOp(null);
     setShareModel(null);
     setSharePosition({
-      position: structuredClone(position),
+      position: structuredClone({ ...position, pnl: resultPnl(position) }),
       observedAt: portfolioUpdated,
     });
   }
@@ -975,11 +993,25 @@ export default function Terminal() {
       stopped = true;
     };
   }, [account?.address]);
+  // Read again when the engine answers: a panel opened while it restarted
+  // kept "RPC público" and "sem Jupiter" until the page was reloaded.
+  const engineOnline = engine.view.state === "online";
   useEffect(() => {
+    if (configRead) return;
+    let stopped = false;
     api<typeof config>("config")
-      .then(setConfig)
-      .catch((e) => setError(e.message));
-  }, []);
+      .then((value) => {
+        if (stopped) return;
+        setConfig(value);
+        setConfigRead(true);
+      })
+      .catch((e) => {
+        if (!stopped) setError(e.message);
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [configRead, engineOnline]);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => setToast(""), 6000);
@@ -1729,6 +1761,7 @@ export default function Terminal() {
     feesCard,
     filteredLedger,
     inRangeSol,
+    kindOf,
     ledgerIncomplete,
     ledgerPending,
     ledgerPeriod,
@@ -1739,7 +1772,7 @@ export default function Terminal() {
     placedNow,
     placedPnlPercent,
     pnlSummary,
-    pnlUsdBasis,
+    pnlUsd,
     recentClosed,
     showPosition,
     sortedLedger,
@@ -1781,6 +1814,15 @@ export default function Terminal() {
     usdcWorld,
     walletClosed,
     worldChoice,
+  });
+  const changeUnit = positionUnitChange({
+    account,
+    kindOf,
+    notify,
+    openDrawerEdits,
+    panelKind,
+    setChoices,
+    setError,
   });
   /** "Ver posição" of an alert: the Painel on a tab that lists the position,
    * its card shown (the Tabela opens its row; a search or filter that hides
@@ -1858,6 +1900,7 @@ export default function Terminal() {
         alertsInbox={alertsInbox}
         busy={busy}
         config={config}
+        configRead={configRead}
         engine={engine}
         group={group}
         hidden={hidden}
@@ -1915,6 +1958,7 @@ export default function Terminal() {
           applyVaultStatus={applyVaultStatus}
           bundleRpcInput={bundleRpcInput}
           config={config}
+          configRead={configRead}
           configureFastReshape={configureFastReshape}
           connectionError={connectionError}
           connectionsBase={connectionsBase}
@@ -1999,6 +2043,7 @@ export default function Terminal() {
           walletInput={walletInput}
           watchWallet={watchWallet}
           walletFocus={walletFocus}
+          onWalletFocused={walletFocused}
           watchedWallet={watchedWallet}
         />
         <BoardPage
@@ -2035,6 +2080,7 @@ export default function Terminal() {
           feesInRangeControl={feesInRangeControl}
           feesInRangeMinSol={feesInRangeMinSol}
           feesRuleOf={feesInRangeRule}
+          changeUnit={changeUnit}
           entryControl={entryControl}
           followBusy={followBusy}
           followers={followers}
@@ -2050,12 +2096,13 @@ export default function Terminal() {
           openPositionShare={openPositionShare}
           openWizard={openWizard}
           openingOf={openingOf}
+          rebalancesOf={(position) => rebalances.get(position)}
           overall={overall}
           panelKind={panelKind}
           placedNow={placedNow}
           placedPnlPercent={placedPnlPercent}
           pnlSummary={pnlSummary}
-          pnlUsdBasis={pnlUsdBasis}
+          pnlUsd={pnlUsd}
           portfolioBusy={portfolioBusy}
           portfolioLoaded={portfolioLoaded}
           portfolioUpdated={portfolioUpdated}
@@ -2152,6 +2199,8 @@ export default function Terminal() {
             onRules={() => {
               setSettingsTab("security");
               setTab("settings");
+              // The rules are the second card of the tab: land on them.
+              revealElement("alertas-operacionais");
             }}
             onUnlock={() => setWalletDialog(true)}
             vault={

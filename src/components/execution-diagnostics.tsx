@@ -1,6 +1,7 @@
 "use client";
 import { uiText } from "@/lib/i18n";
 import { formatNumber } from "@/lib/display-format";
+import { countOf } from "@/lib/plural";
 
 import { useState } from "react";
 import { RpcDiagnostics } from "./rpc-diagnostics";
@@ -12,6 +13,7 @@ import {
   filterExecutionOperations,
   compareExecutionCohorts,
   EXECUTION_ENGINE_VERSION,
+  MIN_P95_SAMPLES,
   UNVERSIONED_ENGINE,
   type ExecutionCohort,
   type ExecutionFilters,
@@ -36,6 +38,9 @@ const phaseNames = {
   sign: "Assinatura local",
   simulation: "Simulação final",
   queue: "Fila do provedor",
+  firstAccept: "Primeiro aceite do envio Jito",
+  firstAcceptJito: "Jito aceitou primeiro",
+  firstAcceptRpc: "RPC paralelo aceitou primeiro",
   send: "Resposta do envio",
   total: "Envio → confirmação da operação",
   workflow: "Zap Out completo, com swaps",
@@ -44,7 +49,10 @@ const labels: Record<string, string> = {
   unversioned: "Histórico sem versão",
   "dlmm-v2": "Execução v2",
   "dlmm-v3": "Execução v3 · tempos RPC",
+  "dlmm-v4": "Execução v4",
+  "dlmm-v5": "Execução v5",
   "jupiter-v1": "Jupiter v1",
+  "jupiter-v2": "Jupiter v2",
   open: "Abrir posição",
   add: "Adicionar",
   remove: "Retirar",
@@ -58,7 +66,12 @@ const labels: Record<string, string> = {
   burn: "Queimar poeira",
   "burn-v1": "Queima v1",
   rpc: "RPC",
-  jito: "Jito",
+  jito: "Jito · uma região",
+  "jito-multi": "Jito · multirregião",
+  "jito-rpc": "Jito + RPC · uma região",
+  "jito-multi-rpc": "Jito + RPC · multirregião",
+  "jito-rpc-unknown": "Jito + RPC · regiões sem registro",
+  "jito-unknown": "Jito · modo sem registro",
   jupiter: "Jupiter Send",
   sender: "Helius Sender",
   "jupiter-execute": "Jupiter Swap",
@@ -79,7 +92,7 @@ type Phase = Phases[keyof Phases];
 type PhaseRow = [string, Phase];
 type ComparisonRow = {
   comparison: ReturnType<typeof compareExecutionCohorts>[number];
-  key: "confirmation" | "total" | "workflow";
+  key: "firstAccept" | "confirmation" | "total" | "workflow";
 };
 const comparisonValue = (row: ComparisonRow) => row.comparison[row.key];
 /** Sortable columns of the diagnostics tables (the three-figure cells sort
@@ -91,6 +104,10 @@ const COHORT_COLUMNS = {
     first: "asc",
   },
   operations: { value: (c: ExecutionCohort) => c.operations, first: "desc" },
+  firstAccept: {
+    value: (c: ExecutionCohort) => c.phases.firstAccept.p50Ms,
+    first: "desc",
+  },
   confirmation: {
     value: (c: ExecutionCohort) => c.confirmation.p50Ms,
     first: "desc",
@@ -158,7 +175,11 @@ export function OperationTiming({ operation }: { operation: Operation }) {
           </thead>
           <tbody>
             {Object.entries(metrics.phases)
-              .filter(([key]) => key !== "workflow" || operation.input.zapOut)
+              .filter(
+                ([key, phase]) =>
+                  (key !== "workflow" || operation.input.zapOut) &&
+                  (!key.startsWith("firstAccept") || phase.samples > 0),
+              )
               .map(([key, phase]) => (
                 <tr key={key}>
                   <td>{uiText(phaseNames[key as keyof typeof phaseNames])}</td>
@@ -187,13 +208,14 @@ export function ExecutionDiagnostics({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [filters, setFilters] = useState<ExecutionFilters>({});
-  const [baseline, setBaseline] = useState("dlmm-v2");
+  const [baseline, setBaseline] = useState("dlmm-v4");
   const [current, setCurrent] = useState(EXECUTION_ENGINE_VERSION);
   const identities = operations.map(executionIdentity);
   const versions = [
     ...new Set([
       UNVERSIONED_ENGINE,
       "dlmm-v2",
+      "dlmm-v4",
       EXECUTION_ENGINE_VERSION,
       ...identities.map((item) => item.engine),
     ]),
@@ -209,9 +231,11 @@ export function ExecutionDiagnostics({
   );
   const phaseTable = useTableSort("diagnostics-phases", PHASE_COLUMNS);
   const comparisonRows: ComparisonRow[] = comparisons.flatMap((comparison) =>
-    (["confirmation", "total", "workflow"] as const)
-      .filter(
-        (key) => key !== "workflow" || comparison.current.action === "zap-out",
+    (["firstAccept", "confirmation", "total", "workflow"] as const)
+      .filter((key) =>
+        key === "firstAccept"
+          ? !!comparison.current.phases.firstAccept.samples
+          : key !== "workflow" || comparison.current.action === "zap-out",
       )
       .map((key) => ({ comparison, key })),
   );
@@ -302,6 +326,13 @@ export function ExecutionDiagnostics({
           </select>
         </label>
       </div>
+      {metrics.phases.firstAccept.samples > 0 && (
+        <p className="muted">
+          {uiText(
+            "Primeiro aceite por envio, incluindo a fila. A resposta do provedor não identifica quem incluiu a transação na rede.",
+          )}
+        </p>
+      )}
       <div className="table-wrap">
         <table>
           <thead>
@@ -310,6 +341,7 @@ export function ExecutionDiagnostics({
                 [
                   ["group", "Versão / grupo"],
                   ["operations", "Operações"],
+                  ["firstAccept", "Aceite: n · mediana · P95"],
                   ["confirmation", "Confirmação: n · mediana · P95"],
                   ["total", "Operação: n · mediana · P95"],
                   ["workflow", "Zap completo: n · mediana · P95"],
@@ -352,6 +384,7 @@ export function ExecutionDiagnostics({
                   </small>
                 </td>
                 {[
+                  cohort.phases.firstAccept,
                   cohort.confirmation,
                   cohort.phases.total,
                   cohort.phases.workflow,
@@ -373,7 +406,7 @@ export function ExecutionDiagnostics({
             ))}
             {!cohorts.length && (
               <tr>
-                <td colSpan={5}>{uiText("Sem operações.")}</td>
+                <td colSpan={6}>{uiText("Sem operações.")}</td>
               </tr>
             )}
           </tbody>
@@ -412,6 +445,10 @@ export function ExecutionDiagnostics({
               .apply(comparisonRows)
               .map(({ comparison, key }) => {
                 const value = comparison[key];
+                const sparse =
+                  value &&
+                  Math.min(value.baselineSamples, value.currentSamples) <
+                    MIN_P95_SAMPLES;
                 return (
                   <tr key={`${comparison.current.key}:${key}`}>
                     <td>
@@ -431,13 +468,25 @@ export function ExecutionDiagnostics({
                         ? uiText(
                             `${value.baselineSamples} / ${value.currentSamples}`,
                           )
-                        : "—"}
+                        : uiText("Sem base comparável")}
+                      {sparse && (
+                        <>
+                          <br />
+                          <small>
+                            {uiText(
+                              `Amostra insuficiente para P95 · mínimo de ${MIN_P95_SAMPLES} por grupo`,
+                            )}
+                          </small>
+                        </>
+                      )}
                     </td>
                     <td>
                       {value ? uiText(signedDuration(value.p50DeltaMs)) : "—"}
                     </td>
                     <td>
-                      {value ? uiText(signedDuration(value.p95DeltaMs)) : "—"}
+                      {value && !sparse
+                        ? uiText(signedDuration(value.p95DeltaMs))
+                        : "—"}
                     </td>
                   </tr>
                 );
@@ -476,7 +525,13 @@ export function ExecutionDiagnostics({
           </thead>
           <tbody>
             {phaseTable
-              .apply(Object.entries(metrics.phases))
+              .apply(
+                Object.entries(metrics.phases).filter(
+                  ([key, phase]) =>
+                    !key.startsWith("firstAccept") ||
+                    phase.samples + phase.missing > 0,
+                ),
+              )
               .map(([key, phase]) => (
                 <tr key={key}>
                   <td>{uiText(phaseNames[key as keyof typeof phaseNames])}</td>
@@ -491,8 +546,8 @@ export function ExecutionDiagnostics({
       </div>
       <p>
         {uiText(metrics.savedTransactions)} {uiText("transações agrupadas ·")}{" "}
-        {uiText(metrics.rebroadcasts)} {uiText("reenvios ·")}{" "}
-        {uiText(metrics.failedAttempts)} {uiText("falhas")}
+        {uiText(countOf(metrics.rebroadcasts, "reenvio", "reenvios"))} ·{" "}
+        {uiText(countOf(metrics.failedAttempts, "falha", "falhas"))}
       </p>
       {requested > 0 && (
         <p>

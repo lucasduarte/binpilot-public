@@ -39,6 +39,8 @@ import {
 import type { Strategy } from "@/lib/types";
 import { ConfirmRemove, removeWalletText } from "./confirm-remove";
 import { GmgnLink } from "./gmgn-link";
+import { useNarrowScreen } from "./use-narrow-screen";
+import { WalletForm, walletSaveBody } from "./wallet-form";
 import { createPoll, usePoll, type Poll } from "./shared-poll";
 import { TokenPair } from "./token-avatar";
 import {
@@ -252,7 +254,7 @@ function EventRow({
           <Star size={12} weight="fill" aria-hidden="true" />
           {event.label}
         </div>
-        {facts.length > 0 && <div className="smart-facts">{uiText(facts)}</div>}
+        {facts.length > 0 && <div className="smart-facts">{facts}</div>}
       </div>
       {opened && (
         <button
@@ -389,6 +391,10 @@ function PoolGroup({
         <div className="smart-pool-title">
           <TokenPair pool={pairOf(group.pool)} />
           <h3>{group.pool.name}</h3>
+          {/* Two pools of one pair differ by it. */}
+          <small className="smart-pool-step">
+            {uiText("bin step")} {group.pool.binStep}
+          </small>
           <PoolLinks pool={group.pool} />
         </div>
         <div className="smart-pool-stats">
@@ -438,6 +444,10 @@ function PoolGroup({
   );
 }
 
+/** Live moves a phone shows at first, and how many each "Ver mais" adds. */
+const PHONE_EVENTS = 5;
+const MORE_EVENTS = 10;
+
 export function SmartWallets({
   poll,
   hidden,
@@ -466,7 +476,12 @@ export function SmartWallets({
   }, []);
   const wallets = data?.wallets ?? [];
   /** The address is already a smart wallet: the form saves its name. */
-  const renaming = wallets.find((w) => w.address === address.trim());
+  const existing = wallets.find((w) => w.address === address.trim());
+  /** The star of the form: on here, unless the owner turns it off. */
+  const [starChoice, setStarChoice] = useState<boolean>();
+  const star = starChoice ?? true;
+  const narrow = useNarrowScreen();
+  const [shown, setShown] = useState(PHONE_EVENTS);
   async function save(body: Record<string, unknown>, done: string) {
     setSaving(true);
     setFormError("");
@@ -485,253 +500,255 @@ export function SmartWallets({
   }
   async function add(event: FormEvent) {
     event.preventDefault();
+    const asked = walletSaveBody({
+      address,
+      label,
+      star,
+      existing: existing && { smart: true },
+    });
+    if ("error" in asked) {
+      setFormError(asked.error);
+      return;
+    }
     if (
       await save(
-        {
-          command: "save",
-          address: address.trim(),
-          label: label.trim(),
-          smart: true,
-        },
-        renaming
-          ? "Nome salvo."
-          : "Smart wallet adicionada. A primeira leitura sai em até 30 s.",
+        asked.body,
+        !star
+          ? "Carteira salva em Salvas, fora de Smart."
+          : existing
+            ? "Nome salvo."
+            : "Smart wallet adicionada. A primeira leitura sai em até 30 s.",
       )
     ) {
       setAddress("");
       setLabel("");
+      setStarChoice(undefined);
     }
   }
-  const full = !renaming && wallets.length >= SMART_WALLET_LIMIT;
+  // Sliced after the pairing: a close finds its opening in the whole list.
+  const allEvents = withSmartRangeMarketCaps(data?.events ?? []);
+  const events = narrow ? allEvents.slice(0, shown) : allEvents;
+  // On a phone what they hold now comes first, then the last moves; the list
+  // of wallets and the form wait under them (with no wallet yet, they are all
+  // there is to do).
+  const poolsFirst = narrow && wallets.length > 0;
+  const walletsPanel = (
+    <div key="wallets" className="smart-wallets-top panel">
+      <header className="smart-section-head">
+        <div>
+          <h2>{uiText("Smart")}</h2>
+          <p>
+            {uiText(
+              "O engine lê as posições abertas de cada uma a cada 30 s e avisa quando abrem ou fecham.",
+            )}
+          </p>
+        </div>
+        <span className="smart-count">
+          {wallets.length}/{SMART_WALLET_LIMIT}
+        </span>
+      </header>
+      {wallets.length > 0 ? (
+        <ul className="smart-wallet-list">
+          {wallets.map((wallet) => (
+            <li key={wallet.address} className="smart-wallet-card">
+              <div className="smart-wallet-name">
+                {/* The same star as in Salvas: filled is smart; a click
+                      takes the wallet out of Smart (it stays in Salvas). */}
+                <button
+                  type="button"
+                  className="icon-button smart-star"
+                  aria-pressed="true"
+                  aria-label={uiText(`Smart wallet: ${wallet.label}`)}
+                  title={uiText(
+                    "Smart (clique para deixar de ser smart; continua em Salvas)",
+                  )}
+                  disabled={saving}
+                  onClick={() =>
+                    void save(
+                      {
+                        command: "save",
+                        address: wallet.address,
+                        label: wallet.label,
+                        smart: false,
+                      },
+                      `${wallet.label} não é mais smart.`,
+                    )
+                  }
+                >
+                  <Star size={14} weight="fill" />
+                </button>
+                <strong title={wallet.label}>{wallet.label}</strong>
+              </div>
+              <div className="smart-wallet-actions">
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={uiText(`Renomear ${wallet.label}`)}
+                  title={uiText("Renomear")}
+                  disabled={saving}
+                  onClick={() => {
+                    setAddress(wallet.address);
+                    setLabel(wallet.label);
+                    setStarChoice(undefined);
+                    setFormError("");
+                    labelInput.current?.focus();
+                  }}
+                >
+                  <PencilSimple size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={uiText(`Remover ${wallet.label}`)}
+                  aria-expanded={removing === wallet.address}
+                  title={uiText("Remover a carteira (de Smart e de Salvas)")}
+                  disabled={saving}
+                  onClick={() => setRemoving(wallet.address)}
+                >
+                  <Trash size={15} />
+                </button>
+              </div>
+              {removing === wallet.address && (
+                <ConfirmRemove
+                  text={removeWalletText(wallet.label, true)}
+                  busy={saving}
+                  onCancel={() => setRemoving("")}
+                  onConfirm={() =>
+                    void save(
+                      { command: "remove", address: wallet.address },
+                      `${wallet.label} removida.`,
+                    ).then(() => setRemoving(""))
+                  }
+                />
+              )}
+              <div className="smart-wallet-meta">
+                <a
+                  href={`https://solscan.io/account/${wallet.address}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={wallet.address}
+                >
+                  {short(wallet.address)}
+                  <ArrowSquareOut size={12} aria-hidden="true" />
+                </a>
+                <span>
+                  {!wallet.checkedAt
+                    ? uiText(READING)
+                    : uiText(
+                        `${wallet.openPositions} ${wallet.openPositions === 1 ? "posição" : "posições"}`,
+                      )}
+                </span>
+              </div>
+              <span
+                className={`smart-wallet-status ${wallet.error ? "is-error" : wallet.checkedAt ? "is-ok" : "is-wait"}`}
+                title={uiText(wallet.error)}
+              >
+                <span aria-hidden="true" />
+                {wallet.error
+                  ? uiText("Falha na última leitura")
+                  : wallet.checkedAt
+                    ? uiText(`lida ${ago(wallet.checkedAt, now)}`)
+                    : uiText("aguardando a 1ª leitura")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="smart-empty">
+          {loading && !data
+            ? uiText("Carregando…")
+            : error && !data
+              ? uiText(error)
+              : uiText(
+                  `Nenhuma smart wallet ainda. Adicione até ${SMART_WALLET_LIMIT} abaixo.`,
+                )}
+        </p>
+      )}
+      <WalletForm
+        className="smart-add"
+        address={address}
+        label={label}
+        star={star}
+        existing={existing && { smart: true }}
+        smartCount={wallets.length}
+        saving={saving}
+        labelRef={labelInput}
+        onAddress={setAddress}
+        onLabel={setLabel}
+        onStar={setStarChoice}
+        onSubmit={(e) => void add(e)}
+      />
+      {formError && (
+        <p className="field-error" role="alert">
+          {uiText(formError)}
+        </p>
+      )}
+    </div>
+  );
+  const feed = (
+    <section key="feed" className="smart-feed" aria-label={uiText("Ao vivo")}>
+      <h2>{uiText("Ao vivo")}</h2>
+      {events.length ? (
+        <ul className="panel">
+          {events.map((event) => (
+            <EventRow
+              key={event.id}
+              event={event}
+              now={now}
+              hidden={hidden}
+              onCopy={onCopy}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="smart-empty">
+          {uiText(
+            "Nenhuma abertura ou fechamento desde que as carteiras foram adicionadas. O que já estava aberto aparece em Posições abertas.",
+          )}
+        </p>
+      )}
+      {events.length < allEvents.length && (
+        <button
+          type="button"
+          className="button small"
+          onClick={() => setShown(shown + MORE_EVENTS)}
+        >
+          {uiText(`Ver mais · faltam ${allEvents.length - events.length}`)}
+        </button>
+      )}
+    </section>
+  );
+  const pools = (
+    <section
+      key="pools"
+      className="smart-pools"
+      aria-label={uiText("Posições abertas por pool")}
+    >
+      <h2>{uiText("Posições abertas por pool")}</h2>
+      {data?.pools.length ? (
+        data.pools.map((group) => (
+          <PoolGroup
+            key={group.pool.address}
+            group={group}
+            hidden={hidden}
+            onCopy={onCopy}
+            onOpenPool={onOpenPool}
+          />
+        ))
+      ) : (
+        <p className="smart-empty panel">
+          {uiText("Nenhuma posição aberta nas smart wallets.")}
+        </p>
+      )}
+    </section>
+  );
   return (
     <section className="smart-wallets" aria-label={uiText("Smart wallets")}>
-      <div className="smart-wallets-top panel">
-        <header className="smart-section-head">
-          <div>
-            <h2>{uiText("Smart")}</h2>
-            <p>
-              {uiText(
-                "O engine lê as posições abertas de cada uma a cada 30 s e avisa quando abrem ou fecham.",
-              )}
-            </p>
-          </div>
-          <span className="smart-count">
-            {uiText(wallets.length)}/{uiText(SMART_WALLET_LIMIT)}
-          </span>
-        </header>
-        {wallets.length > 0 ? (
-          <ul className="smart-wallet-list">
-            {wallets.map((wallet) => (
-              <li key={wallet.address} className="smart-wallet-card">
-                <div className="smart-wallet-name">
-                  {/* The same star as in Salvas: filled is smart; a click
-                      takes the wallet out of Smart (it stays in Salvas). */}
-                  <button
-                    type="button"
-                    className="icon-button smart-star"
-                    aria-pressed="true"
-                    aria-label={uiText(`Smart wallet: ${wallet.label}`)}
-                    title={uiText(
-                      "Smart (clique para deixar de ser smart; continua em Salvas)",
-                    )}
-                    disabled={saving}
-                    onClick={() =>
-                      void save(
-                        {
-                          command: "save",
-                          address: wallet.address,
-                          label: wallet.label,
-                          smart: false,
-                        },
-                        `${wallet.label} não é mais smart.`,
-                      )
-                    }
-                  >
-                    <Star size={14} weight="fill" />
-                  </button>
-                  <strong title={wallet.label}>
-                    {wallet.label}
-                  </strong>
-                </div>
-                <div className="smart-wallet-actions">
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={uiText(`Renomear ${wallet.label}`)}
-                    title={uiText("Renomear")}
-                    disabled={saving}
-                    onClick={() => {
-                      setAddress(wallet.address);
-                      setLabel(wallet.label);
-                      setFormError("");
-                      labelInput.current?.focus();
-                    }}
-                  >
-                    <PencilSimple size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={uiText(`Remover ${wallet.label}`)}
-                    aria-expanded={removing === wallet.address}
-                    title={uiText("Remover a carteira (de Smart e de Salvas)")}
-                    disabled={saving}
-                    onClick={() => setRemoving(wallet.address)}
-                  >
-                    <Trash size={15} />
-                  </button>
-                </div>
-                {removing === wallet.address && (
-                  <ConfirmRemove
-                    text={removeWalletText(wallet.label, true)}
-                    busy={saving}
-                    onCancel={() => setRemoving("")}
-                    onConfirm={() =>
-                      void save(
-                        { command: "remove", address: wallet.address },
-                        `${wallet.label} removida.`,
-                      ).then(() => setRemoving(""))
-                    }
-                  />
-                )}
-                <div className="smart-wallet-meta">
-                  <a
-                    href={`https://solscan.io/account/${wallet.address}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={wallet.address}
-                  >
-                    {short(wallet.address)}
-                    <ArrowSquareOut size={12} aria-hidden="true" />
-                  </a>
-                  <span>
-                    {!wallet.checkedAt
-                      ? uiText(READING)
-                      : uiText(
-                          `${wallet.openPositions} ${wallet.openPositions === 1 ? "posição" : "posições"}`,
-                        )}
-                  </span>
-                </div>
-                <span
-                  className={`smart-wallet-status ${wallet.error ? "is-error" : wallet.checkedAt ? "is-ok" : "is-wait"}`}
-                  title={uiText(wallet.error)}
-                >
-                  <span aria-hidden="true" />
-                  {wallet.error
-                    ? uiText("Falha na última leitura")
-                    : wallet.checkedAt
-                      ? uiText(`lida ${ago(wallet.checkedAt, now)}`)
-                      : uiText("aguardando a 1ª leitura")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="smart-empty">
-            {loading && !data
-              ? uiText("Carregando…")
-              : error && !data
-                ? uiText(error)
-                : uiText(
-                    `Nenhuma smart wallet ainda. Adicione até ${SMART_WALLET_LIMIT} abaixo.`,
-                  )}
-          </p>
-        )}
-        <form className="smart-add" onSubmit={(e) => void add(e)}>
-          <label>
-            {uiText("Endereço")}
-            <input
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder={uiText("Carteira Solana")}
-              spellCheck={false}
-              required
-            />
-          </label>
-          <label>
-            {uiText("Nome")}
-            <input
-              ref={labelInput}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={uiText("Ex.: Whale A")}
-              maxLength={60}
-              required
-            />
-          </label>
-          <button
-            type="submit"
-            className="button primary"
-            disabled={saving || full}
-            title={
-              full
-                ? uiText(`Limite de ${SMART_WALLET_LIMIT} smart wallets.`)
-                : undefined
-            }
-          >
-            {renaming ? (
-              <>
-                <PencilSimple size={16} aria-hidden="true" />{" "}
-                {uiText("Salvar nome")}
-              </>
-            ) : (
-              <>
-                <Plus size={16} aria-hidden="true" /> {uiText("Adicionar")}
-              </>
-            )}
-          </button>
-        </form>
-        {formError && (
-          <p className="field-error" role="alert">
-            {uiText(formError)}
-          </p>
-        )}
+      {!poolsFirst && walletsPanel}
+      <div key="columns" className="smart-columns">
+        {poolsFirst ? [pools, feed] : [feed, pools]}
       </div>
-      <div className="smart-columns">
-        <section className="smart-feed panel" aria-label={uiText("Ao vivo")}>
-          <h2>{uiText("Ao vivo")}</h2>
-          {data?.events.length ? (
-            <ul>
-              {withSmartRangeMarketCaps(data.events).map((event) => (
-                <EventRow
-                  key={event.id}
-                  event={event}
-                  now={now}
-                  hidden={hidden}
-                  onCopy={onCopy}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="smart-empty">
-              {uiText(
-                "Nenhuma abertura ou fechamento desde que as carteiras foram adicionadas. O que já estava aberto aparece em Posições abertas.",
-              )}
-            </p>
-          )}
-        </section>
-        <section
-          className="smart-pools"
-          aria-label={uiText("Posições abertas por pool")}
-        >
-          <h2>{uiText("Posições abertas por pool")}</h2>
-          {data?.pools.length ? (
-            data.pools.map((group) => (
-              <PoolGroup
-                key={group.pool.address}
-                group={group}
-                hidden={hidden}
-                onCopy={onCopy}
-                onOpenPool={onOpenPool}
-              />
-            ))
-          ) : (
-            <p className="smart-empty panel">
-              {uiText("Nenhuma posição aberta nas smart wallets.")}
-            </p>
-          )}
-        </section>
-      </div>
+      {poolsFirst && walletsPanel}
     </section>
   );
 }

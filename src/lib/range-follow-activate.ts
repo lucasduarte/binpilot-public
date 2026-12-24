@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import {
   gridSolSide,
   realRange,
@@ -1244,7 +1245,7 @@ export async function armOnEndedOpening(
           : `Nada foi movido. Move com alta de ${percentText(followThresholdPercent(armed))} acima da faixa (bin ${moveAtBin}).`,
       ...(followOutMinutes(armed) && !baseline.inRangeSince
         ? [
-            `Ou após ${followOutMinutes(armed)} min com o preço a mais de ${armed.gap} bin(s) do topo da faixa.`,
+            `Ou após ${followOutMinutes(armed)} min com o preço a mais de ${countOf(armed.gap, "bin", "bins")} do topo da faixa.`,
           ]
         : []),
     ],

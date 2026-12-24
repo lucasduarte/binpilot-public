@@ -109,6 +109,7 @@ export function dualPauseReason(message: string | undefined) {
   if (/envios pagos seguidos/.test(text)) return "envios que não entraram";
   if (/entrou só em parte/.test(text)) return "abertura incompleta";
   if (/não cabe/.test(text)) return "não cabe numa transação";
+  if (/liquidez mínima/.test(text)) return "liquidez mínima por bin";
   if (/pelo dono/.test(text)) return "por você";
   return "veja a mensagem";
 }

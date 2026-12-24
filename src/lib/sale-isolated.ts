@@ -32,21 +32,18 @@ export type SaleIsolatedConfig = {
   maxInFlight: number;
   /** Between two attempts. */
   intervalMs: number;
-  /** Below this estimated value the fixed tip is not worth it. */
+  /** Minimum sale value to justify temporary account and network fees. */
   minSol: number;
 };
 export const SALE_ISOLATED_MAX_IN_FLIGHT = 3;
-/** tx.jup.ag asks for exactly this much inside the transaction; it is paid
- * only by the sale that enters a block. */
+/** Previously embedded tip, used only to interpret historical transactions. */
 export const SALE_ISOLATED_TIP_LAMPORTS = MAX_BUILD_TIP_LAMPORTS;
-export const SALE_ISOLATED_TIPS_LAMPORTS = 2 * SALE_ISOLATED_TIP_LAMPORTS;
-/** The tips are at most 1% of what the sale brings: the first step of the
- * ladder itself tolerates 1%, and tips above that cost more than the
- * slippage the faster sale is meant to save. */
+/** Keep the configured sale eligibility floor. A tipless send can still pay
+ * network fees and the temporary account needs rent before the sale. */
 export const SALE_ISOLATED_MIN_SOL = 0.2;
 /** Sales in a row accepted for sending that expired with nothing entering
- * a block: one whole set in the air (each went out by tx.jup.ag and by our
- * own node and had about a minute). The channel is not delivering, which
+ * a block: one whole set in the air (each went out by Jupiter RPC and by our
+ * own node). The channel is not delivering, which
  * no wider slippage fixes: the ordinary path (/order + /execute, another
  * channel) takes over, with its own eleven minutes of patience ahead. */
 export const SALE_ISOLATED_EXPIRED_SALES = 3;
@@ -81,14 +78,12 @@ export const SALE_ISOLATED_CLOSE_RETRY_MS = 5 * 60_000;
 export const SALE_ISOLATED_CLOSE_REFUSAL_MS = 60_000;
 /** Attempts in a row that produced nothing for a reason that is not the
  * market (Jupiter's /build down, an answer the guard refuses, a simulation
- * that fails), or sends in a row tx.jup.ag refused: the sale goes back to
+ * that fails), or sends in a row Jupiter RPC refused: the sale goes back to
  * the ordinary path. */
 export const SALE_ISOLATED_PROVIDER_FAILURES = 3;
 /** Ended transactions a token keeps on record besides the ones in the air. */
 export const SALE_ISOLATED_TXS_KEPT = 60;
-/** Said when a protective exit triggers with the switch on: the tip is a
- * cost the owner knows of before it is paid. */
-export const SALE_ISOLATED_NOTICE = `Venda isolada ligada: até ${SALE_ISOLATED_MAX_IN_FLIGHT} tentativas de venda no ar, cada uma com a sua cotação. Gorjetas de envio: ${SALE_ISOLATED_TIP_LAMPORTS / 1e9} SOL na criação da conta temporária (paga quando ela entra no bloco, mesmo que depois nada seja vendido por este caminho) e ${SALE_ISOLATED_TIP_LAMPORTS / 1e9} SOL na venda que entrar; se a devolução dos tokens precisar ser repetida, mais ${SALE_ISOLATED_TIP_LAMPORTS / 1e9} SOL. Mais as taxas de rede. Venda estimada abaixo de ${SALE_ISOLATED_MIN_SOL} SOL segue pelo caminho comum, sem gorjeta.`;
+export const SALE_ISOLATED_NOTICE = `Venda isolada ligada. Até ${SALE_ISOLATED_MAX_IN_FLIGHT} tentativas de venda em paralelo, cada uma com sua cotação. Sem gorjeta da Jupiter. Cada transação incluída pode pagar taxa de rede, mesmo se falhar. Abaixo de ${SALE_ISOLATED_MIN_SOL} SOL, a venda segue pelo caminho comum.`;
 export function saleIsolated(
   env: Record<string, string | undefined> = process.env,
 ): SaleIsolatedConfig {
@@ -144,7 +139,7 @@ export const ordinaryAccount = (wallet: string, mint: string) =>
 /** Ladder step of the next attempt. With nothing in the air it is the step
  * the market has proven (`rung`). With attempts in the air it is one above
  * the highest of them without waiting for their result, but only up to
- * PROTECTIVE_DOUBT_CEILING_BPS (15%): tx.jup.ag does not promise protection
+ * PROTECTIVE_DOUBT_CEILING_BPS (15%): Jupiter RPC does not promise protection
  * against a sandwich, the loosest attempt in the air is the exposure, and
  * the steps above sign with almost none. Those are reached by proof that
  * the market refused the ones below, as in the serial sale. Never past the
@@ -169,7 +164,7 @@ const priorityPrice = (lamports: number, units: number) =>
   BigInt(Math.max(0, Math.floor((lamports * 1_000_000) / units)));
 const FUND_UNITS = 40_000;
 const CLOSE_UNITS = 60_000;
-/** The tip tx.jup.ag asks for, to one of its accounts (which one is
+/** A legacy plan may have a tip to one of these accounts (which one is
  * derived from the temporary account, so the same transaction is always
  * built the same way). */
 function tipInstruction(wallet: PublicKey, account: PublicKey) {
@@ -193,7 +188,7 @@ export function fundInstructions(input: {
   amount: bigint;
   rentLamports: number;
   priorityFeeLamports: number;
-  /** Goes by tx.jup.ag too: its tip is the last instruction. */
+  /** Only to reconstruct the historical instruction format. */
   tip: boolean;
 }) {
   const wallet = new PublicKey(input.wallet);
@@ -292,7 +287,7 @@ export type ParsedBuild = {
   setup: TransactionInstruction[];
   swap: TransactionInstruction;
   cleanup?: TransactionInstruction;
-  tip: TransactionInstruction;
+  tip?: TransactionInstruction;
   tables: string[];
 };
 function instruction(raw: unknown): TransactionInstruction {
@@ -371,8 +366,25 @@ export function parseBuild(
           })();
   if (list(body.otherInstructions).length)
     throw new BuildUnusable("A Jupiter devolveu instruções não previstas.");
-  if (!body.swapInstruction || !body.tipInstruction)
-    throw new BuildUnusable("A Jupiter não devolveu o swap com a gorjeta.");
+  if (!body.swapInstruction || body.tipInstruction != null)
+    throw new BuildUnusable(
+      "Swap ausente ou gorjeta não autorizada na resposta da Jupiter.",
+    );
+  // A JIT step could change its split and CU consumption after simulation.
+  if (
+    list(body.routePlan).some((step) => {
+      const info = (
+        step as { swapInfo?: { ammKey?: unknown; candidateSwaps?: unknown } }
+      )?.swapInfo;
+      return (
+        info?.ammKey === "DynamicSwap11111111111111111111111111111112" ||
+        info?.candidateSwaps != null
+      );
+    })
+  )
+    throw new BuildUnusable(
+      "Rota dinâmica não autorizada para a venda isolada.",
+    );
   let unitPrice: bigint | undefined;
   for (const ix of list(body.computeBudgetInstructions).map(instruction)) {
     const data = Buffer.from(ix.data);
@@ -407,7 +419,6 @@ export function parseBuild(
     ...(body.cleanupInstruction
       ? { cleanup: instruction(body.cleanupInstruction) }
       : {}),
-    tip: instruction(body.tipInstruction),
     tables: Object.keys((tables as object | null) ?? {}),
   };
 }
@@ -415,7 +426,7 @@ export function parseBuild(
 /** The sale's instructions with the source of the swap replaced: every
  * occurrence of the wallet's ordinary account of the mint in the swap
  * instruction (one or three, by route) becomes the temporary account. The
- * tip goes last, where the receipt reader looks for it. `units` and
+ * historical tip, if present, goes last for receipt accounting. `units` and
  * `maxPriorityLamports` set the compute budget: Jupiter's price when it
  * fits the cap, else the cap. */
 export function saleInstructions(
@@ -455,7 +466,7 @@ export function saleInstructions(
     ...build.setup,
     swap,
     ...(build.cleanup ? [build.cleanup] : []),
-    build.tip,
+    ...(build.tip ? [build.tip] : []),
   ];
 }
 export function compileIsolated(

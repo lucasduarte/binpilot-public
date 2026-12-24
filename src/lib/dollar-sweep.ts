@@ -1,3 +1,22 @@
+/** The dollar world's leftover sweep: what the automatic wallet sweep does for
+ * a token of a TOKEN-USDC pool, which the sweep into SOL never touches
+ * (wallet-sweep.ts `withDollarTokens`). It runs on the owner's own interval
+ * (`autoSweepMinutes`; zero = off) and ONLY while the dollar world's `sell`
+ * switch is on, and it sells a leftover INTO USDC, never into SOL:
+ * - a SOL-world token is never sold here (only tokens known from dollar pools
+ *   alone; a token also known from SOL pools stays with the SOL sweep);
+ * - never the token of a live dollar rule (Auto Grid), never one
+ *   the owner marked "🔒 Não vender", never one in use by an operation or
+ *   rule (the engine's sell-token checks the same again before it plans);
+ * - only a balance that sat unchanged in the wallet for a whole interval (it
+ *   may belong to an operation that has not recorded its use yet);
+ * - each sale is the engine's own sell-token (`to: "usdc"`): its quote, its
+ *   impact limit, its floor in US$, the USDC account check, the vault
+ *   signature and the receipt. Nothing is built here. A balance with no
+ *   known price is judged by that quote: under $0.10 it is dust, not sold
+ *   (`sweep`: the floor sell-token applies, after its impact limit, to this
+ *   sweep's priceless balances only).
+ * Pure decisions first, the service after them. */
 import type { NotificationEvent } from "./notify";
 import type { SellTokenRequest, SellTokenResult } from "./engine-sell-token";
 import { sweepAlwaysProtected } from "./keep-mints";
@@ -20,7 +39,7 @@ export const DOLLAR_SWEEP_FAILURE_MAX_MS = 6 * 60 * 60_000;
 export const DOLLAR_SWEEP_NOTICE_MS = 24 * 60 * 60_000;
 
 /** A balance quoted below this many US$ is dust: not sold (the swap's fees
- * would eat it). The claim sale's threshold, US$ 0.10. */
+ * would eat it). The claim sale's threshold, $0.10. */
 export const DOLLAR_SWEEP_DUST_USD = Number(CLAIM_DUST_USDC_ATOMIC) / 1e6;
 
 /** What one wallet token is, for this sweep. */
@@ -245,7 +264,7 @@ export function createDollarSweep(d: DollarSweepDependencies) {
         details: [
           `${symbol} vendido em USDC${
             result.usdcReceived !== undefined
-              ? `: recebidos US$ ${result.usdcReceived.toFixed(2)}`
+              ? `: recebidos $${result.usdcReceived.toFixed(2)}`
               : ""
           }.`,
         ],

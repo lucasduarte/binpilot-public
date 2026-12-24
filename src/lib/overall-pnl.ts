@@ -4,16 +4,13 @@
  * portfolioValueSol / portfolioTotals / blueChipClosedPnl for SOL,
  * portfolioUsdTotals / blueChipClosedUsd for the dollar world) over the
  * tab's own set (panelPositions / summaryClosed), and only ADDS the results.
- * The SOL world is converted to US$ with the panel's SOL price
- * (pnlUsdFromSol, the same rule as the PnL card), and keeps its SOL figure
- * beside it. A missing figure is never counted as zero: the sum says
+ * An open SOL position enters with its own result in dollars (position-unit.ts
+ * resultPnl, as its card says); what it is worth, its fees and the closed SOL
+ * records are converted with the panel's SOL price (pnlUsdFromSol). The SOL
+ * figure stays beside it. A missing figure is never counted as zero: the sum says
  * `partial`. Pure: no I/O, no clock. */
 import { portfolioPnl, portfolioTotals } from "./dashboard";
-import {
-  pnlUsdFromSol,
-  portfolioPnlTotals,
-  portfolioValueSol,
-} from "./portfolio-pnl-totals";
+import { pnlUsdFromSol, portfolioValueSol } from "./portfolio-pnl-totals";
 import {
   blueChipClosedUsd,
   portfolioUsdTotals,
@@ -26,6 +23,7 @@ import {
   inBlueChipEra,
 } from "./blue-chip-closed-pnl";
 import { filterClosedWorld } from "./portfolio-world";
+import { dollarResultSum, resultPnl } from "./position-unit";
 import { inRangeCard, summaryClosed } from "./panel-summary";
 import { panelPositions, panelTabId, type PanelTabId } from "./world-panel";
 import type { KindOf, PositionKind } from "./position-kind";
@@ -36,7 +34,7 @@ type ClosedRecord = ClosedUsdRecord & { key: string };
 
 /** One sum in US$ (and its SOL-world part in SOL). */
 export type OverallFigure = {
-  /** US$: SOL world × the SOL price + the dollar world. */
+  /** US$: the SOL world's in dollars + the dollar world. */
   usd: number | undefined;
   /** The SOL world's part, in SOL (undefined: no SOL figure in it). */
   sol: number | undefined;
@@ -111,6 +109,20 @@ type Cell = {
   closedCount: number;
 };
 
+/** What the open positions put in, in dollars at the price of each deposit's
+ * day; undefined unless every one with a result has it. */
+function openDepositsUsd(open: readonly Position[]) {
+  let sum = 0;
+  for (const p of open) {
+    const pnl = resultPnl(p);
+    if (typeof pnl?.usd !== "number" || !Number.isFinite(pnl.usd)) continue;
+    const usd = pnl.depositsUsd;
+    if (typeof usd !== "number" || !Number.isFinite(usd) || usd <= 0) return;
+    sum += usd;
+  }
+  return sum;
+}
+
 /** What the SOL closed records of the era put in, in US$ at the time of each
  * deposit (their own `depositsUsd`), over the very records blueChipClosedPnl
  * sums; undefined unless every one has it. */
@@ -140,17 +152,29 @@ function cell(
   if (world === "SOL") {
     const open = [...positions];
     const pnl = portfolioPnl(open, true);
-    const base = portfolioPnlTotals(open);
     const value = portfolioValueSol(open);
     const fees = portfolioTotals(open);
     const done = blueChipClosedPnl([...closed]);
-    const placedSol =
-      (pnl.sol.covered === 0 || base.covered === pnl.sol.covered) &&
-      (done.covered === 0 || done.deposits !== undefined)
-        ? (base.deposits ?? 0) + (done.deposits ?? 0)
-        : undefined;
+    // Open: the positions' own results in dollars (each deposit at the price
+    // of its day), the ones their cards show; what was put in likewise.
+    const result = dollarResultSum(open);
+    const openPlaced = openDepositsUsd(open);
+    // Without the panel's SOL price (no SOL position open), the closed base is
+    // still known: at the dollar world's SOL price, else at the closed
+    // records' own US$ deposits.
+    const closedPlaced =
+      done.covered === 0
+        ? 0
+        : done.deposits === undefined
+          ? undefined
+          : (pnlUsdFromSol(done.deposits, price ?? basePrice) ??
+            closedDepositsUsd(closed));
     return {
-      open: fromSol(pnl.sol.value, pnl.usd.value, price, !pnl.sol.complete),
+      open: {
+        usd: pnl.total === 0 ? 0 : result.value,
+        sol: pnl.sol.value,
+        partial: !result.complete || !pnl.sol.complete,
+      },
       closed:
         done.total === 0
           ? ZERO
@@ -169,17 +193,10 @@ function cell(
               sol: undefined,
               partial: !fees.feesUsd.complete,
             },
-      // Nothing put in the SOL world is 0 US$ even without a SOL price (as
-      // fromSol's 0), so an empty SOL cell never voids the base of the row.
-      // Without the panel's SOL price (no SOL position open), the base is
-      // still known: at the dollar world's SOL price, else, when only closed
-      // records put SOL in (their SOL deposits complete), at their own US$
-      // deposits.
       placed:
-        placedSol === undefined || placedSol === 0
-          ? placedSol
-          : (pnlUsdFromSol(placedSol, price ?? basePrice) ??
-            (!base.deposits ? closedDepositsUsd(closed) : undefined)),
+        openPlaced === undefined || closedPlaced === undefined
+          ? undefined
+          : openPlaced + closedPlaced,
       positions: pnl.total,
       closedCount: done.total,
     };

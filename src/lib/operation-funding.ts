@@ -22,6 +22,7 @@ import {
   unpackAccount,
   unpackMint,
 } from "@solana/spl-token";
+import { accountRent } from "./account-rent";
 import { POSITION_BIN_DATA_SIZE } from "./sdk";
 import { dlmmProgram, programId } from "./meteora";
 import type { Operation, RangeFollowRule } from "./types";
@@ -59,36 +60,6 @@ const lamports = (value: number): bigint => {
     throw new Error("Não foi possível conferir o saldo com precisão.");
   return BigInt(value);
 };
-// Rent per size is a cluster constant: one read per endpoint/size per hour.
-// Failed reads are not cached.
-const rentCache = new WeakMap<
-  Pick<Connection, "getMinimumBalanceForRentExemption">,
-  Map<number, { until: number; value: Promise<bigint> }>
->();
-function rentExemption(
-  connection: Pick<Connection, "getMinimumBalanceForRentExemption">,
-  size: number,
-) {
-  let sizes = rentCache.get(connection);
-  if (!sizes) {
-    sizes = new Map();
-    rentCache.set(connection, sizes);
-  }
-  const cached = sizes.get(size);
-  if (cached && cached.until > Date.now()) return cached.value;
-  const entry = {
-    until: Date.now() + 3600000,
-    value: connection
-      .getMinimumBalanceForRentExemption(size, "confirmed")
-      .then(lamports),
-  };
-  sizes.set(size, entry);
-  entry.value.catch(() => {
-    if (sizes!.get(size) === entry) sizes!.delete(size);
-  });
-  return entry.value;
-}
-
 /** What a block of a wide Auto Grid's rebalance may take from the wallet
  * (auto-grid-blocks.ts), read from its rule right before it is signed: the
  * liquidity the episode's earlier blocks handed back and no later one took
@@ -779,7 +750,7 @@ export async function assertDepositFunding(
   for (let offset = 0; offset < uniqueSizes.length; offset += 3)
     await Promise.all(
       uniqueSizes.slice(offset, offset + 3).map(async (size) => {
-        rents.set(size, await rentExemption(connection, size));
+        rents.set(size, BigInt(await accountRent(connection, size)));
       }),
     );
   let rent = 0n;
@@ -860,13 +831,19 @@ export async function assertDepositFunding(
         if (ix.data[0] === 2) units = BigInt(ix.data.readUInt32LE(1));
         if (ix.data[0] === 3) price = ix.data.readBigUInt64LE(1);
       }
-      const quotedPriority = (units * price + 999999n) / 1000000n;
+      const message = decodedTransactions[index].tx.message;
+      const quotedPriority =
+        message.version === 1
+          ? lamports(message.transactionConfig.priorityFee ?? 0)
+          : (units * price + 999999n) / 1000000n;
       const ceiling = lamports(op.input.priorityFeeLamports);
       if (quotedPriority > ceiling || quotedPriority > reservedFee)
         throw new Error(
           "A cotação de taxas diverge do teto aprovado. Atualize a revisão.",
         );
-      reservedFee = reservedFee - quotedPriority + ceiling;
+      // The V1 intent binds the exact total priority, even on renewal.
+      if (message.version !== 1)
+        reservedFee = reservedFee - quotedPriority + ceiling;
     }
     fees += reservedFee;
   }

@@ -64,7 +64,7 @@ export function reshapeScreen(input: {
 export const USD_ADD_CHOICES = ["5", "10", "25", "50"] as const;
 export function usdAddChoices(selected?: string) {
   return USD_ADD_CHOICES.map((amountUsd) => ({
-    label: check(selected === amountUsd, `US$ ${amountUsd}`),
+    label: check(selected === amountUsd, `$${amountUsd}`),
     amountUsd,
   }));
 }
@@ -156,7 +156,7 @@ export function addScreen(input: {
       input.blocked
         ? `Não dá para adicionar ${dollar ? "USDC" : "SOL"} agora.`
         : dollar
-          ? "Escolha a distribuição e quanto em US$ (USDC, entra abaixo do preço). O valor já abre a revisão."
+          ? "Escolha a distribuição e quanto em USD (USDC, entra abaixo do preço). O valor já abre a revisão."
           : "Escolha a distribuição e quanto SOL. O valor já abre a revisão.",
     ].join("\n"),
     keyboard: [
@@ -175,7 +175,7 @@ export function addScreen(input: {
               ...(max
                 ? [
                     button(
-                      dollar ? `Máx US$ ${max}` : `Máx ${max}`,
+                      dollar ? `Máx $${max}` : `Máx ${max}`,
                       sends(menuData.addMax(ref)),
                     ),
                   ]

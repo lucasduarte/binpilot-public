@@ -97,7 +97,7 @@ const units = (atomic: string, decimals: number) =>
 const estimateText = (sol?: string, quote?: "USDC") => {
   const value = Number(sol);
   return sol !== undefined && Number.isFinite(value) && value > 0
-    ? ` · vale ≈ ${quote === "USDC" ? `US$ ${value.toFixed(2)}` : `${value.toFixed(value >= 1 ? 2 : 4)} SOL`} (estimativa)`
+    ? ` · vale ≈ ${quote === "USDC" ? `$${value.toFixed(2)}` : `${value.toFixed(value >= 1 ? 2 : 4)} SOL`} (estimativa)`
     : "";
 };
 
@@ -209,7 +209,7 @@ export function estimateKeptSol(
   mint: string,
   amount: string,
   /** The world's output: absent/"SOL" = the value in SOL (as ever); "USDC" =
-   * the value in US$ (the token's own USD price: USDC counts as US$ 1). */
+   * the value in US$ (the token's own USD price: USDC counts as $1). */
   quote?: "SOL" | "USDC",
 ): string | undefined {
   const price = (event: LedgerEvent, of: string) => {

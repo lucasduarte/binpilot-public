@@ -17,7 +17,6 @@ import type {
 
 export type { ExitCostMeasure, PnlBasis };
 
-
 /** A quote may judge a trigger for this long after it answered. */
 export const REALIZABLE_QUOTE_MAX_AGE_MS = 10_000;
 /** Distance (percentage points) from the estimate to a trigger under which

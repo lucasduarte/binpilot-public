@@ -23,12 +23,32 @@ export async function refreshFullReshape(
   // cannot authorize another withdrawal/deposit with a different signature.
   await assertStoredReshapeAttemptsResolved(source);
   if (options.reuseFresh && canReuseFreshReshape(source)) return source;
-  const fresh = await createOperation(
+  const next = reshapeRevision(source, await rebuildReshape(source));
+  if (!(await replace("operation", source.id, source.wallet, source, next))) {
+    const latest = await get<Operation>("operation", source.id, source.wallet);
+    throw new Error(
+      latest?.cancelledAt
+        ? "Operação cancelada."
+        : "A operação mudou durante o cálculo. Atualize o histórico.",
+    );
+  }
+  return next;
+}
+
+/** Only build. The caller verifies the receipts and commits by CAS. */
+export function rebuildReshape(source: Operation) {
+  return createOperation(
     structuredClone(source.input),
     source.wallet,
     undefined,
     { persist: false, delivery: source.delivery, refreshOf: source.id },
   );
+}
+
+export function reshapeRevision(
+  source: Operation,
+  fresh: Operation,
+): Operation {
   if (
     fresh.wallet !== source.wallet ||
     fresh.network !== source.network ||
@@ -52,13 +72,5 @@ export async function refreshFullReshape(
       next.reshapePreview.snapshotSlot || 0,
       source.reshapePreview.snapshotSlot || 0,
     );
-  if (!(await replace("operation", source.id, source.wallet, source, next))) {
-    const latest = await get<Operation>("operation", source.id, source.wallet);
-    throw new Error(
-      latest?.cancelledAt
-        ? "Operação cancelada."
-        : "A operação mudou durante o cálculo. Atualize o histórico.",
-    );
-  }
   return next;
 }

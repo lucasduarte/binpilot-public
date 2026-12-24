@@ -10,6 +10,7 @@ import {
 import { FollowMonitorScheduler } from "./range-follow-monitor";
 import { type FollowReading } from "./range-follow-policy";
 import { type RebalanceNowActor, type RebalancePreview } from "./rebalance-now";
+import type { StandingRefusal } from "./follow-failure";
 import type { RangeFollowRule } from "./types";
 
 export type Job = {
@@ -52,9 +53,10 @@ export type Job = {
   /** The same build refusal in a row, nothing signed (follow-repeat.ts). */
   refusal?: RefusalStreak;
   /** Builds in a row refused by the size or the compute limit of one
-   * transaction, nothing signed (tooLargeRefused): the third pauses. Ends
-   * with the run: a look with no move due, a deferral, a landing. */
-  tooLarge?: { cause: "size" | "compute"; count: number };
+   * transaction, or by Meteora's minimum liquidity, nothing signed
+   * (tooLargeRefused): the third pauses. Ends with the run: a look with no
+   * move due, a deferral, a landing. */
+  tooLarge?: { cause: StandingRefusal; count: number; at?: number };
   /** Refusals by the value tolerance (6003) taken for a price race since
    * the last move that went out or landed (amountRefusalRaced): past
    * FOLLOW_AMOUNT_RACES_MAX they are a standing refusal. Not ended by the

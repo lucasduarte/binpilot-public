@@ -15,8 +15,29 @@ export const walletSigning = () => import("@/lib/wallet");
 export const money = (n: number | undefined) => cardAmount(n, "usd");
 export const number = (n: number, d = 2) =>
   numberFormat({ maximumFractionDigits: d }).format(n);
+/** A token amount in a dialog: thousands apart, up to 6 decimals ("37.561818",
+ * never nine raw ones), "<0.000001" for dust, the text itself when it is not
+ * a number. */
+export function tokenFigure(value: string | undefined) {
+  const n = Number(value || 0);
+  if (!Number.isFinite(n)) return value || "—";
+  if (n > 0 && n < 0.000001) return "<0.000001";
+  return number(n, 6);
+}
 export const short = (s: string) =>
   s.length > 14 ? `${s.slice(0, 5)}…${s.slice(-5)}` : s;
+/** Scrolls to an element of the page being opened, once it is there (best
+ * effort, a few tries). */
+export function revealElement(id: string) {
+  let tries = 0;
+  const look = () => {
+    const found = document.getElementById(id);
+    if (found?.offsetParent)
+      found.scrollIntoView({ block: "center", behavior: "smooth" });
+    else if (++tries < 12) setTimeout(look, 250);
+  };
+  setTimeout(look, 150);
+}
 /** "Ver a posição" of a finished opening: once the board has the card, it is
  * scrolled to the middle of the screen (best effort, a few tries). */
 export function revealPosition(address: string) {
@@ -60,8 +81,8 @@ export const actionNames: Record<string, string> = {
   reshape: "Redistribuir posição",
 };
 export const CLAIM_SALE_NAME = "Coletar + vender";
-/** The wizard's send button says what it does (owner 12/12: "Revisar" led
- * nowhere): it builds and sends at once, with no review screen; only
+/** The wizard's send button says what it does:
+ * it builds and sends at once, with no review screen; only
  * "Coletar + vender" stops at one, and keeps "Revisar venda". */
 export const sendButtonLabel = (wizard: string | null) =>
   wizard === "reposition"

@@ -39,6 +39,18 @@ const labels: Record<string, string> = {
   amountY: "Depósito Y",
   strategy: "Distribuição",
   rentEstimateSol: "Rent estimado (SOL)",
+  v1Preview: "Simulação comparativa v1",
+  v1Execution: "Agrupamento V1 pelo cofre",
+  v1RpcFanout: "Envio simultâneo por RPC",
+  v1SavingsLamports: "Economia estimada do grupo",
+  v1FeeLamports: "Taxa estimada V1 com gorjeta",
+  v1PriorityLamports: "Prioridade total V1",
+  v1Accounts: "Contas no pacote v1",
+  v1Bytes: "Tamanho v1 (bytes)",
+  v1Units: "Consumo simulado v1 (CU)",
+  v1Limit: "Limite v1 (CU)",
+  v1DataLimit: "Dados carregados v1 (limite em bytes)",
+  v1ComparedSteps: "Etapas comparadas com v1",
   tipTotalLamports: "Gorjetas totais",
   tipPerTransactionLamports: "Gorjeta por transação",
   tipMaxLamports: "Teto da gorjeta",
@@ -100,15 +112,21 @@ export function TechnicalDetails({
                 ? "••••••"
                 : typeof value === "number" && /Lamports$/.test(key)
                   ? uiText(`${lamportsToSol(value)} SOL`)
-                  : typeof value === "number"
-                    ? numberFormat({ maximumFractionDigits: 10 }).format(value)
-                    : typeof value === "boolean"
-                      ? value
-                        ? uiText("Sim")
-                        : uiText("Não")
-                      : key === "strategy" && value in strategyLabels
-                        ? uiText(strategyLabels[value as Strategy])
-                        : uiText(String(value))}
+                  : key === "v1Preview"
+                    ? value === "simulated"
+                      ? uiText("Simulado, sem envio")
+                      : uiText("Simulação indisponível")
+                    : typeof value === "number"
+                      ? numberFormat({ maximumFractionDigits: 10 }).format(
+                          value,
+                        )
+                      : typeof value === "boolean"
+                        ? value
+                          ? uiText("Sim")
+                          : uiText("Não")
+                        : key === "strategy" && value in strategyLabels
+                          ? uiText(strategyLabels[value as Strategy])
+                          : uiText(String(value))}
             </strong>
           </span>
         ))}

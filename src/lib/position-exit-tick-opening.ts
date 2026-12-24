@@ -1,3 +1,4 @@
+import { countOf } from "./plural";
 import {
   AutomationPausedError,
   KILL_SWITCH_RULE_MESSAGE,
@@ -109,7 +110,7 @@ export async function armOnEndedOpening(
           title: "TP/SL não ligou após a abertura parcial",
           details: [
             reason,
-            `${confirmedSteps} de ${op.steps.length} etapa(s) da abertura confirmada(s).`,
+            `${confirmedSteps} de ${countOf(op.steps.length, "etapa", "etapas")} da abertura com confirmação.`,
             "Se a posição foi encerrada, o TP/SL é arquivado com ela quando o fechamento for comprovado na rede.",
           ],
           subject: `${rule.position}:partial-opening:unseen:${op.id}`,
@@ -133,7 +134,7 @@ export async function armOnEndedOpening(
         title: "TP/SL não ligou após a abertura parcial",
         details: [
           reason,
-          `${confirmedSteps} de ${op.steps.length} etapa(s) da abertura confirmada(s).`,
+          `${confirmedSteps} de ${countOf(op.steps.length, "etapa", "etapas")} da abertura com confirmação.`,
         ],
         subject: `${rule.position}:partial-opening:${op.id}`,
       };
@@ -196,7 +197,7 @@ export async function armOnEndedOpening(
     details: [
       held !== undefined && requested > 0
         ? `${formatSol(held).replace(" SOL", "")} de ${formatSol(requested)} depositados (${confirmedSteps} de ${op.steps.length} etapas da abertura).`
-        : `${confirmedSteps} de ${op.steps.length} etapa(s) da abertura confirmada(s).`,
+        : `${confirmedSteps} de ${countOf(op.steps.length, "etapa", "etapas")} da abertura com confirmação.`,
       `Regra: ${exitTriggersText(rule.config)}.`,
       `Começa a avaliar em ${ENDED_OPENING_GRACE_MS / 1000} s. Se o PnL já estiver além de um limite, a posição é encerrada e vendida; para evitar, pause o TP/SL agora.`,
     ],

@@ -38,7 +38,7 @@ export function feesOverTvl(pool: Pick<Pool, "fees24h" | "tvl">) {
     : undefined;
 }
 
-/** The line before "Revisar" (HawkFi review, package 1): how the deposit
+/** The line before "Revisar": how the deposit
  * splits, how many bins, what the pool paid its LPs in 24 h, and a link
  * that runs this strategy in the Simulador (a new browser tab). Read only:
  * the review stays the same. */

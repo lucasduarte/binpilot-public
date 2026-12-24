@@ -1,5 +1,7 @@
 import Decimal from "decimal.js";
 import { isComputeLimitError } from "./compute-limit";
+import { dlmmError } from "./dlmm-error";
+import { MinimumLiquidityError } from "./dlmm-minimum-liquidity";
 import { InsufficientOperationFunds } from "./operation-funding";
 import { lamportRefusal } from "./protective-priority";
 import type { Quote } from "./quote";
@@ -15,6 +17,10 @@ import { SimulationRejected } from "./transaction-rpc";
  *   size on the next build: confirmed quietly and the rule paused on the
  *   third refusal in a row, with one notice of what to do (range-follow
  *   tooLargeRefused).
+ * - "below-minimum": some bin would hold less than Meteora's minimum
+ *   liquidity (6068), by the plan's own check or by the simulation. What the
+ *   position holds is split over too many bins: confirmed and paused like
+ *   the one above, unless part of the rebalance is already on chain.
  * - "account-missing": an account the move uses is not initialized
  *   (Anchor's AccountNotInitialized, 3012), e.g. a node still behind the
  *   creation of a bin array. Retried in the episode.
@@ -24,6 +30,7 @@ import { SimulationRejected } from "./transaction-rpc";
  *   it needs and how much there is. */
 export type FollowFailure =
   | { kind: "too-large"; cause: "size" | "compute" }
+  | { kind: "below-minimum" }
   | { kind: "account-missing" }
   | {
       kind: "sol-short";
@@ -42,6 +49,25 @@ const SOL_SHORT =
 const TRANSFER_SHORT = /insufficient lamports (\d+), need (\d+)/;
 const FUNDS_SHORT = /exigem ([\d.]+) SOL; disponível ([\d.]+) SOL/;
 
+/** Why the same move is refused at every build: its size, its compute, or a
+ * bin under the minimum liquidity. */
+export type StandingRefusal = "size" | "compute" | "minimum";
+/** Refusals for the minimum liquidity count together only when each comes
+ * within this of the one before: the price may clear it meanwhile. */
+export const BELOW_MINIMUM_RUN_MS = 10 * 60_000;
+/** Meteora's 6068 in the owner's words. */
+export const BELOW_MINIMUM =
+  "pelo menos um bin ficaria abaixo da liquidez mínima da Meteora (erro 6068)";
+function belowMinimum(error: unknown) {
+  for (let depth = 0; error instanceof Error && depth < 5; depth++) {
+    if (error instanceof MinimumLiquidityError) return true;
+    if (error instanceof SimulationRejected && dlmmError(error.message, 6068))
+      return true;
+    error = error.cause;
+  }
+  return false;
+}
+
 const textOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error ?? "");
 const solLamports = (sol: string) => {
@@ -56,6 +82,7 @@ export function classifyFollowFailure(
   error: unknown,
 ): FollowFailure | undefined {
   if (!(error instanceof Error)) return undefined;
+  if (belowMinimum(error)) return { kind: "below-minimum" };
   const text = textOf(error);
   const logs =
     error instanceof SimulationRejected && Array.isArray(error.logs)

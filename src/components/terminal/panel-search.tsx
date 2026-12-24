@@ -21,7 +21,7 @@ type SearchPosition = Parameters<typeof searchHits>[1][number];
 
 const LIST_ID = "panel-search-list";
 
-/** "Buscar" in the header (HawkFi review, package 3): one field for a
+/** "Buscar" in the header: one field for a
  * token, a pool, a position or a wallet. "/" opens it from anywhere but a
  * field; "Colar" reads the clipboard. The owner's positions open on the
  * Painel; a token or a pool on the Scanner; a wallet in Carteiras. */

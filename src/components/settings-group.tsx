@@ -98,6 +98,7 @@ export function SettingsSectionLink(section: SettingsSection) {
 /** A block of a settings tab, always open: a title, what it is set to now
  * (`status`) and its fields. `wide`: takes the whole row. */
 export function SettingsCard({
+  id,
   title,
   status,
   wide,
@@ -105,6 +106,8 @@ export function SettingsCard({
   actions,
   children,
 }: {
+  /** Where a link from another page lands. */
+  id?: string;
   title: ReactNode;
   status?: ReactNode;
   wide?: boolean;
@@ -115,6 +118,7 @@ export function SettingsCard({
 }) {
   return (
     <section
+      id={id}
       className={`settings-card${wide ? " wide" : ""}${className ? ` ${className}` : ""}`}
     >
       <header className="settings-card-head">
@@ -252,7 +256,9 @@ export function SettingsGroup({
         hidden={!active}
       >
         <div className="settings-cards">{children}</div>
-        <div className="settings-savebar">
+        <div
+          className={`settings-savebar${dirty || saving || result ? " is-live" : ""}`}
+        >
           <span className="settings-savebar-text">
             {result ? (
               <span
@@ -271,7 +277,7 @@ export function SettingsGroup({
           </span>
           <button
             type="button"
-            className="button primary"
+            className={dirty || saving ? "button primary" : "button"}
             aria-busy={saving}
             disabled={saving}
             onClick={() => void save()}
