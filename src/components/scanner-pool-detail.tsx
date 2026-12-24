@@ -38,6 +38,7 @@ import {
   riskStatusText,
   type ScannerPoolData,
 } from "./scanner-pool-sections";
+import { SENTIMENT_SOURCE_ENDED } from "@/lib/sentiment-source";
 
 const trendMark = { up: "▲", down: "▼", steady: "▬" } as const;
 const shareText = (value?: number) =>
@@ -345,12 +346,14 @@ export function ScannerPoolDetail({
             {risks[token.mint]?.message && (
               <small>{uiText(risks[token.mint].message)}</small>
             )}
-            <SentimentControl
-              token={token}
-              network={network}
-              report={data.sentiments[token.mint]}
-              onSentiment={data.onSentiment}
-            />
+            {!SENTIMENT_SOURCE_ENDED && (
+              <SentimentControl
+                token={token}
+                network={network}
+                report={data.sentiments[token.mint]}
+                onSentiment={data.onSentiment}
+              />
+            )}
           </div>
         ))}
       </section>

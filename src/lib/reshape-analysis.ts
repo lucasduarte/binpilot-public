@@ -1,3 +1,4 @@
+import { inEnglish, type Language } from "./i18n";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -540,6 +541,8 @@ export type ReshapeAnalysisDeps = {
   /** The advisor's dry run; undefined when it has nothing to say. */
   advisor: () => Promise<readonly TriggerAdviceCheck[] | undefined>;
   claude: ClaudeRunner;
+  /** The language of the panel that asked: the answer comes in it. */
+  language?: Language;
   log: (message: string) => void;
   now?: () => number;
 };
@@ -641,7 +644,10 @@ async function runAnalysis(
         "Sem posições nem reshapes recentes para analisar. Abra o painel na página inicial para ler as posições e tente de novo.",
       );
     const text = await deps.claude({
-      system: RESHAPE_SYSTEM_PROMPT,
+      system:
+        deps.language === "en"
+          ? inEnglish(RESHAPE_SYSTEM_PROMPT)
+          : RESHAPE_SYSTEM_PROMPT,
       prompt: reshapePrompt(data),
       timeoutMs: CLAUDE_TIMEOUT_MS,
     });

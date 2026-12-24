@@ -1,6 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { createHash } from "node:crypto";
 import { runtimeSettings } from "./runtime-config";
+import { SENTIMENT_SOURCE_ENDED } from "./sentiment-source";
 import { JsonReadCache } from "./read-json";
 export interface SentimentPost {
   id: string;
@@ -212,6 +213,7 @@ const cache = new JsonReadCache(async <T>(id: string) => {
   }
 });
 export async function tokenSentiment(mint: string, symbol: string) {
+  if (SENTIMENT_SOURCE_ENDED) throw new Error(SENTIMENT_SOURCE_ENDED);
   new PublicKey(mint);
   if (!/^[A-Za-z0-9_]{1,24}$/.test(symbol))
     throw new Error("Ticker inválido para busca. Use letras e números.");

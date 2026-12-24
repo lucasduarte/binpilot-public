@@ -6,7 +6,7 @@
 
 Terminal local em português e inglês para acompanhar pools e gerenciar posições de liquidez da Meteora DLMM na Solana. O painel roda no navegador. O motor roda no seu computador e mantém as automações enquanto a aba estiver fechada.
 
-**Versão 1.2.0** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
+**Versão 1.2.1** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
 
 > [!WARNING]
 > A rede padrão é **Solana mainnet-beta**. Operações assinadas podem movimentar fundos reais. O simulador é uma tela separada. Comece explorando o scanner, confira os endereços dos tokens e use uma carteira dedicada antes de ativar qualquer estratégia. Não há garantia de execução, preço, retorno ou recuperação de fundos.
@@ -77,7 +77,6 @@ Abra [Configurações](http://127.0.0.1:3000/configuracoes) e procure **RPC, Jup
 | RPC Solana | O RPC público permite iniciar. Para uso frequente, defina um endpoint próprio da rede correta e acompanhe sua cota. |
 | Jupiter | Configure sua chave para os recursos que exigem preços, cotações, swaps e acompanhamento de PnL. Algumas leituras dependem do modo de carteira e da sessão. |
 | Solana Tracker | Métricas complementares do scanner, incluindo concentração e bundles quando disponíveis. |
-| TwitterAPI.io | Busca de menções e sentimento por token, acionada pelo usuário. |
 | Telegram, Discord e webhook | Alertas opcionais. As opções de comando do Telegram exigem pareamento separado. |
 | Claude Code | Opcional em **Desempenho**. A análise manual de reshapes usa o CLI instalado e autenticado na máquina. Ao solicitá-la, métricas de posições e redistribuições são enviadas ao serviço. |
 
@@ -91,7 +90,6 @@ Se precisar, crie `.env.local` na raiz com **somente** as linhas que deseja conf
 | `SOLANA_RPC_URL` | URL do seu RPC Solana |
 | `JUPITER_API_KEY` | Chave da Jupiter |
 | `SOLANA_TRACKER_API_KEY` | Chave do Solana Tracker |
-| `TWITTERAPI_IO_KEY` | Chave do TwitterAPI.io |
 | `TERMINAL_DATA_DIR` | Pasta do SQLite, configurações, controle e logs. O padrão é `data/` na pasta do projeto |
 | `TERMINAL_VAULT_PATH` | Caminho absoluto alternativo para o cofre criptografado |
 | `BINPILOT_STATE_DIR` | Pasta separada da chave de abertura automática no Linux |

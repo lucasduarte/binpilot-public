@@ -1,3 +1,4 @@
+import { currentLanguage } from "./i18n";
 import { logSwallowed } from "./diagnostic-log";
 import { readEntryAmount } from "./position-entry";
 import { saveEntry } from "./telegram-bot-menu-entry";
@@ -417,7 +418,11 @@ export function createBotWizard(bot: BotContext) {
         prompt.currency === "usd" ? "Valor em USD" : "Valor em SOL";
       if ("error" in read)
         return wrong(
-          `${escapeHtml(read.error)} Ex.: <code>${prompt.currency === "usd" ? "2000" : "12,5"}</code>, <code>2.000</code> ou <code>2.000,50</code>.`,
+          `${escapeHtml(read.error)} ${
+            currentLanguage() === "en"
+              ? `E.g.: <code>${prompt.currency === "usd" ? "2000" : "12.5"}</code> or <code>2,000.50</code>.`
+              : `Ex.: <code>${prompt.currency === "usd" ? "2000" : "12,5"}</code>, <code>2.000</code> ou <code>2.000,50</code>.`
+          }`,
           placeholder,
         );
       const { amount } = read;

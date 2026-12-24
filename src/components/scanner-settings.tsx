@@ -55,6 +55,7 @@ function Stepper({
   );
 }
 type RangeKey = (typeof RANGES)[number][1 | 2] | "minVolume1h" | "minOrganic";
+import { SENTIMENT_SOURCE_ENDED } from "@/lib/sentiment-source";
 import { volumeWindowLabel } from "@/lib/pool-volume";
 import { POOL_QUALITY } from "@/lib/pool-quality";
 import type { IntegrationSettings } from "@/lib/types";
@@ -380,27 +381,33 @@ export function ScannerSettings() {
         onSubmit={(e) => e.preventDefault()}
       >
         <div className="scanner-api-key">
-          <label>
-            {uiText("Chave twitterapi.io ·")}{" "}
-            {status?.twitterConfigured
-              ? uiText("configurada")
-              : uiText("não configurada")}
-            <input
-              type="password"
-              autoComplete="off"
-              value={twitter}
-              onChange={(e) => setTwitter(e.target.value)}
-              placeholder={uiText("Cole para alterar")}
-            />
-          </label>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={removeTwitter}
-              onChange={(e) => setRemoveTwitter(e.target.checked)}
-            />{" "}
-            {uiText("Remover chave Twitter")}
-          </label>
+          {SENTIMENT_SOURCE_ENDED ? (
+            <p>{uiText(SENTIMENT_SOURCE_ENDED)}</p>
+          ) : (
+            <label>
+              {uiText("Chave twitterapi.io ·")}{" "}
+              {status?.twitterConfigured
+                ? uiText("configurada")
+                : uiText("não configurada")}
+              <input
+                type="password"
+                autoComplete="off"
+                value={twitter}
+                onChange={(e) => setTwitter(e.target.value)}
+                placeholder={uiText("Cole para alterar")}
+              />
+            </label>
+          )}
+          {(!SENTIMENT_SOURCE_ENDED || status?.twitterConfigured) && (
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={removeTwitter}
+                onChange={(e) => setRemoveTwitter(e.target.checked)}
+              />{" "}
+              {uiText("Remover chave Twitter")}
+            </label>
+          )}
         </div>
         <div className="scanner-api-key">
           <label>

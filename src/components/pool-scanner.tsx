@@ -20,6 +20,7 @@ import {
   type TokenRisk,
 } from "@/lib/scanner-filters";
 import type { TokenSentiment } from "@/lib/token-sentiment";
+import { SENTIMENT_SOURCE_ENDED } from "@/lib/sentiment-source";
 import {
   ArrowClockwise,
   ArrowSquareOut,
@@ -338,12 +339,14 @@ export function ScannerPoolCard({
             {risks[token.mint]?.message && (
               <small>{uiText(risks[token.mint].message)}</small>
             )}
-            <SentimentControl
-              token={token}
-              network={network}
-              report={data.sentiments[token.mint]}
-              onSentiment={data.onSentiment}
-            />
+            {!SENTIMENT_SOURCE_ENDED && (
+              <SentimentControl
+                token={token}
+                network={network}
+                report={data.sentiments[token.mint]}
+                onSentiment={data.onSentiment}
+              />
+            )}
           </div>
         ))}
         <div className="scan-card-links">

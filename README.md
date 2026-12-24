@@ -6,7 +6,7 @@
 
 Run a local terminal for Meteora DLMM liquidity positions on Solana. Scan pools, compare strategies, manage positions and track realized and unrealized PnL. The browser displays the dashboard. A separate engine runs on your computer, so enabled automations can keep working when the tab is closed.
 
-**v1.2.0** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
+**v1.2.1** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
 
 > [!WARNING]
 > The default network is **Solana mainnet-beta**. Signing a transaction can move real funds. Start with the scanner and the separate simulator. Verify token addresses and use a dedicated wallet before enabling a strategy. Execution, fill prices, returns and recovery are never guaranteed.
@@ -84,7 +84,6 @@ Open [Settings](http://127.0.0.1:3000/settings). Changing protected credentials 
 | Solana RPC | The public endpoint is available initially. For frequent use, configure a dedicated endpoint on the intended network and monitor its quota. |
 | Jupiter | Prices, quotes and supported swap routes. Availability depends on the API key, wallet mode and session. |
 | Solana Tracker | Additional scanner data, including holder concentration and bundles where available. |
-| TwitterAPI.io | On-demand searches for token mentions and sentiment. |
 | Telegram, Discord and webhook | Optional alerts. Telegram commands require separate pairing. |
 | Claude Code | Optional manual reshape analysis from Performance. Review what you share before using an authenticated local CLI. |
 
@@ -98,7 +97,6 @@ Create `.env.local` only if needed. Use one `NAME=value` per line and restart th
 | `SOLANA_RPC_URL` | Solana RPC endpoint. |
 | `JUPITER_API_KEY` | Jupiter API key. |
 | `SOLANA_TRACKER_API_KEY` | Solana Tracker key. |
-| `TWITTERAPI_IO_KEY` | TwitterAPI.io key. |
 | `TERMINAL_DATA_DIR` | SQLite, settings, engine control and logs. Defaults to `data/` in the project folder. |
 | `TERMINAL_VAULT_PATH` | Optional absolute path for the encrypted vault. |
 | `BINPILOT_STATE_DIR` | Separate directory for Linux automatic unlock state. |

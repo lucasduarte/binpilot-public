@@ -1,5 +1,5 @@
 "use client";
-import { uiText, uiLocale } from "@/lib/i18n";
+import { currentLanguage, uiText, uiLocale } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Sparkle } from "@phosphor-icons/react";
 import { api } from "@/lib/terminal-api";
@@ -81,7 +81,9 @@ export function ReshapeAnalysisPanel({ hidden }: { hidden: boolean }) {
     setStarting(true);
     setError("");
     try {
-      const view = await api<View>("reshape-analysis", {});
+      const view = await api<View>("reshape-analysis", {
+        language: currentLanguage(),
+      });
       setRecord(view.record);
       setNow(Date.now());
     } catch (e) {

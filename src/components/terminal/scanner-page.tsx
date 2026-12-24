@@ -4,6 +4,7 @@ import { PoolScanner } from "../pool-scanner";
 import type { Action, Pool, Position } from "@/lib/types";
 import type { useScannerViewState } from "../scanner-view-state";
 import type { TokenSentiment } from "@/lib/token-sentiment";
+import { SENTIMENT_SOURCE_ENDED } from "@/lib/sentiment-source";
 import type { Dispatch, SetStateAction } from "react";
 import type { TerminalTab } from "@/lib/terminal-routes";
 import type { ScannerTab } from "@/lib/scanner-categories";
@@ -129,7 +130,9 @@ export function ScannerPage({
           }
         />
       )}
-      {tab === "scanner" && <SentimentPanel reports={sentimentReports} />}
+      {tab === "scanner" && !SENTIMENT_SOURCE_ENDED && (
+        <SentimentPanel reports={sentimentReports} />
+      )}
     </>
   );
 }

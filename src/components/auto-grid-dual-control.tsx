@@ -1,5 +1,5 @@
 "use client";
-import { uiText } from "@/lib/i18n";
+import { currentLanguage, uiText } from "@/lib/i18n";
 import { countOf } from "@/lib/plural";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -589,7 +589,9 @@ export function AutoGridDualControl({
           disabled={busy || rule.state === "moving"}
           onClick={() => setEnding(!ending)}
         >
-          <Stop size={16} aria-hidden="true" /> {uiText("Encerrar")}
+          <Stop size={16} aria-hidden="true" />{" "}
+          {/* Ends the rule; the position stays open. "Close" is for positions. */}
+          {currentLanguage() === "en" ? "End" : "Encerrar"}
         </button>
       </div>
       <div

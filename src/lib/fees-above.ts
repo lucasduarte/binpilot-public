@@ -1489,7 +1489,7 @@ export function createFeesAbove(d: FeesAboveDependencies) {
           ? `${what} não chegou a ser enviada`
           : op.steps.find((step) => step.error)?.error ||
             op.recovery?.message ||
-            `a transação d${what.slice(1)} não confirmou`;
+            `a transação d${what} não confirmou`;
     if (!op.cancelledAt && op.status !== "cancelled") {
       await Promise.resolve(
         d.cancel(op.id, rule.wallet, (current) => !working(current)),

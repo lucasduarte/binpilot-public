@@ -907,11 +907,17 @@ async function handlePOST(request: NextRequest, context: Context) {
     // "Analisar com Claude": starts the reshape analysis in the background
     // (read-only: it never signs, sends or changes a rule).
     if (path[0] === "reshape-analysis" && path.length === 1) {
-      z.object({}).strict().parse(body);
+      const { language } = z
+        .object({ language: z.enum(["en", "pt-BR"]).optional() })
+        .strict()
+        .parse(body);
       const { startReshapeAnalysis } = await import("@/lib/reshape-analysis");
       const { reshapeAnalysisDeps } = await import("@/lib/reshape-analysis-io");
       return json({
-        record: await startReshapeAnalysis(wallet, reshapeAnalysisDeps()),
+        record: await startReshapeAnalysis(wallet, {
+          ...reshapeAnalysisDeps(),
+          language,
+        }),
       });
     }
     const args: PostArgs = { request, path, body, wallet };
