@@ -9,8 +9,9 @@ Run a local terminal for Meteora DLMM liquidity positions on Solana. Scan pools,
 **v1.2.2** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
 
 <!-- demo:start -->
-<p align="center"><a href="docs/media/en-demo.mp4"><img src="docs/media/en-demo.webp" alt="Animated tour of BinPilot: scanner, opening a position, position card, Auto Grid, results and simulator" width="100%"></a></p>
-<p align="center"><a href="docs/media/en-demo.mp4"><b>Watch the full video (1 minute, no sound)</b></a><br><sub>All tokens, wallets, prices and results in the video and in the screenshots are made up.</sub></p>
+https://github.com/user-attachments/assets/17fb48ef-ddd2-4653-8ac8-ccfa452c79b0
+
+<p align="center"><sub>One-minute tour, no sound. All tokens, wallets, prices and results in the video and in the screenshots are made up.</sub></p>
 <!-- demo:end -->
 
 > [!WARNING]

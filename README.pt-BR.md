@@ -9,8 +9,9 @@ Terminal local em português e inglês para acompanhar pools e gerenciar posiç�
 **Versão 1.2.2** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
 
 <!-- demo:start -->
-<p align="center"><a href="docs/media/pt-demo.mp4"><img src="docs/media/pt-demo.webp" alt="Passeio animado pelo BinPilot: scanner, abertura de posição, card da posição, Auto Grid, resultados e simulador" width="100%"></a></p>
-<p align="center"><a href="docs/media/pt-demo.mp4"><b>Assistir ao vídeo completo (1 minuto, sem som)</b></a><br><sub>Todos os tokens, carteiras, preços e resultados do vídeo e das telas são fictícios.</sub></p>
+https://github.com/user-attachments/assets/406d3463-5d3a-4d7e-9bda-02b2a9468f6e
+
+<p align="center"><sub>Passeio de um minuto, sem som. Todos os tokens, carteiras, preços e resultados do vídeo e das telas são fictícios.</sub></p>
 <!-- demo:end -->
 
 > [!WARNING]
