@@ -7,7 +7,7 @@ import {
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
 } from "@phosphor-icons/react";
-import { spreadLabels, tickTexts, timeAxis } from "@/lib/chart-axis";
+import { fitTimes, spreadLabels, tickTexts, timeAxis } from "@/lib/chart-axis";
 import { compactUsd } from "@/lib/display-format";
 import type { PoolMarketCap } from "@/lib/market-cap-scale";
 import { countOf } from "@/lib/plural";
@@ -531,20 +531,17 @@ export function PriceChartSvg({
             className={tag.className}
           />
         ))}
-        {axis.map((tick) => {
-          const half = (tick.label.length * LETTER) / 2;
-          return (
-            <text
-              key={tick.t}
-              className="price-chart-time"
-              x={Math.min(W - half, Math.max(half, x(tick.t)))}
-              y={H - 6}
-              textAnchor="middle"
-            >
-              {tick.label}
-            </text>
-          );
-        })}
+        {fitTimes(axis, x, LETTER, W).map((tick) => (
+          <text
+            key={tick.t}
+            className="price-chart-time"
+            x={tick.x}
+            y={H - 6}
+            textAnchor="middle"
+          >
+            {tick.label}
+          </text>
+        ))}
         {hover && shown && (
           <g className="price-chart-cross">
             <line

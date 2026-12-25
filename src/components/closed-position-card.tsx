@@ -1,5 +1,5 @@
 "use client";
-import { uiText } from "@/lib/i18n";
+import { currentLanguage, uiText } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import {
   ArrowSquareOut,
@@ -32,7 +32,8 @@ export function storedSymbol(mint: string, value: unknown) {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-/** "08/10 02:31" (local time); the year is added outside the current one. */
+/** "08/10 02:31" (local time), "10/08 02:31" in English; the year is added
+ * outside the current one. */
 export function closedDate(value?: string, now = new Date()) {
   const date = value ? new Date(value) : undefined;
   if (!date || !Number.isFinite(date.getTime())) return undefined;
@@ -40,7 +41,9 @@ export function closedDate(value?: string, now = new Date()) {
     date.getFullYear() === now.getFullYear()
       ? ""
       : `/${String(date.getFullYear()).slice(-2)}`;
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}${year} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const day = [pad(date.getDate()), pad(date.getMonth() + 1)];
+  if (currentLanguage() === "en") day.reverse();
+  return `${day.join("/")}${year} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 /** "21 h 59 min", "3 d 4 h", "47 min". */
 export function closedDuration(openedAt?: string, closedAt?: string) {
@@ -246,7 +249,7 @@ export function ClosedPositionCard({
               {opened && (
                 <>
                   <span className="closed-card-nowrap">
-                    {uiText("Aberta")}{" "}
+                    {currentLanguage() === "en" ? "Opened" : "Aberta"}{" "}
                     <time dateTime={pnl?.openedAt}>{uiText(opened)}</time>
                   </span>
                   <span aria-hidden="true"> → </span>

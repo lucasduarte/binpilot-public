@@ -202,7 +202,9 @@ export function PanelSearch({
                   >
                     <Icon size={16} aria-hidden="true" />
                     <span>
-                      <strong>{hit.label}</strong>
+                      <strong>
+                        {hit.kind === "scanner" ? uiText(hit.label) : hit.label}
+                      </strong>
                       <small>{uiText(hit.detail)}</small>
                     </span>
                   </li>

@@ -6,7 +6,7 @@
 
 Terminal local em português e inglês para acompanhar pools e gerenciar posições de liquidez da Meteora DLMM na Solana. O painel roda no navegador. O motor roda no seu computador e mantém as automações enquanto a aba estiver fechada.
 
-**Versão 1.2.2** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
+**Versão 1.2.3** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
 
 <!-- demo:start -->
 https://github.com/user-attachments/assets/406d3463-5d3a-4d7e-9bda-02b2a9468f6e

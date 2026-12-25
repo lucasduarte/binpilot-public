@@ -12,6 +12,7 @@
  * The streak lives in the follower's job (memory): a restart or a recreated
  * job starts a new one, so "since" counts from the last start (no rule field
  * carries it today; the notice then says so honestly by its own clock). */
+import { uiLocale } from "./i18n";
 export const FOLLOW_REPEAT_FREE = 3;
 export const FOLLOW_REPEAT_NOTICE_MS = 6 * 3_600_000;
 export const FOLLOW_STUCK_MS = 3_600_000;
@@ -104,12 +105,13 @@ export function repeatNoticeDue(
 }
 
 const clock = (at: number) =>
-  new Date(at).toLocaleString("pt-BR", {
+  new Date(at).toLocaleString(uiLocale(), {
     timeZone: "America/Sao_Paulo",
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
   });
 
 /** The notice texts, in Portuguese as the owner reads them. */

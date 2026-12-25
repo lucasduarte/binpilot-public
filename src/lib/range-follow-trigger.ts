@@ -15,6 +15,7 @@ import {
   followThresholdPercent,
 } from "./range-follow-policy";
 import type { FollowLimits, FollowTrigger, RangeFollowRule } from "./types";
+import { uiLocale } from "./i18n";
 
 /** When a follower moves and where it leaves the range: what the owner can
  * choose (percent, minutes out of the range, distance to the price), its
@@ -220,7 +221,7 @@ const clockTime = (at: number) =>
     minute: "2-digit",
   });
 const day = (at: number) =>
-  new Date(at).toLocaleDateString("pt-BR", {
+  new Date(at).toLocaleDateString(uiLocale(), {
     timeZone: SP,
     day: "2-digit",
     month: "2-digit",

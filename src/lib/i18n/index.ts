@@ -16,9 +16,9 @@ export function parseLanguage(value?: string | null): Language {
   return /^en(?:[-_]|$)/i.test(value ?? "") ? "en" : DEFAULT_LANGUAGE;
 }
 
-type Phrase = { key: string; value: string };
+type Phrase = { key: string; value: string; source: string };
 const exact = new Map(Object.entries(english));
-const folded = new Map<string, string>();
+const folded = new Map<string, Phrase>();
 const phrases = new Map<string, Phrase[]>();
 const word = /[\p{L}\p{M}\d_]/u;
 // A phrase ends at the end of a word. One that ends in a symbol ("(bins ",
@@ -28,26 +28,28 @@ function endsPhrase(key: string, next: string) {
   return /\d/.test(next) && /[\s(][a-z]$/.test(key);
 }
 const lead = /^[^\p{L}\p{M}\d_]+/u;
-function addPhrase(key: string, value: string) {
-  const first = key.match(/^[\p{L}\p{M}\d_]+/u)?.[0];
+function addPhrase(phrase: Phrase) {
+  const first = phrase.key.match(/^[\p{L}\p{M}\d_]+/u)?.[0];
   if (!first) return;
   const list = phrases.get(first) ?? [];
-  list.push({ key, value });
+  list.push(phrase);
   phrases.set(first, list);
 }
 for (const [source, value] of exact) {
   const key = source.toLowerCase();
   if (folded.has(key)) continue;
-  folded.set(key, value);
-  addPhrase(key, value);
+  const phrase = { key, value, source };
+  folded.set(key, phrase);
+  addPhrase(phrase);
 }
 // Inside a longer message a phrase starts at a word, so "(contas da pool…"
 // is also found by its first word, when both sides open with a symbol.
 for (const [source, value] of exact) {
   if (!lead.test(source) || !lead.test(value)) continue;
-  const key = source.toLowerCase().replace(lead, "");
+  const own = source.replace(lead, "");
+  const key = own.toLowerCase();
   if (key.includes(" ") && !folded.has(key))
-    addPhrase(key, value.replace(lead, ""));
+    addPhrase({ key, value: value.replace(lead, ""), source: own });
 }
 for (const list of phrases.values())
   list.sort((a, b) => b.key.length - a.key.length);
@@ -56,10 +58,29 @@ for (const list of phrases.values())
 const properName =
   /^(?:PnL|Telegram|Jupiter|Jito|Zap|Auto Grid|Meteora|Solana|Bid-Ask|Spot|Curve|Helius|Windows|Linux|Claude|DexScreener|Discord|Brasília|Solscan|GitHub|Token-2022|Node)(?![\p{L}\d])/u;
 
+// A word in capitals is a token's symbol, not the word it spells: NOVA is not
+// "new" and ALTA is not "rise". It only matches an entry that writes it in
+// capitals too ("SOL", "RPC", the titles of the PnL card).
+const words = (text: string) => text.match(/[\p{L}\p{M}\d_]+/gu) ?? [];
+const shouted = (text: string) =>
+  /\p{Lu}.*\p{Lu}/u.test(text) && text === text.toUpperCase();
+function namesSymbol(source: string, phrase: Phrase) {
+  if (exact.has(source)) return false;
+  if (/^\p{Lu}$/u.test(source)) return true; // an avatar's one letter
+  const written = words(phrase.source);
+  return words(source).some((w, i) => shouted(w) && w !== written[i]);
+}
+// The quote of a pair ("ASTRA/SOL agora conta em…") belongs to its name, so
+// no phrase starts there ("SOL agora").
+const pairQuote = /[\p{L}\d][/-](?:sol|usdc|usdt|usd)(?![\p{L}\d_])/uy;
+function quotesPair(lower: string, start: number) {
+  pairQuote.lastIndex = Math.max(0, start - 2);
+  return start > 1 && pairQuote.test(lower);
+}
+
 // Only for a phrase found under another capitalization: an entry with the
 // source's own case is already written the way it is shown.
 function matchCase(source: string, value: string) {
-  if (/^\p{Lu}{3,}$/u.test(source)) return value.toUpperCase();
   if (/^\p{Lu}/u.test(source)) return value[0].toUpperCase() + value.slice(1);
   if (
     /^\p{Ll}/u.test(source) &&
@@ -72,10 +93,10 @@ function matchCase(source: string, value: string) {
 
 // What no phrase covers is mostly live values. Two words of Portuguese stay
 // between them: the article of a name ("O WIF é vendido") and, once every
-// phrase is in place, the "a" of a range ("de 1% a 4%").
+// phrase is in place, the "a" of a range ("de 1% a 4%", "−$50 a −$10").
 const article = /(^|[\s(“"])Os? (?=[\p{Lu}\d\p{Extended_Pictographic}])/gu;
 const range =
-  /(\d[\d.,]*\s?(?:%|×|SOL|USDC|USD|min|h|s|K|M|B|bins?)?) a (?=[+−–$-]?\d)/g;
+  /(\d[\d.,]*\s?(?:%|×|SOL|USDC|USD|min|h|s|[Kk]|M|B|bins?)?) a (?=[+−–-]?\$?\d)/g;
 const leftover = (text: string) => text.replace(article, "$1");
 
 const ordinal = (_: string, digits: string) => {
@@ -94,7 +115,8 @@ function translate(text: string) {
   const own = exact.get(core);
   if (own) return text.replace(core, () => own);
   const full = folded.get(lower);
-  if (full) return text.replace(core, () => matchCase(core, full));
+  if (full && !namesSymbol(core, full))
+    return text.replace(core, () => matchCase(core, full.value));
   if (/^[\w-]{28,}$/.test(core)) return text;
   const tokens = /[\p{L}\p{M}\d_]+/gu;
   let result = "",
@@ -104,12 +126,14 @@ function translate(text: string) {
     // "discord.com" is a host, not "discord with".
     if (/[\p{L}\d]\.$/u.test(lower.slice(Math.max(0, start - 2), start)))
       continue;
+    if (quotesPair(lower, start)) continue;
     const match = phrases
       .get(hit[0])
       ?.find(
-        ({ key }) =>
-          lower.startsWith(key, start) &&
-          endsPhrase(key, lower[start + key.length] ?? ""),
+        (phrase) =>
+          lower.startsWith(phrase.key, start) &&
+          endsPhrase(phrase.key, lower[start + phrase.key.length] ?? "") &&
+          !namesSymbol(core.slice(start, start + phrase.key.length), phrase),
       );
     if (!match) continue;
     const end = start + match.key.length;
@@ -124,13 +148,16 @@ function translate(text: string) {
       (exact.get(source) ?? matchCase(source, match.value));
     tokens.lastIndex = offset = end;
   }
-  if (!offset) return text;
+  if (!offset) return text.replace(range, "$1 to ");
   const translated = (result + leftover(core.slice(offset)))
     .replace(
-      /\b[Aa]go (\d+\s*(?:min|s|m|h|d|days?|hours?|minutes?|seconds?|slots?)(?:\s\d+\s*(?:min|s|m|h))?)\b/g,
+      /\b[Aa]go (\d+\s*(?:min|s|mo|m|h|d|y|days?|months?|hours?|minutes?|seconds?|slots?)(?:\s\d+\s*(?:min|s|mo|m|h))?)\b/g,
       "$1 ago",
     )
     .replace(/\b[Aa]go (\d+ passes)\b/g, "for $1")
+    .replace(/\b([Ii])n (?=\d{2}\/\d{2}\b)/g, (_, i) =>
+      i === "I" ? "On " : "on ",
+    )
     .replace(/\b(\d+)[ªº](?!\p{L})/gu, ordinal)
     .replace(range, "$1 to ");
   return text.replace(core, () => translated);

@@ -355,7 +355,7 @@ export function CompositionChart({
         <span className="sim-legend">
           <span>
             <i className="sim-key is-token" />
-            {uiText(token)}
+            {token}
           </span>
           <span>
             <i className="sim-key is-quote" />
@@ -423,7 +423,7 @@ export function CompositionChart({
           x={W - PAD.right + 6}
           y={y(totals.at(-1)! - tokenPart.at(-1)! / 2) + 4}
         >
-          {uiText(token)} {uiText(tokenShare(times.length - 1))}%
+          {token} {uiText(tokenShare(times.length - 1))}%
         </text>
         {axis.map((tick) => (
           <text
@@ -445,7 +445,7 @@ export function CompositionChart({
         />
       </svg>
       <p className="sim-chart-note" role="status">
-        {uiText(when(times[shown], true))} · {uiText(token)}{" "}
+        {uiText(when(times[shown], true))} · {token}{" "}
         {uiText(simAmount(tokenPart[shown], unit))} ({uiText(tokenShare(shown))}
         %) · {uiText(quoteWord)} {uiText(simAmount(quotePart[shown], unit))} (
         {uiText(100 - tokenShare(shown))}%)
@@ -686,7 +686,7 @@ export function LiquidityReplay({
         <span className="sim-legend">
           <span>
             <i className="sim-key is-token" />
-            {uiText(token)}
+            {token}
           </span>
           <span>
             <i className="sim-key is-quote" />

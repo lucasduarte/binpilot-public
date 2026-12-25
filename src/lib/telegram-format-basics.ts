@@ -11,6 +11,7 @@ import { usdText } from "./portfolio-usd-totals";
 import { fmtQuoteAmount } from "./quote";
 import { usage } from "./telegram-commands";
 import type { ClosedPositionPnl, Pool, Position, Strategy } from "./types";
+import { currentLanguage } from "./i18n";
 
 export const TELEGRAM_MESSAGE_LIMIT = 4000;
 export const escapeHtml = (value: string) =>
@@ -32,23 +33,28 @@ export function solscanUrl(signature: string, network = "mainnet-beta") {
   return `https://solscan.io/tx/${encodeURIComponent(signature)}${network === "devnet" ? "?cluster=devnet" : ""}`;
 }
 export const LOCAL_TIME_ZONE = "America/Sao_Paulo";
-const stampFormat = new Intl.DateTimeFormat("pt-BR", {
-  timeZone: LOCAL_TIME_ZONE,
-  day: "2-digit",
-  month: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
+const stampFormat = (locale: string) =>
+  new Intl.DateTimeFormat(locale, {
+    timeZone: LOCAL_TIME_ZONE,
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+const stampFormats = {
+  en: stampFormat("en-US"),
+  "pt-BR": stampFormat("pt-BR"),
+};
 const timeFormat = new Intl.DateTimeFormat("pt-BR", {
   timeZone: LOCAL_TIME_ZONE,
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
 });
-/** "10/10 09:00" (São Paulo). */
+/** "24/12 09:00" (São Paulo), "12/24 09:00" in English. */
 export const formatLocalStamp = (ms: number) =>
-  stampFormat.format(new Date(ms)).replace(",", "");
+  stampFormats[currentLanguage()].format(new Date(ms)).replace(",", "");
 /** "12:03" (São Paulo). */
 export const formatLocalTime = (ms: number) => timeFormat.format(new Date(ms));
 const hourFormat = new Intl.DateTimeFormat("en-GB", {

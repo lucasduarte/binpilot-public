@@ -1,3 +1,5 @@
+import { currentLanguage } from "./i18n";
+
 /** Short age text ("45 min", "5 h", "3 d 4 h", "2 meses", "1 a 3 m") for a
  * past ISO date. Missing, invalid or future dates give "—": never invented. */
 const MIN = 60_000;
@@ -19,7 +21,9 @@ export function formatAge(iso: string | undefined | null, now: number): string {
   if (days < 365) return `${Math.floor(days / 30)} meses`;
   const years = Math.floor(days / 365);
   const months = Math.floor((days - years * 365) / 30);
-  return months ? `${years} a ${months} m` : `${years} a`;
+  // "1 a 3 m" reads as a range once translated: the units are chosen here.
+  const [y, m] = currentLanguage() === "en" ? ["y", "mo"] : ["a", "m"];
+  return months ? `${years} ${y} ${months} ${m}` : `${years} ${y}`;
 }
 
 /** The two ages of a position row: the pool's and the position's. A part

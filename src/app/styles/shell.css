@@ -458,6 +458,17 @@ main > .error-banner:first-child {
     height: 40px;
   }
 }
+/* The narrowest single row: every tab stays in view, in both languages. The
+   tabs sit closer and, next to the public RPC's warning, the latency is left
+   to the Sistema page. */
+@media (min-width: 1271px) and (max-width: 1400px) {
+  .nav-item {
+    padding: 0 5px;
+  }
+  .header-actions:has(.network-status) .rpc-latency-chip {
+    display: none;
+  }
+}
 @media (max-width: 640px) {
   /* The actions do not fit a row of their own: they share the brand's and
      flow on to the next, right-aligned. */
