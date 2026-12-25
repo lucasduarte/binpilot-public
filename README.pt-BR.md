@@ -8,8 +8,47 @@ Terminal local em português e inglês para acompanhar pools e gerenciar posiç�
 
 **Versão 1.2.2** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
 
+<!-- demo:start -->
+<p align="center"><a href="docs/media/pt-demo.mp4"><img src="docs/media/pt-demo.webp" alt="Passeio animado pelo BinPilot: scanner, abertura de posição, card da posição, Auto Grid, resultados e simulador" width="100%"></a></p>
+<p align="center"><a href="docs/media/pt-demo.mp4"><b>Assistir ao vídeo completo (1 minuto, sem som)</b></a><br><sub>Todos os tokens, carteiras, preços e resultados do vídeo e das telas são fictícios.</sub></p>
+<!-- demo:end -->
+
 > [!WARNING]
 > A rede padrão é **Solana mainnet-beta**. Operações assinadas podem movimentar fundos reais. O simulador é uma tela separada. Comece explorando o scanner, confira os endereços dos tokens e use uma carteira dedicada antes de ativar qualquer estratégia. Não há garantia de execução, preço, retorno ou recuperação de fundos.
+
+<!-- screens:start -->
+## Telas
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/pt-dashboard.webp" alt="Painel com o resumo das posições abertas e o primeiro card"><br><sub><b>Painel.</b> Capital, PnL, taxas e faixa de cada posição aberta.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/pt-position.webp" alt="Card da posição SOL/ORBIT com o gráfico da faixa ao lado do gráfico de preço"><br><sub><b>Card da posição.</b> Resultado em SOL e em dólar, com a faixa ao lado do preço.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/pt-scanner.webp" alt="Tabela do Scanner com volume, liquidez, taxas e score de cada pool"><br><sub><b>Scanner.</b> Pools por volume, liquidez, taxas e idade.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/pt-open-position.webp" alt="Janela Abrir posição na etapa de depósito, com a faixa desenhada no gráfico de preço"><br><sub><b>Abrir posição.</b> Defina a faixa e veja onde ela fica no preço.</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>Mais telas</summary>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/pt-auto-grid.webp" alt="Aba Automações de uma posição com os números e os controles do Auto Grid"><br><sub><b>Auto Grid.</b> Rebalanceamentos, ciclos fechados, custo médio e controles.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/pt-ladder.webp" alt="Escada dividida em três posições, com a faixa e o SOL de cada parte"><br><sub><b>Escada.</b> Uma faixa abaixo do preço dividida em várias posições.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/pt-performance.webp" alt="Página Desempenho com o calendário diário e o PnL acumulado"><br><sub><b>Desempenho.</b> Resultado realizado por dia e por semana.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/pt-simulator.webp" alt="Simulador comparando uma faixa com segurar os tokens por três dias"><br><sub><b>Simulador.</b> Uma faixa testada em velas passadas contra segurar os tokens.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/pt-wallets.webp" alt="Página Carteiras com as carteiras seguidas e as posições abertas por pool"><br><sub><b>Carteiras.</b> Carteiras públicas que você segue e as posições abertas delas.</sub></td>
+</tr>
+</table>
+
+</details>
+<!-- screens:end -->
 
 ## Instalação
 

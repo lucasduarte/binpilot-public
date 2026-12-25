@@ -8,8 +8,47 @@ Run a local terminal for Meteora DLMM liquidity positions on Solana. Scan pools,
 
 **v1.2.2** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
 
+<!-- demo:start -->
+<p align="center"><a href="docs/media/en-demo.mp4"><img src="docs/media/en-demo.webp" alt="Animated tour of BinPilot: scanner, opening a position, position card, Auto Grid, results and simulator" width="100%"></a></p>
+<p align="center"><a href="docs/media/en-demo.mp4"><b>Watch the full video (1 minute, no sound)</b></a><br><sub>All tokens, wallets, prices and results in the video and in the screenshots are made up.</sub></p>
+<!-- demo:end -->
+
 > [!WARNING]
 > The default network is **Solana mainnet-beta**. Signing a transaction can move real funds. Start with the scanner and the separate simulator. Verify token addresses and use a dedicated wallet before enabling a strategy. Execution, fill prices, returns and recovery are never guaranteed.
+
+<!-- screens:start -->
+## Screenshots
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/en-dashboard.webp" alt="Dashboard with the summary of the open positions and the first position card"><br><sub><b>Dashboard.</b> Capital, PnL, fees and range of every open position.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/en-position.webp" alt="SOL/ORBIT position card with the range chart next to the price chart"><br><sub><b>Position card.</b> Result in SOL and in dollars, with the range beside the price chart.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/en-scanner.webp" alt="Scanner table with volume, liquidity, fees and score of each pool"><br><sub><b>Scanner.</b> Pools by volume, liquidity, fees and age.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/en-open-position.webp" alt="Open position window with the deposit step and the range drawn on the price chart"><br><sub><b>Open position.</b> Set the range and see it on the price.</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>More screenshots</summary>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/en-auto-grid.webp" alt="Automations tab of a position with the Auto Grid numbers and controls"><br><sub><b>Auto Grid.</b> Rebalances, closed cycles, average cost and controls.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/en-ladder.webp" alt="Ladder split into three positions, with the range and SOL of each part"><br><sub><b>Ladder.</b> One range below the price split into several positions.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/en-performance.webp" alt="Performance page with the daily calendar and the cumulative PnL"><br><sub><b>Performance.</b> Realized results by day and by week.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/en-simulator.webp" alt="Simulator comparing a range with holding the tokens over three days"><br><sub><b>Simulator.</b> A range tested on past candles against holding the tokens.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/en-wallets.webp" alt="Wallets page with followed wallets and their open positions by pool"><br><sub><b>Wallets.</b> Public wallets you follow and their open positions.</sub></td>
+</tr>
+</table>
+
+</details>
+<!-- screens:end -->
 
 ## Quick start
 
