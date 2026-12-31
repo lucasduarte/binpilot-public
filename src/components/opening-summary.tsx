@@ -3,6 +3,7 @@
 import { uiText } from "@/lib/i18n";
 import { ArrowSquareOut } from "@phosphor-icons/react";
 import { numberFormat } from "@/lib/display-format";
+import { depositSides, type OpeningRangeMode } from "@/lib/headroom";
 import type { Pool } from "@/lib/types";
 
 const pct = (n: number) =>
@@ -12,10 +13,10 @@ const pct = (n: number) =>
  * pool's quote (Y): the amounts typed, or the range's side when none is
  * typed yet. Undefined when it cannot be said (both sides, nothing typed). */
 export function depositSplit(
-  pool: Pick<Pool, "price">,
+  pool: Pick<Pool, "price" | "x" | "y">,
   amountX: string,
   amountY: string,
-  rangeMode: "both" | "bid" | "ask",
+  rangeMode: OpeningRangeMode,
 ): { x: number; y: number } | undefined {
   const x = Number(amountX.replace(",", ".")) || 0;
   const y = Number(amountY.replace(",", ".")) || 0;
@@ -25,9 +26,9 @@ export function depositSplit(
     const share = (valueX / total) * 100;
     return { x: share, y: 100 - share };
   }
-  if (rangeMode === "bid") return { x: 0, y: 100 };
-  if (rangeMode === "ask") return { x: 100, y: 0 };
-  return undefined;
+  const typed = depositSides(rangeMode, pool);
+  if (typed.x && typed.y) return undefined;
+  return typed.x ? { x: 100, y: 0 } : { x: 0, y: 100 };
 }
 
 /** The pool's fees of the last 24 h over its TVL, in % (undefined without
@@ -54,7 +55,7 @@ export function OpeningSummary({
   bins: number | undefined;
   amountX: string;
   amountY: string;
-  rangeMode: "both" | "bid" | "ask";
+  rangeMode: OpeningRangeMode;
   simulatorHref?: string;
 }) {
   const split = depositSplit(pool, amountX, amountY, rangeMode);

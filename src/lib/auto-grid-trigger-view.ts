@@ -125,10 +125,6 @@ export function lastBinTitle(lastBin: number) {
   return `Último rebalanceamento · bin ${binText(lastBin)} · é a referência dos percentuais dos gatilhos`;
 }
 
-/** What the zone between the triggers means (legend tooltip and the band's
- * accessible name). */
-export const NO_ACTION_ZONE = "o preço pode andar aqui sem rebalancear";
-
 /** One short clause naming the trigger mode that applies. */
 export function triggerModeClause(markers: AutoGridTriggerMarkers) {
   return markers.mode === "price"

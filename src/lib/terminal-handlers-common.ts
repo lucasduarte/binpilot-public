@@ -21,6 +21,24 @@ import type { IntegrationSettings } from "@/lib/types";
 import { integrationSettingsStatus } from "@/lib/runtime-config";
 import { telegramPairingStatus } from "@/lib/telegram-store";
 import { automationSafetyStatus } from "@/lib/automation-safety";
+import { ForbiddenError } from "@/lib/http-errors";
+
+/** What belongs to the owner of this computer's vault (the saved wallets,
+ * the local Claude's quota, a notice in the owner's Telegram). An
+ * external-wallet session is opened by ANY key that signs a challenge, with
+ * no password: with a vault on this computer it only reaches these as the
+ * vault's own wallet. Without a vault the external wallet is the owner.
+ * Otherwise a fresh keypair could write its own text into the
+ * owner's Telegram ("pause-all" reason), change the saved wallets shown on
+ * the Painel and run the local Claude. */
+export async function assertOwnerSession(wallet: string) {
+  if ((await sessionMode()) !== "external") return;
+  const vault = vaultStatus();
+  if (vault.configured && vault.address !== wallet)
+    throw new ForbiddenError(
+      "Esta área é só da carteira do cofre deste computador.",
+    );
+}
 
 export const json = (data: unknown) =>
   NextResponse.json(presentOperations(data), {

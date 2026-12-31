@@ -49,7 +49,8 @@ export type LadderCardInput = {
   binStep?: number;
   decimals?: { x: number; y: number };
   /** The wallet's open positions, by address (the parts that are open). */
-  positions: Map<string, Position>;
+  /** By address; null: they could not be read now. */
+  positions: Map<string, Position> | null;
   /** The position card's ref of an address. */
   positionRef: (address: string) => string;
   tab: number;
@@ -80,7 +81,10 @@ function where(
 export const ladderNextOpening = splitLadderNextOpening;
 
 export function ladderCardScreen(input: LadderCardInput): Screen {
-  const { rule, positions, active, binStep } = input;
+  const { rule, active, binStep } = input;
+  // Not read: its lines and buttons keep their place and say so.
+  const unread = input.positions === null;
+  const positions = input.positions ?? new Map<string, Position>();
   const ref = ladderRef(rule);
   const tab = Math.min(Math.max(0, input.tab), rule.parts.length);
   const decimals = input.decimals;
@@ -137,7 +141,9 @@ export function ladderCardScreen(input: LadderCardInput): Screen {
       ),
       held.length
         ? `💰 Nas partes abertas: <code>${formatSolAmount(value)}</code>${pnl !== undefined ? ` · PnL <code>${formatSignedSol(pnl)}</code>${dollars?.usd !== undefined && dollars.covered === held.length ? ` · <code>${formatSignedUsd(dollars.usd)}</code>` : ""}` : ""}`
-        : "",
+        : unread && open.length
+          ? "💰 Não li agora. Toque 🔄."
+          : "",
       waiting > 0n
         ? `⏳ Esperando na carteira: <code>${lamportsText(waiting)}</code>`
         : "",
@@ -175,10 +181,12 @@ export function ladderCardScreen(input: LadderCardInput): Screen {
     `SOL da parte: <code>${lamportsText(part.lamports)}</code>`,
     position
       ? `💰 Agora: <code>${formatSolAmount(position.valueSol)}</code>${position.pnl?.sol !== undefined ? ` · PnL <code>${escapeHtml(pnlBothText(position))}</code>` : ""}`
-      : "",
+      : unread && part.position
+        ? "💰 Não li agora. Toque 🔄."
+        : "",
   ];
   const actions = [];
-  if (position && part.position)
+  if ((position || unread) && part.position)
     actions.push([
       button(
         "📍 Card da posição",

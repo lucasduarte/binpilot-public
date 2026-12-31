@@ -316,4 +316,3 @@ export function createDollarSweep(d: DollarSweepDependencies) {
   }
   return { tick };
 }
-export type DollarSweep = ReturnType<typeof createDollarSweep>;

@@ -1,4 +1,6 @@
 "use client";
+import { headroomPercent } from "@/lib/headroom";
+import type { CommandAnswer } from "../use-command";
 import { uiText } from "@/lib/i18n";
 import { WarnNote } from "../warn-note";
 import {
@@ -113,7 +115,7 @@ export function WizardExecution({
     position: { address: string; pool: { address: string } },
     command: ExitTriggerCommand,
     config?: ExitTriggerConfig | undefined,
-  ) => Promise<boolean>;
+  ) => Promise<CommandAnswer>;
   currentOp: Operation | null;
   dollarSolUsd: number | undefined;
   execute: (
@@ -361,7 +363,11 @@ export function WizardExecution({
                   <span>
                     {uiText("Auto Grid: faixa de")}{" "}
                     {uiText(currentOp.input.autoGrid.widthPercent)}
-                    {uiText("% abaixo do preço (")}
+                    {headroomPercent(currentOp.input.autoGrid)
+                      ? uiText(
+                          `% abaixo e ${headroomPercent(currentOp.input.autoGrid)}% acima do preço (`,
+                        )
+                      : uiText("% abaixo do preço (")}
                     {uiText(String(currentOp.details.autoGridBins ?? "—"))}{" "}
                     {uiText(
                       "bins, Bid-Ask). Rebalanceia a posição inteira, sem swap, quando o preço",

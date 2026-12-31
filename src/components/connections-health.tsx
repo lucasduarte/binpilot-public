@@ -17,6 +17,12 @@ export function connectionsHealthError(status: number, body: unknown) {
     ? text.trim().slice(0, 300)
     : `Conexões indisponíveis (HTTP ${status}). Tente novamente.`;
 }
+/** What the RPC line says: its latency, no answer, or that the primary is
+ * out and the reads are served by a backup (the latency is not its own). */
+export function rpcHealthLabel(rpc: ConnectionHealth["rpc"]) {
+  if (rpc.onBackup) return "Sem resposta · lendo pelo reserva";
+  return rpc.ok ? `${rpc.latencyMs} ms` : "Sem resposta";
+}
 export function ConnectionsHealth() {
   const [health, setHealth] = useState<ConnectionHealth>();
   const [busy, setBusy] = useState(false);
@@ -63,10 +69,19 @@ export function ConnectionsHealth() {
               <small>
                 {uiText("RPC ·")} {uiText(health.rpc.host)}
               </small>
-              <strong className={health.rpc.ok ? "" : "amber-text"}>
-                {health.rpc.ok
-                  ? uiText(`${health.rpc.latencyMs} ms`)
-                  : uiText("Sem resposta")}
+              <strong
+                className={
+                  health.rpc.ok && !health.rpc.onBackup ? "" : "amber-text"
+                }
+                title={
+                  health.rpc.onBackup
+                    ? uiText(
+                        "O RPC principal não responde: as leituras estão no RPC reserva. Os envios continuam indo para o principal.",
+                      )
+                    : undefined
+                }
+              >
+                {uiText(rpcHealthLabel(health.rpc))}
               </strong>
               <small>
                 {uiText("Slot")}{" "}

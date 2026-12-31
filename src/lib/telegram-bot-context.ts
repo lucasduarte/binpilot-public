@@ -1,9 +1,10 @@
 import type { TelegramOwner } from "./telegram-auth";
-import type { ListMode, Screen } from "./telegram-menu";
+import type { PickMode, Screen } from "./telegram-menu";
 import type { TelegramListing } from "./telegram-store";
 import type { Position } from "./types";
 import type { BotApi, TelegramBotDependencies } from "./telegram-bot";
 import type {
+  PositionBook,
   Pending,
   Wizard,
   Prompt,
@@ -19,11 +20,14 @@ import type { createBotWalletSweep } from "./telegram-bot-wallet-sweep";
 import type { createBotFollowUp } from "./telegram-bot-follow-up";
 import type { createBotApprove } from "./telegram-bot-approve";
 import type { createBotViews } from "./telegram-bot-views";
+import type { createBotOutside } from "./telegram-bot-outside";
 import type { createBotMenu } from "./telegram-bot-menu";
 import type { createBotMenuTap } from "./telegram-bot-menu-tap";
 import type { createBotReviews } from "./telegram-bot-reviews";
 import type { createBotWizard } from "./telegram-bot-wizard";
 import type { createBotCardTap } from "./telegram-bot-card-tap";
+import type { createBotRangePicture } from "./telegram-bot-range-picture";
+import type { createBotReopen } from "./telegram-bot-reopen";
 
 /** The context the Telegram bot's modules share: createTelegramBot
  * (telegram-bot.ts) makes one per bot, with its dependencies, its state and
@@ -38,11 +42,14 @@ type BotWalletSweep = ReturnType<typeof createBotWalletSweep>;
 type BotFollowUp = ReturnType<typeof createBotFollowUp>;
 type BotApprove = ReturnType<typeof createBotApprove>;
 type BotViews = ReturnType<typeof createBotViews>;
+type BotOutside = ReturnType<typeof createBotOutside>;
 type BotMenu = ReturnType<typeof createBotMenu>;
 type BotMenuTap = ReturnType<typeof createBotMenuTap>;
 type BotReviews = ReturnType<typeof createBotReviews>;
 type BotWizard = ReturnType<typeof createBotWizard>;
 type BotCardTap = ReturnType<typeof createBotCardTap>;
+type BotRangePicture = ReturnType<typeof createBotRangePicture>;
+type BotReopen = ReturnType<typeof createBotReopen>;
 
 /** What createTelegramBot itself holds: the dependencies, the state its
  * modules share (a `let` is read through a getter, so always as it is now)
@@ -71,7 +78,10 @@ export interface BotState {
   readonly stopSignal: AbortSignal | undefined;
   drawnRefs: Map<string, string>;
   readPositions: (wallet: string) => Promise<Position[]>;
-  listView: (chatId: number, mode: ListMode, page: number) => Promise<Screen>;
+  /** When a position of the last reads was read (ms); undefined: unknown. */
+  readAtOf: (position: Position) => number | undefined;
+  readBook: (chatId: number, wallet: string) => Promise<PositionBook>;
+  listView: (chatId: number, mode: PickMode, page: number) => Promise<Screen>;
   readonly currentOwner: TelegramOwner | null;
 }
 /** The state, plus the helpers each module's factory (createBot*) adds. */
@@ -82,6 +92,8 @@ export interface BotContext extends BotState {
   send: BotScreen["send"];
   edit: BotScreen["edit"];
   show: BotScreen["show"];
+  drawOutcome: BotScreen["drawOutcome"];
+  typing: BotScreen["typing"];
   editQuiet: BotScreen["editQuiet"];
   forget: BotScreen["forget"];
   dropPrompt: BotScreen["dropPrompt"];
@@ -118,10 +130,13 @@ export interface BotContext extends BotState {
   listingStateOf: BotReads["listingStateOf"];
   listedNumber: BotReads["listedNumber"];
   locate: BotReads["locate"];
+  runningLadders: BotReads["runningLadders"];
+  outOf: BotReads["outOf"];
   resolvePosition: BotReads["resolvePosition"];
   busyFor: BotReads["busyFor"];
   pendingOf: BotReads["pendingOf"];
   rulesFor: BotReads["rulesFor"];
+  noStopOf: BotReads["noStopOf"];
   statusText: BotReads["statusText"];
   checkLines: BotReads["checkLines"];
   attentionOf: BotReads["attentionOf"];
@@ -166,6 +181,13 @@ export interface BotContext extends BotState {
   // telegram-bot-views.ts
   homeView: BotViews["homeView"];
   actionsView: BotViews["actionsView"];
+  moreView: BotViews["moreView"];
+  positionView: BotViews["positionView"];
+  // telegram-bot-outside.ts
+  outsideHome: BotOutside["outsideHome"];
+  outsideView: BotOutside["outsideView"];
+  sendPerformance: BotViews["sendPerformance"];
+  performanceReading: BotViews["performanceReading"];
   tpslView: BotViews["tpslView"];
   followView: BotViews["followView"];
   tpStateFor: BotViews["tpStateFor"];
@@ -199,4 +221,11 @@ export interface BotContext extends BotState {
   promptAnswer: BotWizard["promptAnswer"];
   // telegram-bot-card-tap.ts
   cardTap: BotCardTap["cardTap"];
+  // telegram-bot-range-picture.ts
+  showPicture: BotRangePicture["showPicture"];
+  dropPicture: BotRangePicture["dropPicture"];
+  rangePictureTap: BotRangePicture["rangePictureTap"];
+  // telegram-bot-reopen.ts
+  reopening: BotReopen["reopening"];
+  reopen: BotReopen["reopen"];
 }

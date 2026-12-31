@@ -1,13 +1,15 @@
 import type { WalletClosedPosition } from "./types";
 import type { Quote } from "./quote";
 import { filterClosedWorld } from "./portfolio-world";
+import { closedResultPnl } from "./position-unit";
 
 /** Realized performance over closed positions (Meteora history). Only
  * positions with an indexed absolute PnL count; the others are reported as
  * pending, never as zero. Every function takes the `world` it reads (default
  * "SOL", the one every existing caller means): the closes of the other world
  * are not counted at all, not even as pending, so a net or a win rate never
- * mixes SOL and dollar results. The dollar world's unit is "usd". */
+ * mixes SOL and dollar results. The dollar world's unit is "usd"; a SOL close
+ * read in "usd" gives its real dollars (closedResultPnl). */
 export type PnlUnit = "sol" | "usd";
 export const PERFORMANCE_TIME_ZONE = "America/Sao_Paulo";
 
@@ -33,7 +35,7 @@ function ready(positions: WalletClosedPosition[], unit: PnlUnit, world: Quote) {
   for (const p of filterClosedWorld(positions, world)) {
     if (seen.has(p.address)) continue;
     seen.add(p.address);
-    const value = unit === "sol" ? p.pnl.sol : p.pnl.usd;
+    const value = unit === "sol" ? p.pnl.sol : closedResultPnl(p.pnl).usd;
     if (
       // "partial" still carries the absolute PnL (only deposits/percentages
       // await review), which is all these stats use.

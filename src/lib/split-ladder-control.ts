@@ -61,6 +61,34 @@ export function splitLadderChange(
       };
 }
 
+/** A ladder of records restored from a copy, before the global pause is
+ * turned off (automation-safety.ts deactivate): paused, and whatever it had
+ * under way when the copy was made dropped (drawing itself again, the first
+ * part to open again, an "Encerrar" half way), so nothing of another moment
+ * goes on by itself. The owner resumes it (the watch then decides by the
+ * price of that moment) or ends it again. Undefined: nothing to change. */
+export function splitLadderRestoredPatch(
+  rule: SplitLadderRule,
+): Partial<SplitLadderRule> | undefined {
+  if (rule.state === "ended") return undefined;
+  if (
+    rule.state === "paused" &&
+    !rule.rebuilding &&
+    !rule.ending &&
+    rule.reopenTries === undefined &&
+    rule.reopenAt === undefined
+  )
+    return undefined;
+  return {
+    state: "paused",
+    rebuilding: undefined,
+    ending: undefined,
+    reopenTries: undefined,
+    reopenAt: undefined,
+    aboveSince: undefined,
+  };
+}
+
 export function createSplitLadderControl(d: SplitLadderControlDependencies) {
   async function apply(
     wallet: string,

@@ -3,6 +3,7 @@ import { uiText } from "@/lib/i18n";
 import {
   useEffect,
   useMemo,
+  useRef,
   type RefObject,
   type Dispatch,
   type SetStateAction,
@@ -31,13 +32,17 @@ import {
   type DollarOpeningMark,
 } from "@/lib/world-panel";
 import {
+  listedKinds,
   positionKinds,
   savePositionKind,
   type PanelKind,
 } from "@/lib/position-kind";
 import { drawerDiscardText, type DrawerEdits } from "../position-drawer";
 import { executionMetrics } from "@/lib/execution-metrics";
-import { blueChipClosedCard } from "@/lib/blue-chip-closed-pnl";
+import {
+  blueChipClosedCard,
+  partialClosedCard,
+} from "@/lib/blue-chip-closed-pnl";
 import { valueNowCard } from "@/lib/value-now-card";
 import {
   feesToCollectCard,
@@ -55,7 +60,9 @@ import { recentClosedPositions } from "@/lib/recent-closed";
 import { performanceSummary } from "@/lib/consolidated-pnl";
 import { hasMissingLedgerEvents } from "@/lib/operation-view";
 import { inLedgerWindow, matchesLedgerSearch } from "@/lib/ledger-filter";
+import { ledgerRows, type LedgerRow } from "@/lib/ledger-rows";
 import { countedPosition, dollarResultSum } from "@/lib/position-unit";
+import type { OutsideWallets } from "../use-outside-wallets";
 import type { Operation, Position, RangeFollowRule } from "@/lib/types";
 import type { useAutoGridDual } from "../auto-grid-dual-poll";
 import type { TableSort } from "@/lib/table-sort";
@@ -83,6 +90,7 @@ export function usePanelViews({
   openDrawerEdits,
   openPositionRow,
   operations,
+  outside,
   portfolioLoaded,
   positionFilter,
   positionQuery,
@@ -109,7 +117,7 @@ export function usePanelViews({
   ledgerSort: {
     sort: TableSort<string> | undefined;
     toggle: (key: string) => void;
-    apply: (rows: readonly Operation[]) => Operation[];
+    apply: (rows: readonly LedgerRow[]) => LedgerRow[];
   };
   ledgerWindow: string;
   manualOrder: RefObject<readonly string[]>;
@@ -118,6 +126,10 @@ export function usePanelViews({
   openDrawerEdits: DrawerEdits;
   openPositionRow: string | undefined;
   operations: Operation[];
+  /** The saved wallets shown beside the owner's (outside-wallet.ts): only the
+   * tabs' counts and the list below know them. Every sum here is over the
+   * owner's own `positions`. */
+  outside: OutsideWallets;
   portfolioLoaded: boolean;
   positionFilter: PositionFilter;
   positionQuery: string;
@@ -139,6 +151,11 @@ export function usePanelViews({
     () => readPositions.map(countedPosition),
     [readPositions],
   );
+  const outsideCounted = useMemo(
+    () => outside.positions.map(countedPosition),
+    [outside.positions],
+  );
+  const outsideOrder = useRef<readonly string[]>([]);
   // Every closed position the panel knows (terminal closes + wallet history):
   // Resultado lists them 10 at a time; the card applies its own cutoff.
   const allClosed = recentClosedPositions(
@@ -164,7 +181,12 @@ export function usePanelViews({
         },
   );
   const closedLoaded =
-    portfolioLoaded && (!walletClosed.loading || allClosed.length > 0);
+    portfolioLoaded && (walletClosed.answered || allClosed.length > 0);
+  // What the bot closed is known before the wallet's history answers (and
+  // when it does not): the sum says that it may still grow.
+  const closedPartial = !walletClosed.answered || !!walletClosed.error;
+  // The dollar world (TOKEN-USDC pools) has its own strip, over its own
+  // positions and closed records; the SOL strip above never sees them.
   const solPositions = filterWorld(positions, "SOL");
   const dollarPositions = filterWorld(positions, "USDC");
   // The SOL price that puts "≈ US$" beside a SOL network cost in the dollar
@@ -175,16 +197,20 @@ export function usePanelViews({
   // The period chosen in Histórico: its numbers follow it; the table, also
   // the search.
   const ledgerNow = Date.now();
-  const ledgerPeriod = operations.filter((o) =>
+  const ledgerPeriodOperations = operations.filter((o) =>
     inLedgerWindow(o, ledgerWindow, ledgerNow),
   );
-  const filteredLedger = ledgerPeriod.filter((o) =>
-    matchesLedgerSearch(o, ledgerSearch),
+  // A rebalance in blocks is one operation of the period and one line.
+  const ledgerPeriod = ledgerRows(ledgerPeriodOperations);
+  const filteredLedger = ledgerRows(
+    ledgerPeriodOperations.filter((o) => matchesLedgerSearch(o, ledgerSearch)),
   );
   // The table in the order of its clicked header (latest first by default).
   const sortedLedger = ledgerSort.apply(filteredLedger);
-  const ledgerPending = ledgerPeriod.filter((o) => o.status !== "completed");
-  const ledgerIncomplete = ledgerPeriod.some(hasMissingLedgerEvents);
+  const ledgerPending = ledgerPeriod.filter(
+    ({ op }) => op.status !== "completed",
+  );
+  const ledgerIncomplete = ledgerPeriodOperations.some(hasMissingLedgerEvents);
   const nextStep = currentOp?.steps.find((s) => s.status !== "confirmed");
   const performanceMetrics = executionMetrics(operations);
   // Two panels: the SOL positions and the dollar positions are never in one
@@ -211,6 +237,10 @@ export function usePanelViews({
     () => positionKinds(followers, dual.rules),
     [followers, dual.rules],
   );
+  const listedKindOf = useMemo(
+    () => listedKinds(kindOf, outsideCounted),
+    [kindOf, outsideCounted],
+  );
   // The dual's tabs only while it is on (or still lists a position).
   const worldTabList = worldTabs(
     positions,
@@ -218,6 +248,12 @@ export function usePanelViews({
     portfolioLoaded,
     kindOf,
     dual.enabled,
+    outside.wallets.length
+      ? {
+          positions: outsideCounted,
+          loaded: outside.wallets.some((w) => !!w.positions),
+        }
+      : undefined,
   );
   // The open tab: the world and the type, for the list below and the
   // summary cards above. "Manuais" and "Todas" keep the last world for the
@@ -275,7 +311,10 @@ export function usePanelViews({
   // The "PnL fechadas" cards and their boxes: the tab's closed records.
   const closedSolRows = blueChipClosedRows(summaryClosedRecords, "SOL");
   const closedUsdRows = blueChipClosedRows(summaryClosedRecords, "USDC");
-  const closedPnlCard = blueChipClosedCard(summaryClosedRecords, closedLoaded);
+  const closedPnlCard = partialClosedCard(
+    blueChipClosedCard(summaryClosedRecords, closedLoaded),
+    closedLoaded && closedPartial,
+  );
   const usdStripRead = usdStrip(
     summaryOpen,
     summaryClosedRecords,
@@ -287,6 +326,10 @@ export function usePanelViews({
   // warning stay the strip's own).
   const dollarStrip = {
     ...usdStripRead,
+    closed: partialClosedCard(
+      usdStripRead.closed,
+      closedLoaded && closedPartial,
+    ),
     placedNow: {
       ...usdStripRead.placedNow,
       ...valueNowCard(summaryOpen, "USDC", portfolioLoaded, !!monitoredAddress),
@@ -300,8 +343,7 @@ export function usePanelViews({
     kindOf,
     closedKindOf,
     solUsd: solUsdPrice,
-    baseSolUsd: dollarSolUsd,
-    tabs: worldTabList.map((t) => t.id),
+    tabs: worldTabList.map((t) => t.id).filter((id) => id !== "outside"),
   });
   const bothPanels = worldTabList.length > 1;
   /** Opens a panel and remembers it. `ask`: the owner's own click, which asks
@@ -347,7 +389,9 @@ export function usePanelViews({
    * an unsaved edit in another open row is asked about first. False: he
    * kept the edit, or the position is no longer open. */
   function showPosition(address: string): boolean {
-    const position = positions.find((p) => p.address === address);
+    const position = [...positions, ...outsideCounted].find(
+      (p) => p.address === address,
+    );
     if (!position) return false;
     if (
       openPositionRow &&
@@ -365,7 +409,7 @@ export function usePanelViews({
       return false;
     // The owner's own click settles the panel, as a tab click does.
     dollarOpening.current = undefined;
-    const next = tabShowing(position, { world, kind: panelKind }, kindOf);
+    const next = tabShowing(position, { world, kind: panelKind }, listedKindOf);
     chooseWorld(next.world, false, next.kind, true);
     setOpenPositionRow(address);
     return true;
@@ -375,29 +419,32 @@ export function usePanelViews({
       ? allOrder
       : panelKind === "manual"
         ? manualOrder
-        : world === "USDC"
-          ? dollarOrder
-          : solOrder;
+        : panelKind === "outside"
+          ? outsideOrder
+          : world === "USDC"
+            ? dollarOrder
+            : solOrder;
   const positionListing = useMemo(
     () =>
       worldListing(
-        positions,
+        [...positions, ...outsideCounted],
         world,
         positionQuery,
         positionFilter,
         positionSort,
         worldOrder.current,
-        { kind: panelKind, kindOf },
+        { kind: panelKind, kindOf: listedKindOf },
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       positions,
+      outsideCounted,
       world,
       positionQuery,
       positionFilter,
       positionSort,
       panelKind,
-      kindOf,
+      listedKindOf,
     ],
   );
   useEffect(() => {
@@ -406,13 +453,15 @@ export function usePanelViews({
   // The open tab's positions (its world and type; "Manuais", "Todas": both
   // worlds').
   const [worldPositions, displayedPositions] = useMemo(() => {
-    const read = new Map(readPositions.map((p) => [p.address, p]));
+    const read = new Map(
+      [...readPositions, ...outside.positions].map((p) => [p.address, p]),
+    );
     const asRead = (p: Position) => read.get(p.address) ?? p;
     return [
       positionListing.own.map(asRead),
       positionListing.visible.map(asRead),
     ];
-  }, [readPositions, positionListing]);
+  }, [readPositions, outside.positions, positionListing]);
   // The dollar position of an opening the owner just sent opens the dollar
   // panel, once: only an address that was not there when he confirmed it (an
   // Auto Grid rebuild, an older mark, a wallet change or his own click on a
@@ -445,7 +494,6 @@ export function usePanelViews({
     dollarSolUsd,
     dollarStrip,
     feesCard,
-    filteredLedger,
     inRangeSol,
     kindOf,
     ledgerIncomplete,

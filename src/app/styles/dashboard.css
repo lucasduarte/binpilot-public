@@ -861,11 +861,25 @@ main > .review-details {
     display: inline;
     margin-left: 6px;
   }
+  .ledger-panel td.num.ledger-cost {
+    order: 7;
+    font-size: var(--fs-12);
+    text-align: left;
+  }
+  .ledger-panel .ledger-cost::before {
+    content: attr(data-label) " ";
+  }
   .ledger-panel .ledger-actions {
     order: 6;
+    grid-row: span 2;
     justify-self: end;
   }
+  .ledger-panel .ledger-block > td {
+    background: none;
+  }
   .ledger-panel .ledger-actions:has(.cancel-confirm) {
+    order: 8;
+    grid-row: auto;
     grid-column: 1 / -1;
     justify-self: stretch;
   }
@@ -977,6 +991,9 @@ main > .review-details {
   gap: 6px;
   margin-bottom: 6px;
   font-size: var(--fs-13);
+}
+.pnl-calendar-head .month-card {
+  margin-left: -2px;
 }
 .pnl-calendar-total,
 .pnl-curve-head span {
@@ -1307,6 +1324,15 @@ main > .review-details {
   color: var(--quiet);
   white-space: nowrap;
 }
+.breakdown-labels small.average {
+  color: var(--muted);
+}
+/* No room under a bar on the phone: a tap on it says the average. */
+@media (max-width: 640px) {
+  .breakdown-labels small.average {
+    display: none;
+  }
+}
 @media (max-width: 900px) {
   .breakdown-charts {
     grid-template-columns: 1fr;
@@ -1524,6 +1550,35 @@ button.breakdown-bar.picked i {
 }
 .closed-table .num > button {
   margin-left: auto;
+}
+/* Histórico: numbers to the right, the blocks of a rebalance under it. */
+.ledger-panel :is(th.num, td.num) {
+  text-align: right;
+}
+.ledger-panel .ledger-cost {
+  color: var(--muted);
+}
+.ledger-blocks {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: var(--s-2);
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.ledger-blocks:hover {
+  color: var(--text);
+}
+.ledger-block > td {
+  background: color-mix(in srgb, var(--deck-2) 60%, transparent);
+}
+.ledger-block > .ledger-operation {
+  padding-left: var(--s-6);
+  color: var(--muted);
 }
 .closed-table :is(th.num, td.mono) {
   text-align: right;

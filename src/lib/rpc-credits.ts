@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataDirectory } from "./engine-control";
+import { uiLocale } from "./i18n";
 import { redactSecrets } from "./http-errors";
 import { writePrivateFileAtomic } from "./secure-file";
 import { rpcCreditSettings, runtimeSettings } from "./runtime-config";
@@ -517,7 +518,7 @@ export function alertEvent(
       `Renovação em ~${daysText(projection.daysToReset)} dias (${new Date(projection.resetAt).toISOString().slice(0, 10)})`,
     );
   details.push(
-    `Verificado em ${new Date(now).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+    `Verificado em ${new Date(now).toLocaleString(uiLocale(), { timeZone: "America/Sao_Paulo" })}`,
   );
   return {
     type: "rpc-credits",

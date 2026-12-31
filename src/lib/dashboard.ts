@@ -1,4 +1,5 @@
 import type { Position } from "./types";
+import { resultPnl } from "./position-unit";
 import {
   sortKeyUsd,
   sortPositionsBySol,
@@ -235,7 +236,7 @@ export function visiblePositions(
       sort === "value"
         ? p.valueUsd
         : sort === "pnl"
-          ? p.pnl?.usd
+          ? resultPnl(p)?.usd
           : p.openedAt
             ? Date.parse(p.openedAt)
             : undefined;

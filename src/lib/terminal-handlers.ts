@@ -77,6 +77,7 @@ import { connectionHealth } from "@/lib/connection-health";
 import { readAddressKind } from "@/lib/address-kind";
 import { feesInRangeView } from "@/lib/fees-above-engine";
 import {
+  indexedPoolMetrics,
   poolInfo,
   poolClient,
   mintExtensions,
@@ -103,7 +104,8 @@ import { csv } from "@/lib/math";
 import { tokenMetadata } from "@/lib/token-images";
 import { tokenMarketCaps } from "@/lib/token-market";
 import { poolSparklines, sparklineAddresses } from "@/lib/pool-sparkline";
-import { candleFrame, poolCandles } from "@/lib/pool-candles";
+import { candleFrame, poolCandles, poolLifeCandles } from "@/lib/pool-candles";
+import { poolFees as poolFeeHistory } from "@/lib/pool-fee-history";
 import { simulatorInput, simulatorPoolBins } from "@/lib/simulator-data";
 import { poolDepth } from "@/lib/pool-depth";
 import { poolVolatility } from "@/lib/pool-volatility";
@@ -137,6 +139,7 @@ import {
   observePortfolioForSafety,
 } from "@/lib/automation-safety";
 import {
+  assertOwnerSession,
   json,
   type PostArgs,
   vaultView,
@@ -149,6 +152,9 @@ import { postSettings, postPreferences } from "./terminal-handlers-settings";
 import { postRules } from "./terminal-handlers-rules";
 import { postRangeFollow } from "./terminal-handlers-range-follow";
 import { postPlans, postOperation } from "./terminal-handlers-operations";
+
+/** How long a pool read waits for the index's TVL, volume and fees. */
+const POOL_INDEX_WAIT_MS = 2500;
 
 /** The wallet's USDC (associated account) in US$, or null when unreadable. */
 async function walletUsdcBalance(wallet: string): Promise<number | null> {
@@ -265,13 +271,13 @@ async function handleGET(request: NextRequest, context: Context) {
     }
     if (path[0] === "watched-wallets" && path.length === 1) {
       requireLoopback(request.url, request.headers.get("host"));
-      await session();
+      await assertOwnerSession(await session());
       return json({ wallets: await watchedWallets() });
     }
     // The engine's smart wallets monitor writes it; this only reads the store.
     if (path[0] === "smart-wallets" && path.length === 1) {
       requireLoopback(request.url, request.headers.get("host"));
-      await session();
+      await assertOwnerSession(await session());
       return json(await smartWalletsView());
     }
     if (path[0] === "wallet" && path[1] && path[2] === "history") {
@@ -354,10 +360,27 @@ async function handleGET(request: NextRequest, context: Context) {
       return json(
         await simulatorPoolBins(url.searchParams.get("address") || ""),
       );
+    // A closed position's: the candles of its whole life (seconds).
+    if (path[0] === "pool-candles" && url.searchParams.has("opened"))
+      return json(
+        await poolLifeCandles(
+          url.searchParams.get("address") || "",
+          Number(url.searchParams.get("opened")),
+          Number(url.searchParams.get("closed")),
+        ),
+      );
     // The position card's price chart: one pool's candles (cached 60 s).
     if (path[0] === "pool-candles")
       return json({
         candles: await poolCandles(
+          url.searchParams.get("address") || "",
+          candleFrame(url.searchParams.get("frame")),
+        ),
+      });
+    // "Taxas" under those candles: what the pool paid its LPs in each one.
+    if (path[0] === "pool-fees")
+      return json({
+        fees: await poolFeeHistory(
           url.searchParams.get("address") || "",
           candleFrame(url.searchParams.get("frame")),
         ),
@@ -463,9 +486,17 @@ async function handleGET(request: NextRequest, context: Context) {
     }
     if (path[0] === "pool" && path[1]) {
       new PublicKey(path[1]);
+      // TVL, volume and fees come from the index: waited for a moment beside
+      // the chain reads (poolInfo then finds them in the cache), so a pool
+      // picked after the list's cache expired does not lose them.
+      const metrics = Promise.race([
+        indexedPoolMetrics(path[1]).catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, POOL_INDEX_WAIT_MS)),
+      ]);
       const client = await poolClient(path[1]);
-      const info = await poolInfo(path[1], client);
       const bins = await client.getBinsAroundActiveBin(20, 20);
+      await metrics;
+      const info = await poolInfo(path[1], client);
       return json({
         pool: info,
         bins: bins.bins.map((b) => ({
@@ -809,6 +840,14 @@ async function handleGET(request: NextRequest, context: Context) {
         marks: await engineOpeningMarks(wallet, network, positions),
       });
     }
+    // What the bot recorded of one position (position-history-read.ts).
+    if (path[0] === "position-history" && path.length === 2) {
+      requireLoopback(request.url, request.headers.get("host"));
+      const { engineReadPositionHistory } = await import(
+        "@/lib/position-history-read"
+      );
+      return json(await engineReadPositionHistory(wallet, path[1]));
+    }
     if (path[0] === "export") {
       // Observation only (advance=false): exporting never signs or sends.
       // The period and the search of Histórico (absent: everything), so the
@@ -860,7 +899,7 @@ async function handlePOST(request: NextRequest, context: Context) {
     const body = parseJson(rawBody);
     if (path[0] === "watched-wallets" && path.length === 1) {
       requireLoopback(request.url, request.headers.get("host"));
-      await session();
+      await assertOwnerSession(await session());
       return json(await changeWatchedWallet(body));
     }
     if (path[0] === "vault") return await postVault(request, path, body);
@@ -911,6 +950,7 @@ async function handlePOST(request: NextRequest, context: Context) {
         .object({ language: z.enum(["en", "pt-BR"]).optional() })
         .strict()
         .parse(body);
+      await assertOwnerSession(wallet);
       const { startReshapeAnalysis } = await import("@/lib/reshape-analysis");
       const { reshapeAnalysisDeps } = await import("@/lib/reshape-analysis-io");
       return json({

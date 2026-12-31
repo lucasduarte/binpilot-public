@@ -17,6 +17,7 @@ import {
   followRefusedRetryMs,
 } from "./range-follow-policy";
 import { logSwallowed } from "./diagnostic-log";
+import { countOf } from "./plural";
 import type { Operation } from "./types";
 import { gridPaid, landingCost } from "./range-follow-book";
 import { SOL_USD_MISSING_UNLANDED } from "./range-follow-fees";
@@ -24,6 +25,7 @@ import { settlePending } from "./range-follow";
 import {
   RETRY_MARK,
   followNotice,
+  RETRIES_ALONE,
   gridHalfHeadline,
   refusedRetryMark,
   sendLanded,
@@ -156,10 +158,10 @@ export async function refusedSend(ctx: TickContext, op: Operation) {
             ? [
                 halfMark!.tries > GRID_HALF_REDO_MAX
                   ? `Já foram ${halfMark!.tries - 1} tentativas de terminar o rebalanceamento e não insisto só para terminar: se o gatilho de preço ainda pedir, ele tenta, até ${GRID_UNLANDED_PAUSE_AT} envios seguidos sem entrar (ou 1 hora), e aí o ${gridName(rule.grid)} pausa. O monitoramento continua; os limites de gastos permanecem válidos.`
-                  : `Refaço o rebalanceamento a partir da posição como ficou em ${Math.round(retryMs / 1000)} s, com leitura nova do preço; pode custar até 2 transações por tentativa (${refused} envios recusados seguidos). Não precisa fazer nada nem tocar em Resolver pendência. O monitoramento continua; os limites de gastos permanecem válidos.`,
+                  : `Refaço o rebalanceamento a partir da posição como ficou em ${Math.round(retryMs / 1000)} s, com leitura nova do preço; pode custar até 2 transações por tentativa (${countOf(refused, "envio recusado", "envios recusados seguidos")}). Não precisa fazer nada nem tocar em Resolver pendência. O monitoramento continua; os limites de gastos permanecem válidos.`,
               ]
             : [
-                `Tento de novo sozinho em ${Math.round(retryMs / 1000)} s, se o preço ainda pedir o movimento (${refused} envios recusados seguidos). O monitoramento continua; os limites de gastos permanecem válidos.`,
+                `Tento de novo sozinho em ${Math.round(retryMs / 1000)} s, se o preço ainda pedir o movimento (${countOf(refused, "envio recusado", "envios recusados seguidos")}). O monitoramento continua; os limites de gastos permanecem válidos.`,
               ]),
       // A long streak is no longer one unlucky tick: the owner may
       // want to stop paying fees for it (the spacing keeps growing).
@@ -186,6 +188,15 @@ export async function refusedSend(ctx: TickContext, op: Operation) {
             headline: gridHalfHeadline(`${Math.round(retryMs / 1000)} s`),
           }
         : {}),
+      // Sent again by itself: a step of the movement, without sound. The
+      // owner's own request, the redistribution made once, the tries spent
+      // and a long streak are his to weigh: they ring.
+      ...(!op.input.rebalanceNow &&
+      !op.input.belowFloorExit &&
+      (!half || (redoes && halfMark!.tries <= GRID_HALF_REDO_MAX)) &&
+      refused < FOLLOW_REFUSED_STREAK_ALERT
+        ? RETRIES_ALONE
+        : { move: "end" as const }),
     },
   );
   return;
@@ -280,7 +291,7 @@ export async function failedMove(ctx: TickContext, op: Operation) {
         "Não precisa fazer nada.",
       ],
       undefined,
-      { level: "warning" },
+      { level: "warning", ...RETRIES_ALONE },
     );
   else if (oneSide)
     followNotice(
@@ -303,6 +314,7 @@ export async function failedMove(ctx: TickContext, op: Operation) {
         level: "warning",
         // The short line only while it finishes by itself.
         ...(rule.grid && redoes ? { headline: gridHalfHeadline("1 min") } : {}),
+        ...(redoes ? RETRIES_ALONE : { move: "end" as const }),
       },
     );
   else

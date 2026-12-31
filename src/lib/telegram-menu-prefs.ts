@@ -19,11 +19,15 @@ import {
   escapeHtml,
   formatSolAmount,
   quote,
+  quoteFold,
   shortAddress,
 } from "./telegram-format";
 import {
   DAILY_HOURS,
   NOTIFY_GROUPS,
+  NOTICE_MODE_EMOJI,
+  dailyMode,
+  groupMode,
   groupMuted,
   OPEN_AMOUNT_CHOICES,
   OPEN_WIDTH_CHOICES,
@@ -69,72 +73,92 @@ import {
 } from "./telegram-trailing";
 import {
   MENU_STRATEGY_LABELS,
+  SHORT_STRATEGY,
   type PrefsField,
   type PrefsSection,
   TRAIL_CHIPS,
   TRAIL_HEADS,
   menuData,
 } from "./telegram-menu-codec";
-import { button, check, menuButton, pairs } from "./telegram-menu-common";
+import {
+  button,
+  check,
+  menuButton,
+  moreButton,
+  pairs,
+} from "./telegram-menu-common";
 import type { Screen } from "./telegram-menu";
 import {
   entryLimitLines,
+  OPENING_SETTINGS_HELP,
   openingSettingsLines,
 } from "./telegram-menu-prefs-chips";
 import { trailingChipRows } from "./telegram-menu-tpsl";
 
 // ---- ⚙️ Ajustes -----------------------------------------------------------------
 const lamportsText = (lamports: number) => formatSolAmount(lamports / 1e9, 6);
+/** The groups of 🔔 Avisos as the screen shows them: what the owner acts on
+ * and what fills the chat first. */
+const NOTICE_ORDER = [
+  "range",
+  "pnl",
+  "follow",
+  "updates",
+  "triggerAdvice",
+  "volume",
+  "sweep",
+  "feesAbove",
+  "tpsl",
+  "jupiter",
+  "engine",
+] as const;
 const prefsBack = () => [button("⬅ Ajustes", menuData.prefs()), menuButton()];
 const tpslPair = (prefs: TelegramPrefs["tpsl"]) =>
   prefs.takeProfitPercent === undefined && prefs.stopLossPercent === undefined
     ? "off"
     : `${prefs.takeProfitPercent !== undefined ? `+${formatNumber(prefs.takeProfitPercent)}` : "—"}/${prefs.stopLossPercent !== undefined ? `−${formatNumber(prefs.stopLossPercent)}` : "—"}`;
-/** What "PnL realizável nas regras novas" does, and what it costs. */
-export const REALIZABLE_DEFAULT_HELP = [
-  "Julga o stop e o take profit pelo que a venda renderia de verdade (taxa da pool e impacto de preço), não pelo preço de tela. Em pool pequena a posição pode nascer alguns pontos negativa e o stop disparar mais cedo. Usa cotações da Jupiter.",
-  "Vale para todo TP/SL novo criado pelo bot. Regras que já existem não mudam: cada uma liga ou desliga na tela 🎯 TP/SL da posição.",
-];
-/** "⛽ Taxa de prioridade das saídas do TP/SL" (Ajustes → TP/SL). */
+/** "+30% / −15%", "+30%, sem SL", "desligado". */
+const tpslWords = (prefs: TelegramPrefs["tpsl"]) => {
+  const tp = prefs.takeProfitPercent;
+  const sl = prefs.stopLossPercent;
+  if (tp === undefined && sl === undefined) return "Sem TP e sem SL";
+  if (sl === undefined) return `+${formatNumber(tp!)}%, sem SL`;
+  if (tp === undefined) return `−${formatNumber(sl)}%, sem TP`;
+  return `+${formatNumber(tp)}% / −${formatNumber(sl)}%`;
+};
+/** What each option of new TP/SL rules does and costs (folded). */
+export const REALIZABLE_DEFAULT_HELP =
+  "<b>PnL realizável:</b> julga pelo que a venda renderia de verdade. Em pool pequena o stop pode disparar antes.";
+/** "⛽ Taxa de prioridade das saídas do TP/SL" (the engine's log and the
+ * typed value say it whole; the screen says "Prioridade"). */
 export const TPSL_FEE_LABEL = "⛽ Taxa de prioridade das saídas do TP/SL";
+export const TPSL_FEE_APPLY_LABEL = "🔁 Aplicar ⛽ às abertas";
 const TPSL_FEE_SCOPE =
-  "Vale para todo TP/SL novo, do bot e do painel; as regras que já existem mantêm a sua até você tocar em Aplicar às regras abertas.";
+  "Vale para todo TP/SL novo, do bot e do painel; os que já existem mantêm a sua até você tocar em Aplicar ⛽ às abertas.";
 /** With the engine's protective priority off (`PROTECTIVE_PRIORITY_FEE_
  * LAMPORTS` unset): every exit bids the market up to the rule's total. */
-export const TPSL_FEE_HELP = `O máximo que cada transação de uma saída do TP/SL (stop loss, take profit, trailing, fora da faixa, idade máxima) paga para entrar mais rápido no bloco: o lance segue o mercado, até este valor. ${TPSL_FEE_SCOPE}`;
+export const TPSL_FEE_HELP = `<b>Prioridade:</b> o máximo pago por transação para sair mais rápido: o lance segue o mercado, até este valor. ${TPSL_FEE_SCOPE}`;
 /** With it on (protective-priority.ts): a protective withdrawal bids at
  * least the rule's whole total, when its proof (the reserve for the other
  * exits) passes. */
-export const TPSL_FEE_HELP_PROTECTIVE = `Cada saída de proteção (stop loss, trailing, fora da faixa) paga pelo menos este valor por transação para entrar mais rápido no bloco (se a carteira tiver SOL livre para a reserva das outras saídas; senão, até este valor), e mais se o mercado pedir, até o teto de proteção do engine; take profit e idade máxima pagam até este valor. ${TPSL_FEE_SCOPE}`;
-export const TPSL_FEE_APPLY_LABEL = "🔁 Aplicar às regras abertas";
+export const TPSL_FEE_HELP_PROTECTIVE = `<b>Prioridade:</b> uma saída de proteção (stop loss, trailing, fora da faixa) paga pelo menos este valor por transação, se a carteira tiver SOL livre para a reserva das outras saídas (senão, até este valor), e mais se o mercado pedir, até o teto de proteção do engine; take profit e idade máxima pagam até este valor. ${TPSL_FEE_SCOPE}`;
+/** "0.0005 SOL por saída": the fee of a rule, as the TP/SL screens say it. */
 export const tpslFeeText = (lamports: number) =>
   `${lamportsText(lamports)} por saída`;
-/** The switch of the trailing for new rules (Ajustes). */
-export const TRAILING_DEFAULT_LABEL = "📈 Trailing nas regras novas";
 export const TRAILING_DEFAULT_HELP =
-  "Ligado, todo TP/SL novo criado pelo bot (junto com uma abertura, ou em uma posição que ainda não tem regra) já nasce com este trailing. Regras que já existem não mudam: cada uma liga, desliga ou ajusta na tela 🎯 TP/SL da posição.";
-/** The trailing of new rules as Ajustes shows it. */
+  "<b>Trailing:</b> protege parte do lucro quando ele recua.";
+/** The trailing of new rules as Ajustes shows it: its numbers while on. */
 const trailingDefaultLines = (tpsl: TelegramPrefs["tpsl"]) => {
   const trailing = tpsl.trailing ?? TRAILING_SUGGESTED;
   return tpsl.trailingOn
-    ? [
-        `${TRAILING_DEFAULT_LABEL}: on · ${trailingText(trailing)}`,
-        ...trailingExplained(trailing, tpsl.takeProfitPercent),
-        TRAILING_DEFAULT_HELP,
-      ]
-    : [
-        `${TRAILING_DEFAULT_LABEL}: off`,
-        `Ao ligar, começa com ${trailingText(trailing)}. ${TRAILING_DEFAULT_HELP}`,
-      ];
+    ? trailingExplained(trailing, tpsl.takeProfitPercent)
+    : [];
 };
-/** The switch of "taxas ao sair por cima" for new openings (Ajustes). */
-export const FEES_ABOVE_DEFAULT_LABEL =
-  "💸 Taxas ao sair por cima nas aberturas novas";
-/** What it does, and what it leaves alone. */
-export const FEES_ABOVE_DEFAULT_HELP = [
-  "Ligado, toda abertura nova feita pelo bot já começa com as taxas ao sair por cima ligadas: quando a posição sai da faixa por cima, coleta as taxas e vende o token. Dá para desligar em uma abertura só, na tela dela, sem mudar este ajuste.",
-  "Posições que já existem não mudam: cada uma liga ou desliga no cartão da posição.",
-];
+/** The switch of "taxas ao sair por cima" for new openings, and what it
+ * leaves alone. */
+export const FEES_ABOVE_DEFAULT_LABEL = "Taxas ao sair por cima";
+export const FEES_ABOVE_DEFAULT_HELP =
+  "<b>Taxas ao sair por cima:</b> coleta e vende o token quando a posição sai da faixa por cima. Dá para desligar em uma abertura só, na tela dela.";
 /** The line of an opening's review when the setting is on and this
  * opening was switched off on its own screen. */
 export const FEES_ABOVE_OFF_HERE =
@@ -194,14 +218,24 @@ export const keepListLines = (keep: KeepShown) =>
         ? [
             `📌 Marcados para não vender (${keep.length}/${SWEEP_KEEP_MAX}), também em 🧹 Vender tudo:`,
             ...keep.map((token) => `• ${keepLabel(token)}`),
-            "O Zap Out, o TP/SL e o Coletar + vender também deixam de vender esses tokens: no stop loss, a liquidez sai da pool mas o token fica na carteira, exposto ao preço.",
-            "Toque em um para tirar da lista. Uma saída já em andamento não muda.",
-            KEEP_LIST_WALLET,
+            "⚠️ Nem o stop loss vende estes: a liquidez sai da pool e o token fica na carteira, exposto ao preço.",
+            "Toque em um para tirar da lista.",
           ]
         : [
             "📌 Nenhum token marcado para não vender. Para marcar: abra a posição e toque em 🔒 Não vender.",
-            KEEP_LIST_WALLET,
           ];
+/** What the list does, folded under it. */
+export const keepListHelp = (keep: KeepShown) =>
+  keep === null || keep === "locked"
+    ? []
+    : [
+        ...(keep.length
+          ? [
+              "O Zap Out, o TP/SL e o Coletar + vender também deixam de vender os tokens marcados. Uma saída já em andamento não muda.",
+            ]
+          : []),
+        KEEP_LIST_WALLET,
+      ];
 /** "📉 Alerta de volume: 24h abaixo de $10K por 2 h" / "… off". */
 export const volumeAlertLine = (volume: VolumeAlertConfig) =>
   volume.enabled
@@ -254,38 +288,22 @@ export function prefsScreen(
     values.map((value, i) =>
       button(check(selected(value), label(value)), menuData.prefsSet(field, i)),
     );
-  const head = (title: string, lines: string[]) =>
-    [`<b>⚙️ Ajustes · ${title}</b>`, quote(lines)].join("\n");
-  if (section === "x")
-    return {
-      text: head("Execução", [
-        `💱 Tolerância de preço ${formatNumber(prefs.slippageBps / 100)}%`,
-        `⛽ Taxa de prioridade até ${lamportsText(prefs.priorityFeeLamports)}`,
-      ]),
-      keyboard: [
-        [
-          button("💱 Tolerância", menuData.prefs("s")),
-          button("⛽ Taxa de prioridade", menuData.prefs("p")),
-        ],
-        prefsBack(),
-      ],
-    };
-  if (section === "a")
-    return {
-      text: head("Automações", [
-        `🎯 TP/SL na abertura ${tpslPair(prefs.tpsl)}${prefs.tpsl.realizablePnl ? " · realizável" : ""}${prefs.tpsl.trailingOn ? " · trailing" : ""}${prefs.feesAbove ? " · 💸 taxas por cima" : ""}`,
-        `📈 Acompanhar: ${followPrefsText(prefs)}`,
-        `🧹 ${autoSweepText(prefs)} · ▶️ Zap Out ${prefs.autoResumeZapOut ? "on" : "off"}${keep === null ? " · ⚠️ lista não vender ilegível" : keep !== "locked" && keep.length ? ` · 📌 ${keep.length} não vender` : ""}`,
-      ]),
-      keyboard: [
-        [
-          button("🎯 TP/SL", menuData.prefs("t")),
-          button("📈 Acompanhar", menuData.prefs("f")),
-        ],
-        [button("🧹 Varredura automática", menuData.prefs("v"))],
-        prefsBack(),
-      ],
-    };
+  /** A section: how it is, and what explains it folded under it. */
+  const head = (title: string, lines: string[], help: string[] = []) =>
+    [
+      `<b>⚙️ Ajustes · ${title}</b>`,
+      quote(lines),
+      ...(help.length ? [quoteFold(help)] : []),
+    ].join("\n");
+  /** A group of notices, with how it arrives now; a chip carries the
+   * group's own index, whatever its place on the screen. */
+  const noticeChip = (key: string) => {
+    const i = NOTIFY_GROUPS.findIndex((group) => group.key === key);
+    return button(
+      `${NOTICE_MODE_EMOJI[groupMode(prefs, key)]} ${NOTIFY_GROUPS[i].label}`,
+      menuData.prefsSet("nt", i),
+    );
+  };
   if (section === "s")
     return {
       text: head("Tolerância de preço (slippage)", [
@@ -331,11 +349,15 @@ export function prefsScreen(
     };
   if (section === "o")
     return {
-      text: head("Abertura", [
-        `🧩 ${MENU_STRATEGY_LABELS[open.strategy]} · ${formatNumber(open.widthPercent)}% abaixo`,
-        `💰 ${open.amountSol ? `${open.amountSol} SOL` : "—"} · 📈 Acompanhar ${open.follow ? "on" : "off"}`,
-        ...(opening ? openingSettingsLines(opening) : []),
-      ]),
+      text: head(
+        "Abertura",
+        [
+          `🧩 ${MENU_STRATEGY_LABELS[open.strategy]} · ${formatNumber(open.widthPercent)}% abaixo`,
+          `💰 ${open.amountSol ? `${open.amountSol} SOL` : "—"} · 📈 Acompanhar ${open.follow ? "on" : "off"}`,
+          ...(opening ? openingSettingsLines(opening) : []),
+        ],
+        opening ? OPENING_SETTINGS_HELP : [],
+      ),
       keyboard: [
         ...pairs(
           chips(
@@ -397,10 +419,11 @@ export function prefsScreen(
     };
   if (section === "e" && opening)
     return {
-      text: head(ENTRY_LIMITS_LABEL.replace(/^🛡 /, ""), [
-        ...entryLimitLines(opening),
-        ENTRY_LIMITS_HELP,
-      ]),
+      text: head(
+        ENTRY_LIMITS_LABEL.replace(/^🛡 /, ""),
+        [...entryLimitLines(opening)],
+        [ENTRY_LIMITS_HELP],
+      ),
       keyboard: [
         [
           ...chips(
@@ -447,28 +470,39 @@ export function prefsScreen(
         prefsBack(),
       ],
     };
-  if (section === "t")
+  if (section === "t") {
+    const { takeProfitPercent: tp, stopLossPercent: sl } = prefs.tpsl;
+    const trailing = trailingDefaultLines(prefs.tpsl);
     return {
-      text: head("TP/SL na abertura", [
-        `🎯 ${tpslPair(prefs.tpsl)}`,
-        `💸 PnL realizável nas regras novas: ${prefs.tpsl.realizablePnl ? "on" : "off"}`,
-        ...REALIZABLE_DEFAULT_HELP,
-        ...trailingDefaultLines(prefs.tpsl),
-        `${FEES_ABOVE_DEFAULT_LABEL}: ${prefs.feesAbove ? "on" : "off"}`,
-        ...FEES_ABOVE_DEFAULT_HELP,
-        `${TPSL_FEE_LABEL}: ${tpslFeeText(tpslExitFee(prefs))}`,
-        options.protectivePriority ? TPSL_FEE_HELP_PROTECTIVE : TPSL_FEE_HELP,
-      ]),
+      text: [
+        "<b>🎯 TP/SL das posições novas</b>",
+        `${tpslWords(prefs.tpsl)} · as abertas não mudam`,
+        // A typed value: no chip shows it.
+        ...((TPSL_FEE_CHOICES as readonly number[]).includes(tpslExitFee(prefs))
+          ? []
+          : [`⛽ ${tpslFeeText(tpslExitFee(prefs))}`]),
+        ...(trailing.length ? [quote(trailing)] : []),
+        quoteFold([
+          REALIZABLE_DEFAULT_HELP,
+          // Off: what a tap starts it with.
+          prefs.tpsl.trailingOn
+            ? TRAILING_DEFAULT_HELP
+            : `${TRAILING_DEFAULT_HELP} Ao ligar, começa com ${trailingText(prefs.tpsl.trailing ?? TRAILING_SUGGESTED)}.`,
+          FEES_ABOVE_DEFAULT_HELP,
+          options.protectivePriority ? TPSL_FEE_HELP_PROTECTIVE : TPSL_FEE_HELP,
+        ]),
+      ].join("\n"),
       keyboard: [
+        // The first chip of each row says which one it is.
         [
           ...chips(
             "tt",
             TP_CHIPS,
-            (v) => v === prefs.tpsl.takeProfitPercent,
-            (v) => `+${v}%`,
+            (v) => v === tp,
+            (v) => `${v === TP_CHIPS[0] ? "TP " : ""}+${v}%`,
           ),
           button(
-            check(prefs.tpsl.takeProfitPercent === undefined, "Sem TP"),
+            check(tp === undefined, "off"),
             menuData.prefsSet("tt", TP_CHIPS.length),
           ),
         ],
@@ -476,30 +510,28 @@ export function prefsScreen(
           ...chips(
             "ts",
             SL_CHIPS,
-            (v) => v === prefs.tpsl.stopLossPercent,
-            (v) => `−${v}%`,
+            (v) => v === sl,
+            (v) => `${v === SL_CHIPS[0] ? "SL " : ""}−${v}%`,
           ),
           button(
-            check(prefs.tpsl.stopLossPercent === undefined, "Sem SL"),
+            check(sl === undefined, "off"),
             menuData.prefsSet("ts", SL_CHIPS.length),
           ),
         ],
         [
           button(
-            `💸 PnL realizável nas regras novas: ${prefs.tpsl.realizablePnl ? "on" : "off"}`,
+            `PnL realizável: ${prefs.tpsl.realizablePnl ? "on" : "off"}`,
             menuData.prefsSet("tr", 0),
+          ),
+          button(
+            `Trailing: ${prefs.tpsl.trailingOn ? "on" : "off"}`,
+            menuData.prefsSet("tg", 0),
           ),
         ],
         [
           button(
             `${FEES_ABOVE_DEFAULT_LABEL}: ${prefs.feesAbove ? "on" : "off"}`,
             menuData.prefsSet("tf", 0),
-          ),
-        ],
-        [
-          button(
-            `${TRAILING_DEFAULT_LABEL}: ${prefs.tpsl.trailingOn ? "on" : "off"}`,
-            menuData.prefsSet("tg", 0),
           ),
         ],
         ...(prefs.tpsl.trailingOn
@@ -527,25 +559,28 @@ export function prefsScreen(
         prefsBack(),
       ],
     };
+  }
   if (section === "n")
     return {
       // Errors pass every mute; TP/SL alerts pass the 🔕 1h of a position
       // unless their group is silenced here.
-      text: head("Avisos", [
+      text: [
+        "<b>🔔 Avisos e som</b>",
+        "🔔 com som · 🔕 sem som · ✖ desligado",
         groupMuted(prefs, "tpsl")
-          ? "Erros sempre chegam."
-          : "Erros e alertas de TP/SL sempre chegam.",
-      ]),
+          ? "Erros sempre chegam com som."
+          : "Erros e TP/SL sempre chegam com som.",
+      ].join("\n"),
       keyboard: [
-        ...pairs(
-          NOTIFY_GROUPS.map((group, i) =>
-            button(
-              `${groupMuted(prefs, group.key) ? "🔕" : "🔔"} ${group.label}`,
-              menuData.prefsSet("nt", i),
-            ),
+        ...pairs([
+          ...NOTICE_ORDER.slice(0, 5).map(noticeChip),
+          button(
+            `${NOTICE_MODE_EMOJI[dailyMode(prefs)]} Resumo diário`,
+            menuData.prefsSet("ds", 0),
           ),
-        ),
-        [button("🗓 Resumo", menuData.prefs("d"))],
+          ...NOTICE_ORDER.slice(5).map(noticeChip),
+        ]),
+        [button("🗓 Horário do resumo e alertas", menuData.prefs("d"))],
         prefsBack(),
       ],
     };
@@ -617,15 +652,21 @@ export function prefsScreen(
     };
   if (section === "v")
     return {
-      text: head("Varredura automática", [
-        `🧹 ${autoSweepText(prefs)}`,
-        AUTO_SWEEP_WARNING,
-        "Sem revisão. Ficam: poeira (menos de 0.001 SOL), token em uso por uma operação e token que acabou de chegar.",
-        "Antes da primeira venda aviso o que será vendido. Se a rota pagar menos da metade do valor estimado (acima de 0.05 SOL), não vendo sozinho: pergunto. Token preso por mais de uma hora (sem rota, congelado, em uso) vira aviso, uma vez por dia.",
-        "Usa a tolerância de preço dos Ajustes; se o mercado recusar o mesmo token em passadas seguidas, sobe um degrau por passada (a escada da venda de proteção).",
-        `▶️ Zap Out pausado se retoma sozinho: ${prefs.autoResumeZapOut ? "on" : "off"}`,
-        ...keepListLines(keep).map(escapeHtml),
-      ]),
+      text: head(
+        "Varredura automática",
+        [
+          `🧹 ${autoSweepText(prefs)}`,
+          AUTO_SWEEP_WARNING,
+          `▶️ Zap Out pausado se retoma sozinho: ${prefs.autoResumeZapOut ? "on" : "off"}`,
+          ...keepListLines(keep).map(escapeHtml),
+        ],
+        [
+          "Sem revisão. Ficam: poeira (menos de 0.001 SOL), token em uso por uma operação e token que acabou de chegar.",
+          "Antes da primeira venda aviso o que será vendido. Se a rota pagar menos da metade do valor estimado (acima de 0.05 SOL), não vendo sozinho: pergunto. Token preso por mais de uma hora (sem rota, congelado, em uso) vira aviso, uma vez por dia.",
+          "Usa a tolerância de preço dos Ajustes; se o mercado recusar o mesmo token em passadas seguidas, sobe um degrau por passada (a escada da venda de proteção).",
+          ...keepListHelp(keep).map(escapeHtml),
+        ],
+      ),
       keyboard: [
         [
           ...chips(
@@ -671,24 +712,30 @@ export function prefsScreen(
       100,
     );
     return {
-      text: head("Acompanhar", [
-        `📏 Alta para mover: ${percentText(follow.thresholdPercent)} acima do topo da faixa, e sempre com o topo da faixa nova pelo menos ${FOLLOW_MIN_SHIFT_BINS} bins acima do atual (gatilho efetivo em bins: o maior entre a alta e a distância + ${FOLLOW_MIN_SHIFT_BINS}; nunca refaz a faixa nos mesmos bins)`,
-        `⏱ Tempo fora da faixa: ${follow.outMinutes ? `move após ${follow.outMinutes} min com o preço ${FOLLOW_MIN_SHIFT_BINS} bins ou mais além de onde um movimento o deixa${follow.glued ? ` (colada: ${followClockBins(1)} bins acima do topo da faixa)` : ""}` : "desligado (só move pela alta)"}`,
-        `↕️ Distância depois de mover: ${follow.glued ? "colada no preço (1 bin)" : "a mesma que a faixa tiver do preço ao abrir"}`,
-        ...(follow.glued
-          ? []
-          : [
-              `Se a faixa abrir longe do preço (mais que a alta acima), ela move a cada ${FOLLOW_MIN_SHIFT_BINS} bins de alta. A revisão da abertura mostra os bins.`,
-            ]),
-        ...(plan.warning ? [plan.warning] : []),
-        ...(follow.outMinutes
-          ? [
-              `⏱ Com o tempo ligado a faixa pode mover até ${countOf(Math.max(1, Math.floor(60 / follow.outMinutes)), "vez", "vezes")} por hora só por o preço ficar parado acima dela; o limite de movimentos de cada acompanhamento vale.`,
-            ]
-          : []),
-        "A alta e o tempo valem para acompanhamentos novos. A distância vale para aberturas com acompanhar: ao ligar numa posição que já existe, começa colada (1 bin) ou na que a regra dela já tinha, e dá para escolher na tela 📈 Acompanhar.",
-        "Os já ligados mudam na posição: 📈 Acompanhar.",
-      ]),
+      text: head(
+        "Acompanhar",
+        [
+          `📈 ${followPrefsText(prefs)}`,
+          ...(plan.warning ? [plan.warning] : []),
+        ],
+        [
+          `📏 Alta para mover: ${percentText(follow.thresholdPercent)} acima do topo da faixa, e sempre com o topo da faixa nova pelo menos ${FOLLOW_MIN_SHIFT_BINS} bins acima do atual (gatilho efetivo em bins: o maior entre a alta e a distância + ${FOLLOW_MIN_SHIFT_BINS}; nunca refaz a faixa nos mesmos bins)`,
+          `⏱ Tempo fora da faixa: ${follow.outMinutes ? `move após ${follow.outMinutes} min com o preço ${FOLLOW_MIN_SHIFT_BINS} bins ou mais além de onde um movimento o deixa${follow.glued ? ` (colada: ${followClockBins(1)} bins acima do topo da faixa)` : ""}` : "desligado (só move pela alta)"}`,
+          `↕️ Distância depois de mover: ${follow.glued ? "colada no preço (1 bin)" : "a mesma que a faixa tiver do preço ao abrir"}`,
+          ...(follow.glued
+            ? []
+            : [
+                `Se a faixa abrir longe do preço (mais que a alta acima), ela move a cada ${FOLLOW_MIN_SHIFT_BINS} bins de alta. A revisão da abertura mostra os bins.`,
+              ]),
+          ...(follow.outMinutes
+            ? [
+                `⏱ Com o tempo ligado a faixa pode mover até ${countOf(Math.max(1, Math.floor(60 / follow.outMinutes)), "vez", "vezes")} por hora só por o preço ficar parado acima dela; o limite de movimentos de cada acompanhamento vale.`,
+              ]
+            : []),
+          "A alta e o tempo valem para acompanhamentos novos. A distância vale para aberturas com acompanhar: ao ligar numa posição que já existe, começa colada (1 bin) ou na que a regra dela já tinha, e dá para escolher na tela 📈 Acompanhar.",
+          "Os já ligados mudam na posição: 📈 Acompanhar.",
+        ],
+      ),
       keyboard: [
         chips(
           "fp",
@@ -718,30 +765,57 @@ export function prefsScreen(
       ],
     };
   }
+  // The whole of it on one screen, each button with how it is now. "x" and
+  // "a" are the groups of screens sent before (💱 Execução, 🤖 Automações).
+  const strategy = SHORT_STRATEGY[open.strategy];
   return {
-    text: "<b>⚙️ Ajustes</b>",
+    text: [
+      "<b>⚙️ Ajustes</b>",
+      "Toque para mudar.",
+      ...(keep === null
+        ? ["⚠️ Lista de tokens para não vender ilegível: abra 🧹 Varredura."]
+        : []),
+    ].join("\n"),
     keyboard: [
       [
-        button("💱 Execução", menuData.prefs("x")),
-        button("➕ Abertura", menuData.prefs("o")),
-      ],
-      [
-        button("🤖 Automações", menuData.prefs("a")),
-        button("🔔 Avisos", menuData.prefs("n")),
-      ],
-      // Words only: the cards read the range and the token's value in its
-      // market cap or in its price in US$ (telegram-format-range.ts).
-      [
         button(
-          `📏 Faixa em: ${prefs.valueScale === "usd" ? "Preço USD" : "Market cap"}`,
-          menuData.prefsSet("vs", 0),
+          `💱 Tolerância ${formatNumber(prefs.slippageBps / 100)}%`,
+          menuData.prefs("s"),
+        ),
+        button(
+          `⛽ Prioridade ${formatNumber(prefs.priorityFeeLamports / 1e9, { maximumFractionDigits: 6 })}`,
+          menuData.prefs("p"),
         ),
       ],
       [
-        button("🩺 Status", menuData.status()),
-        button("❓ Ajuda", menuData.help()),
+        button(
+          `➕ Abertura: ${strategy} ${formatNumber(open.widthPercent)}%`,
+          menuData.prefs("o"),
+        ),
+        button(`🎯 TP/SL ${tpslPair(prefs.tpsl)}`, menuData.prefs("t")),
       ],
-      [menuButton()],
+      [
+        button(
+          `📈 Acompanhar ${percentText(prefs.followTrigger.thresholdPercent)}`,
+          menuData.prefs("f"),
+        ),
+        button(
+          `🧹 Varredura ${prefs.autoSweepMinutes ? `${prefs.autoSweepMinutes} min` : "off"}`,
+          menuData.prefs("v"),
+        ),
+      ],
+      // The switch on the right, where neither "⚙️ Ajustes" of ☰ Mais nor
+      // "⬅ Ajustes" of a section was (telegram-double-tap-layout.test.ts).
+      // Words only: the cards read the range and the token's value in its
+      // market cap or in its price in US$ (telegram-format-range.ts).
+      [
+        button("🔔 Avisos e som", menuData.prefs("n")),
+        button(
+          `📏 Faixa em ${prefs.valueScale === "usd" ? "US$" : "MC"}`,
+          menuData.prefsSet("vs", 0),
+        ),
+      ],
+      [moreButton()],
     ],
   };
 }

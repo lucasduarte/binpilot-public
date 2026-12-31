@@ -28,6 +28,7 @@ import {
 import { resumeAutomations } from "@/lib/automation-resume";
 import { sendTestNotification } from "@/lib/notify";
 import {
+  assertOwnerSession,
   json,
   type PostArgs,
   safetyView,
@@ -162,6 +163,9 @@ export async function postSettings({ request, path, body, wallet }: PostArgs) {
       .parse(body);
     // Pausing is always allowed with a session (it only reduces risk).
     if (input.command === "pause-all") {
+      // Of the wallet the bot runs, not of any key that signs a challenge:
+      // the notice goes to the owner's Telegram with this request's text.
+      await assertOwnerSession(wallet);
       await activateKillSwitch(
         wallet,
         input.reason || "Pausa acionada por você.",

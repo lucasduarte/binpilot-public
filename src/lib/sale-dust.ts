@@ -73,21 +73,6 @@ export const leftUnsold = (
   token: Pick<ZapToken, "completed" | "dust" | "outside">,
 ) => !!token.completed && (!!token.dust || goneFromWallet(token));
 
-/** Whether a sale expected to pay `expectedAtomic` of the output is dust.
- * An unreadable amount is never dust. */
-export function isSaleDust(
-  expectedAtomic: bigint | string | undefined,
-  output: Pick<SaleOutput, "quote">,
-  priorityFeeLamports?: number,
-) {
-  if (expectedAtomic === undefined) return false;
-  if (typeof expectedAtomic === "string" && !/^\d+$/.test(expectedAtomic))
-    return false;
-  return (
-    BigInt(expectedAtomic) < saleDustLimitAtomic(output, priorityFeeLamports)
-  );
-}
-
 /** A plain decimal text (never exponential notation) of a number or decimal
  * text: what `toAtomic` accepts. */
 export const plainDecimal = (value: unknown) => {

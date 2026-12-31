@@ -89,6 +89,52 @@ export function operationNeverSigned(op: Operation) {
     }
   });
 }
+/** Nothing of this operation is on chain and nothing of it gets there by
+ * itself: no step confirmed or failed, and every signed attempt either
+ * proven expired (the status reconcile writes after its proof, or the
+ * delivery gate before its first request) or never handed to a provider.
+ * Bytes signed and never sent are sent only by the operation's own queue:
+ * once it is cancelled nobody sends them, and whoever replaces it still
+ * waits for their blockhash to expire (position-exit `conflict`). */
+export function operationWentNowhere(op: Operation) {
+  return (
+    op.steps.length > 0 &&
+    op.steps.every(
+      (step) =>
+        step.status !== "confirmed" &&
+        step.status !== "failed" &&
+        (step.status === "expired" ||
+          !(
+            step.submittedAt ||
+            step.lastBroadcastAt ||
+            step.broadcastAttempts
+          )),
+    )
+  );
+}
+/** Handed to a provider at least once: its bytes may be on the network. */
+export const sentStep = (step: Operation["steps"][number]) =>
+  !!(step.submittedAt || step.lastBroadcastAt || step.broadcastAttempts);
+/** This operation FAILED and nothing of it was done: a transaction of it
+ * landed and failed on chain, or was refused in the simulation of its send,
+ * no step confirmed, and no attempt of it is on its way (each one failed,
+ * expired by proof, or never handed to a provider). By the record alone:
+ * whoever acts on it still proves every signature settled for good
+ * (position-exit `settleExit`), since a failure seen in a confirmed block
+ * is final only once finalized. */
+export function operationFailedUndone(op: Operation) {
+  return (
+    !op.cancelledAt &&
+    op.steps.some((step) => step.status === "failed") &&
+    op.steps.every(
+      (step) =>
+        step.status === "failed" ||
+        step.status === "expired" ||
+        (!["confirmed", "submitted", "unknown"].includes(step.status) &&
+          !sentStep(step)),
+    )
+  );
+}
 /** A failed status or step that nothing is renewing and nothing can still
  * land on: the failure is definitive. */
 export function operationFailed(

@@ -157,6 +157,7 @@ export function createBotCardTap(bot: BotContext) {
     memeDraws = draw.catch(() => undefined);
     return draw;
   }
+  const making = new Set<string>();
   /** "🖼 Card PnL" (a new photo) and the buttons under a card (edited in
    * place). Resolves to a toast; any failure is only that toast. */
   async function cardTap(
@@ -175,6 +176,15 @@ export function createBotCardTap(bot: BotContext) {
         );
         return "Não foi possível ocultar.";
       }
+    }
+    if (tap.type === "rangePicture")
+      return bot.rangePictureTap(chatId, tap.ref);
+    // A new photo of the same position is on its way: a second tap waits
+    // for it instead of asking for another.
+    const asked = `${chatId}:${tap.ref}:${tap.closed ? "closed" : "open"}`;
+    if (tap.type === "card") {
+      if (making.has(asked)) return "Já estou gerando o card.";
+      making.add(asked);
     }
     try {
       const subject = await cardSubject(chatId, tap.ref, tap.closed);
@@ -267,6 +277,8 @@ export function createBotCardTap(bot: BotContext) {
         `[telegram] Card PnL falhou: ${errorText(error, [bot.currentToken])}`,
       );
       return CARD_UNAVAILABLE;
+    } finally {
+      if (tap.type === "card") making.delete(asked);
     }
   }
   return {

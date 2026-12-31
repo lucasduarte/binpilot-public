@@ -558,7 +558,14 @@ export function NotificationSettings({
     <>
       <SettingsCard
         title={uiText("Notificações")}
-        status={anyConfigured ? "Ativas" : "Desligadas"}
+        status={
+          settings
+            ? anyConfigured
+              ? "Ativas"
+              : "Desligadas"
+            : // Not read: no seal, never "Desligadas".
+              undefined
+        }
         wide
         className="automation-settings"
       >
@@ -850,7 +857,13 @@ export function AutomationProtectionSettings({
     <>
       <SettingsCard
         title={uiText("Pausa global e proteções")}
-        status={status?.killSwitch.active ? "Pausa ativa" : "Opcional"}
+        status={
+          !status && wallet
+            ? undefined
+            : status?.killSwitch.active
+              ? "Pausa ativa"
+              : "Opcional"
+        }
         className="automation-settings"
       >
         <div className="connection-settings">

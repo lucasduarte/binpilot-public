@@ -81,6 +81,9 @@ const BITMAP_BIN_ARRAYS = 512;
 export const LIMIT_SALE_NEEDS_NEW_BIN_ARRAY =
   "A escada passaria por uma parte da pool que ainda não existe (criá-la custaria SOL que não volta): escolha um alvo menor.";
 
+/** The token a redeem hands back is a loose token of the wallet again. */
+export const REDEEM_SWEEP_NOTE =
+  "Com a varredura automática ligada, o token que voltar pode ser vendido por ela: para ficar com ele, marque 🔒 Não vender antes.";
 type Deps = {
   connection: Pick<
     Connection,
@@ -853,7 +856,7 @@ export async function planLimitRedeem(
     },
     delivery: { transport: "rpc", tipLamports: 0 },
     status: "review",
-    summary: `Resgatar a venda na rede de ${described.tokenSymbol} (${described.pair}): o que não vendeu e o que já vendeu voltam para a carteira, e a ordem é fechada (o aluguel volta).`,
+    summary: `Resgatar a venda na rede de ${described.tokenSymbol} (${described.pair}): o que não vendeu e o que já vendeu voltam para a carteira, e a ordem é fechada (o aluguel volta).${Number(withdrawToken) > 0 ? ` ${REDEEM_SWEEP_NOTE}` : ""}`,
     createdAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + LIMIT_SALE_TTL_MS).toISOString(),
     details: {

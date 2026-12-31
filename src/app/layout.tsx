@@ -6,9 +6,11 @@ import "@fontsource-variable/jetbrains-mono";
 // screen styles, then component-scoped sheets.
 import "./globals.css";
 import "./styles/shell.css";
+import "./styles/data-age.css";
 import "./styles/dashboard.css";
 import "./styles/position.css";
 import "./styles/world-panels.css";
+import "./styles/outside.css";
 import "./styles/auto-grid-dual.css";
 import "./styles/split-ladder.css";
 import "./styles/scanner.css";

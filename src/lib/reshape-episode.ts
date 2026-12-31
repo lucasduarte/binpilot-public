@@ -12,6 +12,7 @@ import { logSwallowed } from "./diagnostic-log";
 import { withRpcExecutionPriority } from "./rpc-scheduler";
 import { operationFailed, operationInFlight } from "./operation-state";
 import { PriceMovedDuringBuild } from "./follow-rebalance";
+import { BELOW_MINIMUM, classifyFollowFailure } from "./follow-failure";
 import { amountSlippageError, priceMovedError } from "./opening-reanchor";
 import {
   rebalanceNowMaxDriftBins,
@@ -119,6 +120,9 @@ type Job = ReshapeEpisodeJob & {
   stampedAt?: number;
   /** Since when every build saw the price move under it (none built since). */
   movingSince?: number;
+  /** The last block was refused for the minimum liquidity of a bin (6068),
+   * by its build or by its simulation. */
+  belowMinimum?: boolean;
   errors: number;
 };
 const jobs = reshapeEpisodeJobs() as Map<string, Job>;
@@ -205,14 +209,18 @@ export const dualOwned = (op: Pick<Operation, "input">) =>
  * plan is his ("Retomar o resto" finishes it): told and gated as any
  * owner's episode. */
 export async function dualDriven(op: Pick<Operation, "input" | "wallet">) {
-  if (!dualOwned(op) || !op.input.position) return false;
+  return !!(await dualDriving(op));
+}
+/** The live dual rule that drives the plan (dualDriven), or null. */
+async function dualDriving(op: Pick<Operation, "input" | "wallet">) {
+  if (!dualOwned(op) || !op.input.position) return null;
   const { dualRuleOf } = await import("./auto-grid-dual-guard");
   const rule = await dualRuleOf(op.wallet, op.input.position).catch(() => null);
-  return (
-    !!rule &&
+  return rule &&
     op.input.autoGridDual?.kind === "rebalance" &&
     rule.id === op.input.autoGridDual.ruleId
-  );
+    ? rule
+    : null;
 }
 /** dualDriven for the resume's pause of the TP/SL and follower: a dual's
  * plan whose rule could not be read just now is taken as still driven
@@ -463,14 +471,21 @@ async function cycle(id: string, job: Job): Promise<number | null> {
   await refreshLiveness(op, job);
   // The Auto Grid dual's own episode honours what stops every automation:
   // the global pause and the dual switched off. It stops settled (nothing
-  // more is sent) and the dual's follower says what is in the wallet.
-  if (await dualDriven(op)) {
+  // more is sent) and the dual's follower says what is in the wallet. The
+  // owner's "Pausar" too: with the rule moving it is only kept
+  // (`requested`) until the operation settles, and this operation is up to
+  // an hour of blocks, each one a new transaction: every
+  // block left would still be signed and sent after the pause.
+  const dual = await dualDriving(op);
+  if (dual) {
     const { autoGridDualEnabled } = await import("./auto-grid-dual-flag");
     const why = !autoGridDualEnabled()
       ? "o Auto Grid dual foi desligado"
       : (await automationPaused(op.wallet))
         ? "a pausa global das automações foi ligada"
-        : undefined;
+        : dual.requested?.pause
+          ? "você pausou o Auto Grid dual"
+          : undefined;
     if (why) {
       await pauseSettled(op, why);
       return null;
@@ -484,7 +499,7 @@ async function cycle(id: string, job: Job): Promise<number | null> {
   if (episodeStepsDone(episode)) return end(op);
   const capped = episodeCapReason(episode);
   if (capped) {
-    await pause(op, `parou depois de ${episodeCapText(episode, capped)}`);
+    await pause(op, cappedWhy(job, episode, capped));
     return null;
   }
   if (job.retryAt && job.retryAt > Date.now())
@@ -553,7 +568,7 @@ async function cycle(id: string, job: Job): Promise<number | null> {
     episode = next;
     const over = episodeCapReason(episode);
     if (over) {
-      await pause(op, `parou depois de ${episodeCapText(episode, over)}`);
+      await pause(op, cappedWhy(job, episode, over));
       return null;
     }
   }
@@ -690,6 +705,11 @@ async function sendBlock(
       job.retryAt = Date.now() + reshapeEpisodeDelays.refused;
       return reshapeEpisodeDelays.refused;
     }
+    job.belowMinimum = belowMinimum(error);
+    if (job.belowMinimum && nothingMoved(episode)) {
+      await pause(op, BELOW_MINIMUM_STOP);
+      return null;
+    }
     // Any other refusal of the build: a new plan (counted by the caps)
     // after a short hold.
     const reason = error instanceof Error ? error.message : String(error);
@@ -701,6 +721,8 @@ async function sendBlock(
     return reshapeEpisodeDelays.failed;
   }
   job.movingSince = undefined;
+  // This block was built: an earlier refusal is not what stops it now.
+  job.belowMinimum = undefined;
   // Linked durably before it is signed: a cancel or a pause blocks its send
   // (reshape-episode-access.ts), and a restart finds which block was out.
   const sent = episodeAfterSent(episode, index, block.id);
@@ -732,11 +754,32 @@ async function sendBlock(
     );
   } catch (error) {
     // Refused before it reached the chain (its simulation, the funding gate)
-    // or after: the operation itself says which, on the next look.
+    // or after: the operation itself says which, on the next look (but not
+    // why: a bin under the minimum is remembered here).
+    job.belowMinimum = belowMinimum(error);
     logSwallowed("reshape-episode:send", error);
   }
   return reshapeEpisodeDelays.tick;
 }
+
+const belowMinimum = (error: unknown) =>
+  classifyFollowFailure(error)?.kind === "below-minimum";
+/** What stops a redistribution whose blocks leave a bin under the minimum
+ * liquidity: the same amounts in the same range are refused every time. */
+const BELOW_MINIMUM_STOP = `${BELOW_MINIMUM}; adicione liquidez à posição, ou redistribua em menos bins`;
+/** Nothing of it is on chain or in the wallet: stopping leaves the position
+ * exactly as it was. */
+const nothingMoved = (episode: ReshapeEpisode) =>
+  !episodeHasTransit(episode) &&
+  !episode.steps.some((step) => step.state === "done") &&
+  !episode.sends;
+/** Why a cap stopped it, with the refusal behind the tries when known. */
+const cappedWhy = (
+  job: Job,
+  episode: ReshapeEpisode,
+  reason: Parameters<typeof episodeCapText>[1],
+) =>
+  `parou depois de ${episodeCapText(episode, reason)}${job.belowMinimum ? `: ${BELOW_MINIMUM_STOP}` : ""}`;
 
 /** A transaction of the block reached the chain and paid its fees. */
 const paidOnChain = (op: Operation) =>
@@ -925,7 +968,10 @@ async function landed(
     );
   });
   const job = jobs.get(op.id);
-  if (job) job.retryAt = undefined;
+  if (job) {
+    job.retryAt = undefined;
+    job.belowMinimum = undefined;
+  }
   return written ? 300 : null;
 }
 
@@ -965,6 +1011,10 @@ async function unlanded(
     );
   });
   if (!written) return null;
+  if (job.belowMinimum && !paid && nothingMoved(next)) {
+    await pause(written, BELOW_MINIMUM_STOP);
+    return null;
+  }
   job.retryAt = Date.now() + retryMs;
   const capped = episodeCapReason(next);
   if (!capped && paid)
@@ -990,6 +1040,21 @@ async function unlanded(
       signature: [...(block?.steps ?? [])].reverse().find((s) => s.signature)
         ?.signature,
       subject: `${op.id}:block-retry:${block?.id ?? index}`,
+      // Sent again by itself: rewritten by the end, without sound.
+      headline: { emoji: "⏳", text: "um bloco não entrou, repito sozinho" },
+      brief: [`${reshapeEpisodeProgressText(next)} prontos`],
+      fold: [
+        refused
+          ? "O preço andou mais que a tolerância no envio e a rede recusou; só a taxa de rede foi paga."
+          : "A transação de um bloco falhou sem mexer na liquidez dele; só a taxa de rede foi paga.",
+        ...(episodeHasTransit(next)
+          ? [
+              `Na carteira até o próximo bloco: ${reshapeEpisodeTransitWords(written)}.`,
+            ]
+          : []),
+      ],
+      move: "step",
+      quiet: true,
     });
   return retryMs;
 }
@@ -1156,6 +1221,9 @@ function tellEnded(
       ...(blockOut ? [RESHAPE_EPISODE_BLOCK_OUT_TEXT] : []),
     ],
     subject: `${op.id}:ended`,
+    move: "end",
+    // Done: nothing to do. Cancelled half way, it rings.
+    ...(how === "done" ? { quiet: true as const } : {}),
   });
 }
 

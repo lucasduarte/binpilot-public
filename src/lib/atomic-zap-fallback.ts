@@ -1,3 +1,25 @@
+import type { Operation } from "./types";
+
+/** An atomic exit of the position that already failed: reverted on chain,
+ * or given up by its TP/SL because it expired without landing
+ * (`cancelReason`). Not any other cancel of one (the owner's, a price
+ * refusal before the signature, a manual operation taking over): after
+ * those the next exit may be atomic again. */
+export function atomicExitFailedBefore(
+  op: Pick<
+    Operation,
+    "network" | "input" | "details" | "steps" | "cancelReason"
+  >,
+  network: string,
+) {
+  return (
+    op.network === network &&
+    op.input.action === "close" &&
+    op.details.atomicZap === true &&
+    (op.steps.some((step) => step.status === "failed") ||
+      op.cancelReason === "exit-lapsed")
+  );
+}
 // Persist only these application-owned messages. Provider errors may contain
 // RPC URLs, API keys, request bodies or logs and must never become UI details.
 export const atomicZapFallbackMessages = {

@@ -4,7 +4,16 @@ import { uiLocale } from "@/lib/i18n";
 import type { SortColumns } from "@/lib/table-sort";
 import { numberFormat } from "@/lib/display-format";
 import { cardAmount } from "@/lib/card-format";
-import { isClaimSale } from "@/lib/claim-sale";
+import {
+  ledgerNetworkCost,
+  ledgerSolFlow,
+  type LedgerRow,
+} from "@/lib/ledger-rows";
+import {
+  actionNames,
+  CLAIM_SALE_NAME,
+  operationName,
+} from "@/lib/operation-name";
 import { operationStateView } from "@/lib/operation-view";
 import type { FollowLimits, Operation } from "@/lib/types";
 import type { GridToggle } from "../auto-grid-toggle";
@@ -68,19 +77,7 @@ export const dateTime = (s: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-export const actionNames: Record<string, string> = {
-  open: "Abrir posição",
-  add: "Adicionar liquidez",
-  remove: "Retirar liquidez",
-  claim: "Coletar taxas",
-  close: "Encerrar posição",
-  "create-pool": "Criar pool",
-  swap: "Swap",
-  burn: "Queimar poeira",
-  reposition: "Mover faixa para o preço atual",
-  reshape: "Redistribuir posição",
-};
-export const CLAIM_SALE_NAME = "Coletar + vender";
+export { actionNames, CLAIM_SALE_NAME, operationName };
 /** The wizard's send button says what it does:
  * it builds and sends at once, with no review screen; only
  * "Coletar + vender" stops at one, and keeps "Revisar venda". */
@@ -88,25 +85,19 @@ export const sendButtonLabel = (wizard: string | null) =>
   wizard === "reposition"
     ? "Mover faixa"
     : (wizard && actionNames[wizard]) || "Executar";
-export const operationName = (op: Operation) =>
-  isClaimSale(op) ? CLAIM_SALE_NAME : actionNames[op.input.action];
 /** "Pool" of a Histórico row (the name, else the short pool address). */
 export const ledgerPoolName = (op: Operation) =>
   String(
     op.details.name || short(op.input.pool || String(op.details.pool || "")),
   );
-/** Net SOL of a Histórico row, undefined without events ("—"). */
-export const ledgerSolFlow = (op: Operation) =>
-  op.events?.length
-    ? op.events.reduce((s, e) => s + Number(e.solDelta), 0)
-    : undefined;
 /** Sortable columns of the Histórico table (latest first by default). */
-export const LEDGER_COLUMNS: SortColumns<Operation> = {
-  time: { value: (op) => new Date(op.createdAt), first: "desc" },
-  operation: { value: operationName, first: "asc" },
-  pool: { value: ledgerPoolName, first: "asc" },
-  flow: { value: ledgerSolFlow, first: "desc" },
-  state: { value: (op) => operationStateView(op).label, first: "asc" },
+export const LEDGER_COLUMNS: SortColumns<LedgerRow> = {
+  time: { value: (row) => new Date(row.op.createdAt), first: "desc" },
+  operation: { value: (row) => operationName(row.op), first: "asc" },
+  pool: { value: (row) => ledgerPoolName(row.op), first: "asc" },
+  flow: { value: (row) => ledgerSolFlow(row.ops), first: "desc" },
+  cost: { value: (row) => ledgerNetworkCost(row.ops), first: "desc" },
+  state: { value: (row) => operationStateView(row.op).label, first: "asc" },
 };
 /** What a deposit wizard left for a swap needs to come back as it was
  * (swap-return.ts): the opening fields the Auto Grid governs and the rest. */

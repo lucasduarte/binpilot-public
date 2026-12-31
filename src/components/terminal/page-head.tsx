@@ -5,7 +5,9 @@ import { PageTabs } from "../page-tabs";
 import { Wallet, Plus, X, Warning } from "@phosphor-icons/react";
 import { RpcCreditsBanner } from "../rpc-credits";
 import { AutomationPauseBanner } from "../automation-safety";
-import { time } from "./terminal-helpers";
+import { DataAge, useAgeKind } from "../data-age";
+import { PORTFOLIO_STALE_MS } from "@/lib/portfolio-sync";
+import type { ReadState } from "@/lib/data-age";
 import type { TerminalGroup, TerminalTab } from "@/lib/terminal-routes";
 import type { Action, Pool, Position } from "@/lib/types";
 import type { Dispatch, SetStateAction } from "react";
@@ -18,14 +20,15 @@ export function PageHead({
   error,
   group,
   openWizard,
+  read,
   setError,
   setTab,
   setWalletDialog,
   signedOut,
   smartUnread,
   tab,
-  updated,
   vaultAddress,
+  vaultAsked,
   watchedWallet,
   wizard,
 }: {
@@ -38,20 +41,34 @@ export function PageHead({
     position?: Position | undefined,
     follow?: "reposition" | "sell" | null | undefined,
   ) => boolean;
+  /** The positions' read: its age is said beside the page's title. */
+  read: ReadState;
   setError: Dispatch<SetStateAction<string>>;
   setTab: (next: TerminalTab) => void;
   setWalletDialog: Dispatch<SetStateAction<boolean>>;
   signedOut: { text: string; action: string; tone: "info" | "warn" } | null;
   smartUnread: number;
   tab: TerminalTab;
-  updated: string;
   vaultAddress: string;
+  /** The vault was asked for: before, nothing is said of there being none. */
+  vaultAsked: boolean;
   watchedWallet: string;
   wizard: Action | null;
 }) {
+  const aged = useAgeKind(read, PORTFOLIO_STALE_MS);
+  // Only where the positions are what is on screen: every other page says the
+  // time of its own data. With no wallet there is no portfolio reading.
+  const ageShown =
+    ["board", "alerts"].includes(tab) && !!(account || watchedWallet);
   return (
     <>
-      {!account && !watchedWallet && tab !== "wallets" && (
+      {!account && !watchedWallet && tab !== "wallets" && !vaultAsked && (
+        <div className="notice">
+          <Wallet size={18} />
+          <span role="status">{uiText("Consultando a carteira…")}</span>
+        </div>
+      )}
+      {!account && !watchedWallet && tab !== "wallets" && vaultAsked && (
         <div className="notice">
           <Wallet size={18} />
           <span>
@@ -93,14 +110,13 @@ export function PageHead({
           <h1>{uiText(group?.label ?? "Alertas")}</h1>
         </div>
         <div className="page-actions">
-          {/* The Scanner shows its own freshness.
-              With no wallet there is no portfolio reading. */}
-          {tab !== "scanner" && (updated || account || watchedWallet) && (
-            <span className="last-update">
-              {updated
-                ? uiText(`Atualizado ${time(updated)}`)
-                : uiText("Carregando…")}
-            </span>
+          {ageShown && (
+            <DataAge
+              read={read}
+              staleMs={PORTFOLIO_STALE_MS}
+              every="30 s"
+              className="last-update"
+            />
           )}
           {group?.label !== "Sistema" && tab !== "wallets" && (
             <button
@@ -113,6 +129,11 @@ export function PageHead({
           )}
         </div>
       </div>
+      {/* Why, in words: the time alone does not say what to do about it. Not
+          twice, when the banner above says it already. */}
+      {ageShown && aged === "stuck" && read.failed && read.failed !== error && (
+        <p className="data-age-reason">{uiText(read.failed)}</p>
+      )}
       {group && (
         <PageTabs group={group} active={tab} badges={{ smart: smartUnread }} />
       )}

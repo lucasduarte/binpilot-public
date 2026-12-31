@@ -90,7 +90,7 @@ async function validateCluster() {
     const expected =
       network === "mainnet-beta"
         ? "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
-        : "EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+        : "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
     pending = c.getGenesisHash().then((hash) => {
       if (hash !== expected)
         throw new Error(

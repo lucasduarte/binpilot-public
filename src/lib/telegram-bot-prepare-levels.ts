@@ -1,3 +1,4 @@
+import { timeExitDue } from "./telegram-time-exits";
 import { isExitActive } from "./rule-state";
 import type { WriteCommand } from "./telegram-commands";
 import { exitExtras, exitRuleBase, userErrorText } from "./telegram-format";
@@ -204,6 +205,13 @@ export async function prepareTpslLevels(
       );
     config = parsed.data;
   }
+  // An exit by time the rule keeps that is already due would close the
+  // position on the next reading (a paused rule is armed again by this
+  // save): a save is never a close (telegram-bot-prepare-tpsl.ts).
+  const due = config
+    ? timeExitDue({ config, rule, position, now: d.now() })
+    : undefined;
+  if (due) throw new UserError(due);
   if (config)
     await d.exits.configure(
       wallet,

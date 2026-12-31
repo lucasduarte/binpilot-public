@@ -1,3 +1,4 @@
+import type { OpeningRangeMode } from "./headroom";
 import { SIM_DEFAULT, type SimRebalance, type SimStrategy } from "./simulator";
 import { strategies } from "./strategies";
 import type { Strategy } from "./types";
@@ -12,7 +13,7 @@ import type { Strategy } from "./types";
  * fields: the review and the send stay as they are. */
 
 export type OpeningFields = {
-  rangeMode: "both" | "bid" | "ask";
+  rangeMode: OpeningRangeMode;
   /** Percent below / above the pool price (the wizard's limits: 90, 500). */
   lower: number;
   upper: number;
@@ -87,7 +88,10 @@ export function simOfOpening(
     !inverted &&
     fields.rangeMode === "bid";
   const side =
-    fields.rangeMode === "both"
+    // One token alone with bins on both sides ("room"): the Simulador has no
+    // such opening, so the wizard offers neither its link nor the saved
+    // strategies there; the range itself is two-sided.
+    fields.rangeMode === "both" || fields.rangeMode === "room"
       ? "both"
       : (fields.rangeMode === "bid") !== inverted
         ? "quote"

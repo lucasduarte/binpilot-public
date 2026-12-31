@@ -8,7 +8,10 @@ import { sweepInterrupted, sweepRefusal } from "./wallet-sweep";
 import { usdcSolReserveLamports } from "./usdc-limits";
 import { dualSolAfterPlanProblem } from "./engine-open-dual";
 import { splitLadderMissingLamports } from "./engine-split-ladder";
+import { beforeAfter, type BeforeAfter } from "./before-after";
+import { reshapeBlockAmounts } from "./reshape-blocks";
 import {
+  ladderBin,
   ladderPriceSpan,
   solOf,
   splitLadderSolSide,
@@ -88,6 +91,47 @@ export type NextFloorDependencies = {
   id: () => string;
 };
 
+/** The position as it is and the floor under it, bin by bin in the token's
+ * price: the ramp going on is what the owner checks. */
+function floorDrawing(
+  position: Position,
+  plan: FloorPlan,
+  active: number,
+  side: { solSide: "x" | undefined },
+): BeforeAfter | undefined {
+  const solX = side.solSide === "x";
+  const held = (x: string | bigint, y: string | bigint) => ({
+    quote: BigInt(solX ? x : y),
+    token: BigInt(solX ? y : x),
+  });
+  try {
+    return beforeAfter({
+      bins: [
+        ...(position.bins ?? []).map((bin) => ({
+          bin: ladderBin(side, bin.id),
+          before: held(bin.amountX ?? "0", bin.amountY ?? "0"),
+        })),
+        ...[
+          ...reshapeBlockAmounts(
+            plan.target,
+            plan.range,
+            active,
+            position.pool.binStep,
+          ),
+        ].map(([bin, amount]) => ({
+          bin: ladderBin(side, bin),
+          after: held(amount.x, amount.y),
+        })),
+      ],
+      active: ladderBin(side, active),
+      binStep: position.pool.binStep,
+    });
+  } catch {
+    // The drawing is only the drawing: the plan and its texts stand.
+    return undefined;
+  }
+}
+
 /** What the owner sees before opening a floor. */
 export type NextFloorPreview = {
   source: string;
@@ -113,6 +157,8 @@ export type NextFloorPreview = {
   balanceSol: string;
   /** Not enough SOL (with the fee reserve): how much is missing. */
   missingSol?: string;
+  /** This position's bins and the floor's under them, for the drawing. */
+  drawing?: BeforeAfter;
 };
 
 export type NextFloorResult = {
@@ -306,6 +352,7 @@ export function createNextFloor(d: NextFloorDependencies) {
         problem: "Não consegui ler o saldo de SOL da carteira. Tente de novo.",
       };
     const missing = splitLadderMissingLamports(balance, plan.lamports);
+    const drawing = floorDrawing(position, plan, active, side);
     const [minPrice, maxPrice] = ladderPriceSpan(side, plan.range, (bin) =>
       binPrice(bin, pool.binStep, pool.x.decimals, pool.y.decimals),
     );
@@ -330,6 +377,7 @@ export function createNextFloor(d: NextFloorDependencies) {
         activeBin: active,
         balanceSol: solOf(BigInt(Math.max(0, Math.floor(balance)))),
         ...(missing !== undefined ? { missingSol: solOf(missing) } : {}),
+        ...(drawing ? { drawing } : {}),
       },
     };
   }

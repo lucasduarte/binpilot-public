@@ -1,4 +1,5 @@
 import { liquidityRange } from "@/lib/math";
+import { OPENING_RANGE_MODES } from "@/lib/headroom";
 import { strategies } from "@/lib/strategies";
 import type { Pool, Strategy } from "@/lib/types";
 import { rangePercentsValid } from "./decimal-field";
@@ -45,7 +46,7 @@ export function parseLastOpening(raw: string | null | undefined) {
   }
   if (!value || typeof value !== "object") return undefined;
   const strategy = strategies.find((s) => s === value.strategy);
-  const rangeMode = (["both", "bid", "ask"] as const).find(
+  const rangeMode = OPENING_RANGE_MODES.find(
     (mode) => mode === value.rangeMode,
   );
   const lower = percent(value.lower),
@@ -113,7 +114,7 @@ export function parseLastRange(
     return undefined;
   }
   if (!value || typeof value !== "object") return undefined;
-  const rangeMode = (["both", "bid", "ask"] as const).find(
+  const rangeMode = OPENING_RANGE_MODES.find(
     (mode) => mode === value.rangeMode,
   );
   const lower = percent(value.lower),

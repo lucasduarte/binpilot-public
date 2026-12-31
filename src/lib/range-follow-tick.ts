@@ -1,4 +1,4 @@
-import { monitorTrail } from "./diagnostic-log";
+import { logSwallowed, monitorTrail } from "./diagnostic-log";
 import { endRebalanceNow, rebalanceNowWaiting } from "./range-follow";
 import { rebalanceNowEndText } from "./range-follow-notices";
 import { type Job, jobs, stamp } from "./range-follow-state";
@@ -13,6 +13,7 @@ import {
   followerMove,
 } from "./range-follow-tick-move";
 import { tickFailed } from "./range-follow-tick-failure";
+import { dropUnsentManualEpisode } from "./range-follow-tick-helpers";
 
 export async function tick(id: string, job: Job) {
   if (jobs.get(id) !== job) {
@@ -57,6 +58,7 @@ export async function tick(id: string, job: Job) {
     manualRequest: undefined,
     moveKind: undefined,
   };
+  let refused = false;
   try {
     const loaded = await loadRule(ctx);
     if (!loaded) return;
@@ -78,9 +80,24 @@ export async function tick(id: string, job: Job) {
     if (!(await followerGates(ctx, snapshot, dwell))) return;
     await followerMove(ctx, snapshot, priceSol);
   } catch (error) {
+    refused = true;
     await tickFailed(ctx, error);
   } finally {
     const armed = ctx.manualRequest;
+    // Told as "nothing was signed or sent" (below, or already by the vault
+    // lock or a changed hook profile): so it stays.
+    if (
+      armed &&
+      refused &&
+      ctx.rule &&
+      (trace.step !== "execute" || trace.nothingSigned === true)
+    )
+      await dropUnsentManualEpisode(ctx.rule.id, ctx.rule.wallet).catch(
+        (error) => (
+          logSwallowed("range-follow-tick:dropUnsentManualEpisode", error),
+          null
+        ),
+      );
     if (armed && job.rebalanceNow === armed) {
       endRebalanceNow(job, armed, rebalanceNowEndText(trace, ctx.rule));
     } else if (

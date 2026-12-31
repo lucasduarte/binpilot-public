@@ -1,4 +1,5 @@
 "use client";
+import type { OpeningRangeMode } from "@/lib/headroom";
 import { uiText } from "@/lib/i18n";
 import { useEffect, useRef, useState, type InputHTMLAttributes } from "react";
 import { decimalAmount } from "@/lib/decimal-input";
@@ -31,7 +32,7 @@ export function decimalFieldValue(
 /** The range fields a mode uses hold numbers (a field the mode disables,
  * shown as 0, does not count): an invalid one (NaN) blocks the range. */
 export const rangePercentsValid = (
-  mode: "both" | "bid" | "ask",
+  mode: OpeningRangeMode,
   lower: number,
   upper: number,
 ) =>

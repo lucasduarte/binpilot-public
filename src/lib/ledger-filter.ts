@@ -1,3 +1,5 @@
+import { inEnglish } from "./i18n";
+import { operationName } from "./operation-name";
 import type { Operation } from "./types";
 
 /** The periods of Histórico: "7d", "30d", "90d" or "all". */
@@ -20,9 +22,16 @@ export const inLedgerWindow = (op: Operation, window: string, now: number) =>
   window === "all" ||
   new Date(op.createdAt).getTime() > now - Number.parseInt(window) * 86_400_000;
 
-/** An operation the search matches (Histórico's table and its CSV). */
-export const matchesLedgerSearch = (op: Operation, search: string) =>
-  (op.summary + " " + op.id).toLowerCase().includes(search.toLowerCase());
+/** An operation the search matches (Histórico's table and its CSV): its name
+ * as the table shows it, in either language (the CSV is written by a server
+ * that does not know which one is on screen), its summary, pool and id. */
+export const matchesLedgerSearch = (op: Operation, search: string) => {
+  const name = operationName(op) ?? "";
+  return [name, inEnglish(name), op.summary, op.details?.name, op.id]
+    .join(" ")
+    .toLowerCase()
+    .includes(search.trim().toLowerCase());
+};
 
 /** The operations the table shows: the period, then the search. The CSV
  * export reads the same, so the file holds what is on screen. */

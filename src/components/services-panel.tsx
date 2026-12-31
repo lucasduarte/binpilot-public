@@ -1,4 +1,5 @@
 "use client";
+import { pollRules, rulesNote } from "@/lib/rules-read";
 import { uiText, uiLocale } from "@/lib/i18n";
 import { countOf } from "@/lib/plural";
 import { realRange } from "@/lib/grid-mirror";
@@ -574,8 +575,21 @@ export function ServicesPanel({
         </div>
         <div className="service-timing">
           <span>
-            {uiText(active)} {uiText("monitorando ·")} {uiText(paused)}{" "}
-            {uiText("aguardando ou pausados")}
+            {data ? (
+              <>
+                {uiText(active)} {uiText("monitorando ·")} {uiText(paused)}{" "}
+                {uiText("aguardando ou pausados")}
+              </>
+            ) : snapshot.error ? (
+              uiText("Não consegui ler as automações")
+            ) : (
+              uiText("Lendo as automações…")
+            )}
+            {uiText(
+              rulesNote(pollRules(snapshot), snapshot.checkedAt ?? 0)
+                .map((note) => ` · ${note}`)
+                .join(""),
+            )}
           </span>
         </div>
         <div className="service-actions">

@@ -94,6 +94,10 @@ export function createExitTick(service: ExitService) {
       if (!failed) {
         job.exitFailures = undefined;
         job.exitFailureNotices = undefined;
+        if (run.read) service.readsBack(job);
+        // It ended before a read (an operation in the way, a grace): only
+        // failures in a row count as blind.
+        else if (!job.blind?.told) job.blind = undefined;
       }
       job.triggering = false;
       job.busy = false;

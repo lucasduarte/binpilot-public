@@ -47,6 +47,7 @@ import {
 } from "./range-follow-state";
 import {
   amountRefusalRaced,
+  manualRebalanceRefused,
   priceRaced,
   readFailed,
   rebalanceUnderWay,
@@ -243,10 +244,7 @@ export async function tickFailed(ctx: TickContext, error: unknown) {
     trace.errors = job.errors;
     if (
       building ||
-      (await releaseUnsignedMove(
-        rule,
-        `O rebalanceamento pedido por você não saiu; nada foi assinado nem enviado. O ${gridName(rule.grid)} segue vigiando a posição.`,
-      ))
+      (await releaseUnsignedMove(rule, manualRebalanceRefused(rule)))
     )
       trace.nothingSigned = true;
     return;

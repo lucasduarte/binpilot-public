@@ -578,6 +578,8 @@ export const saveMemeDeck = (
 export type TelegramNotifyContext = {
   chatId: number;
   mutedTypes: Set<NotificationType>;
+  /** Groups the owner chose with or without sound (notice-sound.ts). */
+  sound?: Readonly<Record<string, boolean>>;
   mutedUntil: (position: string) => number | undefined;
   ref: (address: string) => string;
   /** The same for an operation (the bot's "op:<id>" refs). */
@@ -595,6 +597,7 @@ export async function telegramNotifyContext(
   return {
     chatId: owner.chatId,
     mutedTypes: mutedTypes(prefs),
+    sound: prefs.sound,
     mutedUntil: (position) => prefs.mutes[position],
     ref: (address) => telegramRef(secret, owner.chatId, address),
     opRef: (id) => telegramRef(secret, owner.chatId, `op:${id}`),

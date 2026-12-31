@@ -1,5 +1,7 @@
 "use client";
+import type { OpeningRangeMode } from "@/lib/headroom";
 import type { SmartCopyTarget } from "../smart-wallets";
+import { withListMetrics } from "@/lib/opening-pool";
 import { copyRange, type SmartPool } from "@/lib/smart-wallet-view";
 import { gridName, type AutoGridSettings } from "@/lib/auto-grid-policy";
 import {
@@ -48,6 +50,7 @@ import type {
   Action,
 } from "@/lib/types";
 import type { DepositFields } from "./terminal-helpers";
+import { useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { DualForm } from "@/lib/auto-grid-dual-view";
 import type { DualOpeningResult } from "@/lib/auto-grid-dual-result-view";
@@ -150,7 +153,7 @@ export function useOpeningWizard({
   setMovePlan: Dispatch<SetStateAction<MovePlan | null>>;
   setOpeningTab: Dispatch<SetStateAction<string | undefined>>;
   setParallelOpening: Dispatch<SetStateAction<boolean>>;
-  setRangeMode: Dispatch<SetStateAction<"both" | "bid" | "ask">>;
+  setRangeMode: Dispatch<SetStateAction<OpeningRangeMode>>;
   setRangeNotice: Dispatch<SetStateAction<string>>;
   setRemovePct: Dispatch<SetStateAction<number>>;
   setRemovePart: Dispatch<SetStateAction<"all" | "above" | "below">>;
@@ -226,6 +229,8 @@ export function useOpeningWizard({
     applyGrid(next.state);
     if (next.notice) setGridNotice(next.notice);
   }
+  /** "Atualizar preço" is reading. */
+  const [priceReading, setPriceReading] = useState(false);
   async function choosePool(pool: Pool) {
     poolRead.current?.abort();
     const controller = new AbortController();
@@ -270,7 +275,7 @@ export function useOpeningWizard({
           pool: Pool;
         }>(`pool/${pool.address}`, undefined, controller.signal);
         if (controller.signal.aborted) return;
-        setSelected(d.pool);
+        setSelected(withListMetrics(d.pool, pool));
         // Straight to the amount; a pool the dollar world refuses stays on
         // the first screen, with the reason.
         const judged = dollarOpeningOf(d.pool, usdcWorld).kind;
@@ -286,6 +291,36 @@ export function useOpeningWizard({
           setBusy(false);
         }
       }
+    }
+  }
+  /** "Atualizar preço" of the deposit step: the pool read again under the
+   * fields as they are. The percentages stay, the range follows the price;
+   * nothing is reviewed from the old one meanwhile. */
+  async function readPriceNow() {
+    const pool = selected;
+    if (!pool || poolRead.current) return;
+    const controller = new AbortController();
+    poolRead.current = controller;
+    setPriceReading(true);
+    setError("");
+    try {
+      const read = await api<{ pool: Pool }>(
+        `pool/${pool.address}`,
+        undefined,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setSelected((now) =>
+        now?.address === pool.address ? withListMetrics(read.pool, now) : now,
+      );
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setError(
+        `Preço não atualizado: ${e instanceof Error ? e.message : "falha na leitura on-chain."}`,
+      );
+    } finally {
+      setPriceReading(false);
+      if (poolRead.current === controller) poolRead.current = null;
     }
   }
   /** "Repetir última abertura": the pool read fresh, then the last opening's
@@ -350,6 +385,9 @@ export function useOpeningWizard({
     follow?: typeof afterAction,
   ): boolean {
     if (buildingOperation.current || executingOperation.current) return false;
+    // A saved wallet's position (outside-wallet.ts): no key for it here. Its
+    // card has no action to get this far; this is the second lock.
+    if (position?.outside) return false;
     // A new wizard starts without the last dual opening's result or form.
     setDualResult(null);
     setDualRestore(undefined);
@@ -447,7 +485,10 @@ export function useOpeningWizard({
     }
     try {
       const { pool } = await api<{ pool: Pool }>(`pool/${address}`);
-      openWizard("open", pool);
+      if (!openWizard("open", pool)) {
+        notify("Uma operação está sendo preparada. Tente de novo ao terminar.");
+        return undefined;
+      }
       return pool;
     } catch (e) {
       notify(e instanceof Error ? e.message : "Não foi possível abrir a pool.");
@@ -525,6 +566,8 @@ export function useOpeningWizard({
     editOpeningFields,
     openSmartPool,
     openWizard,
+    priceReading,
+    readPriceNow,
     repeatLastOpening,
     returnToDeposit,
     setAutoGrid,

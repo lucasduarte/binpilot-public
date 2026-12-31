@@ -8,7 +8,12 @@ import {
   userErrorText,
 } from "./telegram-format";
 import { FAST_SETTLE_MS, type Screen } from "./telegram-menu";
-import type { InlineButton, ReplyMarkup, SentMessage } from "./telegram-api";
+import type {
+  InlineButton,
+  ReplyMarkup,
+  SendOptions,
+  SentMessage,
+} from "./telegram-api";
 import type { Prompt } from "./telegram-bot-types";
 import {
   EDIT_RETRY_MAX_SECONDS,
@@ -69,6 +74,8 @@ export function createBotScreen(bot: BotContext) {
    * drew it. One not in here (sent, or drawn before a restart) counts as
    * changed. */
   const layouts = new Map<string, string>();
+  /** Messages whose refused edit is tried again by itself (a 429). */
+  const retried = new Set<string>();
   /** Edit in place. "gone": the message can no longer be edited (only then
    * a caller sends a new one); "failed": Telegram refused it (a 4xx, e.g.
    * 429), the message stays as it was; "unknown": no answer worth trusting
@@ -162,8 +169,32 @@ export function createBotScreen(bot: BotContext) {
       return landed(typeof second === "string" ? second : failed(second));
     };
     if (retry === "wait") return again();
+    retried.add(key);
     track(again().then(() => undefined));
     return "failed";
+  }
+  /** How the last redraw of a message by a tap ended; "later": Telegram asked
+   * for a pause and it is redrawn by itself. */
+  const outcomes = new Map<string, "ok" | "later" | "failed" | "unknown">();
+  const drawOutcome = (chatId: number, messageId: number) =>
+    outcomes.get(`${chatId}:${messageId}`);
+  /** "digitando…" at the top of the chat while `work` takes more than a
+   * second (Telegram shows each for about 5 s); quick work shows nothing. */
+  async function typing<T>(chatId: number, work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>;
+    const again = (ms: number) => {
+      timer = setTimeout(() => {
+        void bot.api?.sendChatAction?.(chatId, "typing").catch(() => undefined);
+        again(4_000);
+      }, ms);
+      timer.unref?.();
+    };
+    again(1_000);
+    try {
+      return await work;
+    } finally {
+      clearTimeout(timer!);
+    }
   }
   /** Show a screen in place (or as a new message without an id). A new
    * message only replaces one that is gone: a 429 or a timeout never
@@ -173,26 +204,41 @@ export function createBotScreen(bot: BotContext) {
     messageId: number | undefined,
     screen: Screen,
     about?: CardAbout,
+    options: SendOptions = {},
   ) {
-    if (
-      messageId !== undefined &&
-      (await edit(
+    if (messageId !== undefined) {
+      const key = `${chatId}:${messageId}`;
+      const result = await edit(
         chatId,
         messageId,
         screen.text,
         screen.keyboard,
         "later",
         about,
-      )) !== "gone"
-    )
-      return messageId;
+      );
+      outcomes.delete(key);
+      if (result !== "gone") {
+        outcomes.set(
+          key,
+          result === "failed" && retried.delete(key) ? "later" : result,
+        );
+        while (outcomes.size > 500)
+          outcomes.delete(outcomes.keys().next().value!);
+        return messageId;
+      }
+    }
+    const keyboard = { inline_keyboard: screen.keyboard };
     const sent = (
-      await bot.api!.sendMessage(
-        chatId,
-        screen.text,
-        { inline_keyboard: screen.keyboard },
-        ...aboutArgs(about),
-      )
+      await (options.silent
+        ? bot.api!.sendMessage(chatId, screen.text, keyboard, about, {
+            silent: true,
+          })
+        : bot.api!.sendMessage(
+            chatId,
+            screen.text,
+            keyboard,
+            ...aboutArgs(about),
+          ))
     ).message_id;
     // Drawn by a tap, a new message is a new screen under the owner's thumb
     // too: a chat at its end shows its keyboard where the last message's
@@ -349,6 +395,8 @@ export function createBotScreen(bot: BotContext) {
     send,
     edit,
     show,
+    drawOutcome,
+    typing,
     editQuiet,
     forget,
     dropPrompt,

@@ -25,6 +25,9 @@ export type FollowPause = {
   paused: RangeFollowRule | null;
   owner?: ManualPause;
 };
+/** One notice of positions that could not be read, shared by the rules it
+ * listed: the oldest failure and whether one of them was read again. */
+export type BlindNotice = { since: number; wallet: string; back?: boolean };
 export type Job = {
   grant: string;
   busy: boolean;
@@ -69,6 +72,22 @@ export type Job = {
   /** Notices of that streak: when it starts, once it lasts
    * TRANSIENT_WINDOW_MS, then every hour. */
   exitFailureNotices?: { count: number; at: number };
+  /** Committed exits of this rule that went nowhere in a row, each taken up
+   * again by the rule instead of pausing it: an atomic exit whose quote
+   * lapsed unlanded (given up for a new one), or one whose recovery gave up
+   * on the provider or on three renewals (executed again). Unlike
+   * `exitFailures` it outlives the evaluations in between; a new run starts
+   * after EXIT_RESTART_RUN_MS without one. `told`: the owner's last notice. */
+  exitRestarts?: { count: number; since: number; at: number; told: number };
+  /** Exits that failed for a reason that is not the price and were built
+   * again (`rebuildRevertedExit`): how many in this run, when the last. */
+  exitReverts?: { count: number; at: number };
+  /** The failed exit waits for the proof that its failure is final
+   * (`rebuildRevertedExit`): of which operation, since when. */
+  revertWait?: { operation: string; since: number };
+  /** The linked exit waits for the proof that its transaction expired
+   * (`tellExpiryWait`): of which operation, since when, when last told. */
+  expiryWait?: { operation: string; since: number; told: number };
   /** A protective trigger observed and not yet turned into an operation.
    * It outlives the evaluation that saw it: a read that fails on the next
    * attempt is still an exit that should be happening. */
@@ -167,6 +186,9 @@ export type Job = {
     /** The store could not be read: read again before the next write. */
     unread?: boolean;
   };
+  /** Its readings are failing: since when, and the notice that told it (one
+   * object for every rule the same notice listed). */
+  blind?: { since: number; wallet: string; told?: BlindNotice };
   /** A chain notification arrived: the next evaluation needs a snapshot taken
    * after it, never one shared from before. */
   wokenAt?: number;
@@ -185,6 +207,8 @@ export type TickRun = {
   /** Filled as the evaluation advances and written once, in `finally`. */
   trace: Record<string, unknown>;
   rule: PositionExitRule | null;
+  /** This evaluation read the position. */
+  read?: boolean;
   triggered:
     | { kind: PositionExitTriggerKind; percent?: number; slot?: number }
     | undefined;

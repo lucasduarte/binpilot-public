@@ -8,6 +8,9 @@ import { parseSimulatorLink } from "@/lib/opening-bridge";
 import { SavedStrategiesPicker } from "./saved-strategies-picker";
 import { DecimalField } from "./decimal-field";
 import { PoolChoice } from "./pool-choice";
+import { BusyButton } from "./busy-button";
+import { DataAge, useAgeKind } from "./data-age";
+import type { ReadState } from "@/lib/data-age";
 import { usePoolSearch } from "./use-pool-search";
 import { strategies, strategyLabels } from "@/lib/strategies";
 import {
@@ -63,7 +66,12 @@ const DAY_LABELS: Record<SimDays, string> = {
   7: "7 dias",
 };
 
-type Data = { key: string; input?: SimInput; error?: string };
+type Data = {
+  key: string;
+  input?: SimInput;
+  error?: string;
+  /** When it was read (ms). */ at?: number;
+};
 
 /** "Só SOL · 30% abaixo · Bid-Ask · seguir o preço (15 min) · 111 bins". */
 export function strategyText(
@@ -98,6 +106,8 @@ export function strategyText(
   ].join(" · ");
 }
 
+const SIM_STALE_MS = 5 * 60_000;
+
 export function SimulatorPage({
   hidden,
   pools,
@@ -108,7 +118,7 @@ export function SimulatorPage({
   pools: { address: string; name: string }[];
   /** "Abrir com esta": the Nova posição of the pool, filled with the
    * strategy (opening-bridge.ts); the amount and the review stay there. */
-  onOpen?: (address: string, strategy: SimStrategy) => void;
+  onOpen?: (address: string, strategy: SimStrategy) => unknown;
 }) {
   // The chosen pool, and what the field says: a name being searched, the
   // name of the pool picked from the list, or an address pasted whole.
@@ -182,13 +192,16 @@ export function SimulatorPage({
       return undefined;
     }
     const key = `${pool}:${days}`;
-    if (data?.key === key && data.input) return data.input;
+    // Candles and depth of up to 5 min ago serve another strategy; older, the
+    // answer would be about a market that is gone.
+    const kept = data?.key === key ? data.input : undefined;
+    if (kept && Date.now() - (data?.at ?? 0) <= SIM_STALE_MS) return kept;
     setLoading(true);
     try {
       const read = await api<SimInput>(
         `simulator?address=${encodeURIComponent(pool)}&days=${days}`,
       );
-      setData({ key, input: read });
+      setData({ key, input: read, at: Date.now() });
       setSearching(false);
       return read;
     } catch (error) {
@@ -196,7 +209,8 @@ export function SimulatorPage({
         error instanceof Error && error.message
           ? error.message
           : "Dados da pool indisponíveis agora.";
-      setData({ key, error: message });
+      // A failed read again leaves the result on screen, with its time.
+      if (!kept) setData({ key, error: message });
       setProblem(message);
       return undefined;
     } finally {
@@ -535,6 +549,8 @@ export function SimulatorPage({
               cursor={cursor}
               setCursor={setCursor}
               names={names}
+              read={{ at: data?.at, busy: loading }}
+              onRead={() => void run("simulate", result.run.strategy)}
               onOpen={
                 onOpen && ((chosen) => onOpen(resultInput.pool.address, chosen))
               }
@@ -572,6 +588,8 @@ export function SimulatorResult({
   cursor,
   setCursor,
   names,
+  read,
+  onRead,
   onOpen,
 }: {
   input: SimInput;
@@ -579,8 +597,13 @@ export function SimulatorResult({
   cursor: number;
   setCursor: (index: number) => void;
   names: { quote: string; token: string };
-  onOpen?: (strategy: SimStrategy) => void;
+  /** When the candles and the depth were read (lib/data-age.ts). */
+  read?: ReadState;
+  /** The same strategy over a new read. */
+  onRead?: () => void;
+  onOpen?: (strategy: SimStrategy) => unknown;
 }) {
+  const aged = useAgeKind(read ?? {}, SIM_STALE_MS) === "old";
   const unit = names.quote;
   const same = result.run === result.idle;
   // The tiles in the quote token or in % of the deposit;
@@ -749,17 +772,36 @@ export function SimulatorResult({
       </p>
       {onOpen && (
         <p className="sim-open">
-          <button
-            type="button"
+          <BusyButton
             className="button small primary"
-            onClick={() => onOpen(result.run.strategy)}
+            busyText="Lendo a pool…"
+            onPress={() => onOpen(result.run.strategy)}
             title={uiText(
               "Abre a Nova posição desta pool com o lado, a faixa e o formato desta estratégia; o valor e a revisão ficam com você",
             )}
           >
             <PlusCircle size={13} />
             {uiText("Abrir com esta")}
-          </button>
+          </BusyButton>
+        </p>
+      )}
+      {read?.at !== undefined && (
+        <p className="sim-read">
+          <DataAge
+            read={read}
+            staleMs={SIM_STALE_MS}
+            label="Velas e liquidez lidas"
+          />
+          {aged && onRead && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={read.busy}
+              onClick={onRead}
+            >
+              {read.busy ? uiText("Lendo a pool…") : uiText("Ler de novo")}
+            </button>
+          )}
         </p>
       )}
       <EquityChart result={result} unit={unit} />

@@ -2,6 +2,7 @@ import type { RecentClosed } from "./recent-closed";
 import type { ClosedPositionPnl } from "./types";
 import type { SortColumns, TableSort } from "./table-sort";
 import { SOL } from "./tokens";
+import { closedResultPnl } from "./position-unit";
 
 /** The closed positions as rows of a table (closed-positions-table.tsx):
  * what each source (a close of this terminal, the wallet's Meteora history)
@@ -83,13 +84,15 @@ const finite = (value?: number) =>
   value !== undefined && Number.isFinite(value) ? value : undefined;
 
 /** The row's result, fees and percent in the screen's currency; a dollar
- * row always in US$ (the choice never converts it). */
+ * row always in US$ (the choice never converts it), a SOL one with its real
+ * dollars (closedResultPnl). */
 export function closedFigures(row: ClosedRow, unit: ClosedUnit) {
   const usd = row.dollar || unit === "usd";
+  const pnl = row.pnl && closedResultPnl(row.pnl);
   return {
-    pnl: finite(usd ? row.pnl?.usd : row.pnl?.sol),
-    fees: finite(usd ? row.pnl?.feesUsd : row.pnl?.feesSol),
-    percent: finite(usd ? row.pnl?.usdPercent : row.pnl?.solPercent),
+    pnl: finite(usd ? pnl?.usd : pnl?.sol),
+    fees: finite(usd ? pnl?.feesUsd : pnl?.feesSol),
+    percent: finite(usd ? pnl?.usdPercent : pnl?.solPercent),
   };
 }
 

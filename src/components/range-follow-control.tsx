@@ -1,4 +1,5 @@
 "use client";
+import { CommandFailure, useCommand, type CommandAnswer } from "./use-command";
 import { uiText, uiLocale } from "@/lib/i18n";
 import { countOf } from "@/lib/plural";
 import { FOLLOW_ACTIVE_STATES } from "@/lib/rule-state";
@@ -80,8 +81,9 @@ export function RangeFollowControl({
     command: "enable" | "pause",
     strategy: Strategy,
     limits?: FollowLimits,
-  ) => void;
+  ) => CommandAnswer | Promise<CommandAnswer>;
 }) {
+  const { acting, failure, run } = useCommand();
   const [limits, setLimits] = useState<FollowLimits>(
     rule?.limits || defaultFollowLimits,
   );
@@ -142,9 +144,11 @@ export function RangeFollowControl({
               ? uiText("Concluído")
               : rule.state === "watching" && rule.inRangeSince
                 ? uiText("Na faixa (farmando)")
-                : running
-                  ? uiText("Ativo")
-                  : uiText("Pausado")}{" "}
+                : rule.state === "moving"
+                  ? uiText("Movendo a faixa")
+                  : running
+                    ? uiText("Ativo")
+                    : uiText("Pausado")}{" "}
             {uiText(
               `· ${countOf(rule.moves, "reposicionamento", "reposicionamentos")} · próximo movimento:`,
             )}{" "}
@@ -156,6 +160,21 @@ export function RangeFollowControl({
             )}
           </small>
         )}
+        {/* What went wrong with the last move, and when it is tried again:
+            a tooltip is out of reach on a phone. */}
+        {rule && running && (rule.failures || rule.refusedSends) ? (
+          <small className="amber-text" role="status">
+            {uiText(rule.message)}
+          </small>
+        ) : rule && running && rule.monitor ? (
+          <small className="amber-text" role="status">
+            {uiText(
+              rule.monitor === "late"
+                ? "Verificação atrasada: o bot não olha esta posição há mais tempo que o normal."
+                : "A verificação falhou mais de uma vez; o bot continua tentando.",
+            )}
+          </small>
+        ) : null}
       </div>
       <div className="range-follow-actions">
         {!running && eligible && (
@@ -208,10 +227,12 @@ export function RangeFollowControl({
           onClick={() =>
             // The position's distribution as it is now (a move or reshape
             // since the mount may have changed it), else the one chosen.
-            onChange(
-              running ? "pause" : "enable",
-              position.strategy || strategy,
-              limits,
+            void run(running ? "pause" : "enable", () =>
+              onChange(
+                running ? "pause" : "enable",
+                position.strategy || strategy,
+                limits,
+              ),
             )
           }
         >
@@ -220,17 +241,22 @@ export function RangeFollowControl({
           ) : (
             <Play size={16} aria-hidden="true" />
           )}
-          {busy
-            ? uiText("Aguarde…")
-            : running
-              ? uiText("Pausar")
-              : rule?.state === "entered"
-                ? uiText("Entrou na faixa")
-                : rule
-                  ? uiText("Retomar")
-                  : uiText("Ativar")}
+          {acting === "pause"
+            ? uiText("Pausando…")
+            : acting === "enable"
+              ? rule
+                ? uiText("Retomando…")
+                : uiText("Ligando…")
+              : running
+                ? uiText("Pausar")
+                : rule?.state === "entered"
+                  ? uiText("Entrou na faixa")
+                  : rule
+                    ? uiText("Retomar")
+                    : uiText("Ativar")}
         </button>
       </div>
+      <CommandFailure text={failure} />
       {editingLimits && !running && eligible && (
         <FollowLimitsFields
           value={limits}

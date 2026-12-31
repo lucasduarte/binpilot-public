@@ -202,6 +202,9 @@ export interface Pool {
   /** Variable fee currently charged on top of the base fee, in percent
    * (rises with volatility). */
   dynamicFee?: number;
+  /** How the pool charges the swaps (pool-fee-mode.ts): 1 always in token Y,
+   * 0 in the token that comes in. Absent: not read. */
+  collectFeeMode?: 0 | 1;
   /** Pool creation time (ISO), from the Meteora data API. */
   createdAt?: string;
   tvl: number;
@@ -251,6 +254,10 @@ export interface Position {
    * on the panel's read of his own positions, never on the engine's or the
    * bot's. Absent: no choice, the position counts in its pool's unit. */
   unit?: "sol" | "usd";
+  /** A position of a saved wallet shown beside the owner's (outside-
+   * wallet.ts): whose it is. DISPLAY ONLY and set after the read: whatever
+   * draws a position with it gives it the outside colour and no action. */
+  outside?: { wallet: string; label: string };
   /** Dollar world only: the verified Jupiter price of USDC when it is more
    * than 0.5% away from $1. The values stay priced at that real price;
    * this is the warning that "a dollar" is not exactly one. */
@@ -264,17 +271,16 @@ export interface Position {
   rewards?: { mint: string; amount: string; decimals: number }[];
   valuation?: { source: "jupiter"; updatedAt: string; message?: string };
   pnl?: {
-    /** What every screen shows in dollars: the SOL PnL times the SOL price
-     * now, its percent the SOL percent (the historical one below when there
-     * is no SOL result). */
+    /** The SOL PnL times the SOL price now, its percent the SOL percent (the
+     * historical one below when there is no SOL result). Never shown as the
+     * result in dollars: a screen reads resultPnl (position-unit.ts). */
     usd?: number;
     sol?: number;
     usdPercent?: number;
     solPercent?: number;
     /** Real dollars: value now in USD + fees + historical USD withdrawals and
-     * claims − historical USD deposits, over those deposits. What a decision
-     * the owner sets in dollars measures (a TP/SL rule in USD), never shown
-     * as the PnL. */
+     * claims − historical USD deposits, over those deposits. What a TP/SL rule
+     * in USD measures and what every screen shows in dollars (resultPnl). */
     usdHistorical?: number;
     usdHistoricalPercent?: number;
     depositsUsd?: number;
@@ -435,6 +441,11 @@ export interface OperationInput {
     /** "x" in a SOL-TOKEN pool (split-ladder-model.ts solSide). */
     solSide?: "x";
   };
+  /** Opening only, without a follower: one token alone (SOL, or the pool's
+   * quote) in a range that goes past the price (headroom.ts): it goes in the
+   * bins of its own side and the others are born empty. An Auto Grid says the
+   * same with its own `abovePercent`. */
+  headroom?: true;
   /** Opening only: arm "taxas ao sair por cima" for the new position
    * (fees-above.ts) before its first broadcast. */
   feesAbove?: boolean;
@@ -551,6 +562,8 @@ export interface PositionExitRule {
   quote?: "USDC";
   /** Read-only runtime projection; does not replace the persisted enabled state. */
   runtimeWaiting?: boolean;
+  /** How its check goes (rules-read.ts), put in by the panel: never stored. */
+  monitor?: "late" | "retrying";
   id: string;
   wallet: string;
   network: string;
@@ -767,6 +780,11 @@ export interface PositionExitRule {
  * that); the restore and the unlock resume its linked exit. */
 export type PositionExitPauseKind = "owner" | "review" | "technical";
 export interface RangeFollowRule {
+  /** How its check goes (rules-read.ts), put in by the panel: never stored. */
+  monitor?: "late" | "retrying";
+  /** Dollar world (USDC pools). Written ONLY for a TOKEN-USDC pool and absent
+   * for SOL, so every SOL record keeps its JSON byte-identical; absent reads
+   * as "SOL" (lib/quote.ts `quote ?? derived`). */
   quote?: "USDC";
   /** `state: "paused"` only: the pause was written by a trigger of the
    * position's TP/SL (range-follow pauseForPositionExit), not by the owner
@@ -815,6 +833,12 @@ export interface RangeFollowRule {
   /** Bins between the top of the range and the active bin right after a
    * move (1 = the range sits right under the price). */
   gap: number;
+  /** Auto Grid with room above the price (headroom.ts): bins the range keeps
+   * ABOVE the active bin each time it is placed, born empty. `width` counts
+   * them (and the bin of the price); `gap` stays 1, which is what the
+   * triggers above the top are measured with. Absent: none, the top `gap`
+   * bins under the price. */
+  headroom?: number;
   /** Active bin when the range was last placed. */
   anchor: number;
   minBin: number;
@@ -1144,6 +1168,10 @@ export interface AutomationKillSwitch {
   source?: "manual" | "loss" | "tvl-drain";
   reason?: string;
   activatedAt?: string;
+  /** Set on records put back from a copy: their
+   * rules are of another moment and were not paused one by one; turning the
+   * pause off does that first (automation-safety.ts deactivate). */
+  restored?: true;
 }
 export interface AutomationAutoTrip {
   lossEnabled: boolean;
@@ -1300,6 +1328,19 @@ export interface TxStep {
    * landed record and the RPC history has no status for any signature. */
   rejectedBeforeLanding?: { signature: string; bundleId: string; at: string };
 }
+/** Why a recovery paused, when the pause is no verdict on the plan: nothing
+ * was learned about it, only that this attempt went nowhere. `provider`: the
+ * job's deadline ended with the provider failing or behind. `renewals`:
+ * three renewed attempts expired unlanded. `atomic-quote`: the quote of an
+ * atomic Zap Out lapsed (30 s) before its only transaction landed.
+ * `failed`: a TP/SL's exit failed (on chain, or in the simulation of its
+ * send) with nothing of it done; written for its rule alone, which gives it
+ * up for a new exit or pauses and says so (operation-recovery `undoneExit`). */
+export type RecoveryPauseCause =
+  | "provider"
+  | "renewals"
+  | "atomic-quote"
+  | "failed";
 export interface Operation {
   quote?: "USDC";
   reshapePreview?: {
@@ -1499,6 +1540,13 @@ export interface Operation {
    * the bot's "✖ Cancelar"). Absent: by the system (an automation, an
    * expiry, a stop), or before this mark existed. */
   cancelledBy?: "owner";
+  /** "exit-lapsed": the TP/SL monitor gave up this exit in one transaction
+   * because it expired without landing (position-exit-retry.ts
+   * `rebuildLapsedExit`): the rule watches again and the next exit goes by
+   * steps. "exit-reverted": it gave up this exit because its transaction
+   * landed and failed on chain with nothing of it done
+   * (`rebuildRevertedExit`): the rule watches again and builds another. */
+  cancelReason?: "exit-lapsed" | "exit-reverted";
   createdAt: string;
   expiresAt: string;
   steps: TxStep[];
@@ -1517,6 +1565,15 @@ export interface Operation {
      * The engine start resumes only a recovery its
      * previous instance was running moments before (recovery-restart.ts). */
     at?: string;
+    /** Why it paused, when the pause is no verdict on the plan: nothing was
+     * learned about it, only that this attempt went nowhere. `provider`: the
+     * job's deadline ended with the provider failing or behind. `renewals`:
+     * three renewed attempts expired unlanded. `atomic-quote`: the quote of
+     * an atomic Zap Out lapsed (30 s) before its only transaction landed.
+     * Written for the automation that owns the operation: a TP/SL goes on
+     * with its exit instead of pausing with it
+     * (position-exit-tick-operation.ts). Absent on every other pause. */
+    cause?: RecoveryPauseCause;
   };
   /** The exit of a TP/SL rule: who had the last word on its sale. It lives
    * on the operation because the rule does not outlive it (archived with
@@ -1718,14 +1775,15 @@ export interface ClosedPositionPnl {
   quote?: "USDC";
   closedAt?: string;
   openedAt?: string;
-  /** Shown in dollars: the SOL PnL times the SOL price the withdrawals were
-   * valued at; its percent the SOL percent. */
+  /** The SOL PnL times the SOL price the withdrawals were valued at; its
+   * percent the SOL percent. Never shown as the result in dollars: a screen
+   * reads closedResultPnl (position-unit.ts). */
   usd?: number;
   sol?: number;
   usdPercent?: number;
   solPercent?: number;
-  /** Real dollars: historical USD withdrawals + claims − deposits (the
-   * realized-loss breaker in USD counts this one). */
+  /** Real dollars: historical USD withdrawals + claims − deposits: what every
+   * screen shows and the realized-loss breaker in USD counts. */
   usdHistorical?: number;
   usdHistoricalPercent?: number;
   depositsUsd?: number;
@@ -1904,6 +1962,8 @@ export interface WatchedWallet {
   label: string;
   /** Followed by the smart wallets monitor (smart-wallets.ts). */
   smart?: boolean;
+  /** Shown on the Painel and in Telegram, read only (outside-wallet.ts). */
+  panel?: boolean;
   createdAt: string;
   updatedAt: string;
 }

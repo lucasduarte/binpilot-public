@@ -3,7 +3,12 @@ import { uiText, uiLocale } from "@/lib/i18n";
 import { Skeleton } from "./skeleton";
 
 import { useMemo, useRef, useState, type PointerEvent } from "react";
-import { CaretLeft, CaretRight, ShareNetwork } from "@phosphor-icons/react";
+import {
+  CaretLeft,
+  CaretRight,
+  ShareNetwork,
+  Warning,
+} from "@phosphor-icons/react";
 import { cardAmount } from "@/lib/card-format";
 import { countOf } from "@/lib/plural";
 import { useCardCurrency } from "./card-currency";
@@ -25,6 +30,14 @@ import {
 import { PerformanceDay, dayLabel } from "./performance-day";
 import { periodShareModel } from "@/lib/consolidated-pnl";
 import type { PnlShareModel } from "@/lib/pnl-share-card";
+import type { ReadState } from "@/lib/data-age";
+import { missingPoolsText } from "@/lib/performance-merge";
+import { DataAge } from "./data-age";
+import { useToday } from "./use-now";
+import { MAX_POOLS, WINDOW_DAYS } from "./use-wallet-performance";
+
+/** Two of its 10 min reads. */
+const HISTORY_STALE_MS = 20 * 60_000;
 
 const MONTHS = [
   "Janeiro",
@@ -59,18 +72,28 @@ export const CLOSED_PNL_HELP =
 export function PerformanceOverview({
   positions,
   hidden,
-  loading,
-  partial,
-  error,
+  read,
+  capped = false,
+  keptPools = 0,
+  missingPools = 0,
+  onReload,
+  reloadFailed = false,
   onShare,
   onShareOperation,
   operations,
 }: {
   positions: WalletClosedPosition[];
   hidden: boolean;
-  loading: boolean;
-  partial: boolean;
-  error: string;
+  /** The history as a read (lib/data-age.ts): its time is beside the count. */
+  read: ReadState;
+  /** More pools closed in the period than the reading takes. */
+  capped?: boolean;
+  /** Pools that did not answer now, with an earlier reading and without. */
+  keptPools?: number;
+  missingPools?: number;
+  onReload?: () => void;
+  /** The last read asked for by hand failed. */
+  reloadFailed?: boolean;
   /** Opens a PnL card (a close's, a day's or a week's). */
   onShare?: (model: PnlShareModel) => void;
   /** Opens the card of a close this terminal made (its own result). */
@@ -97,24 +120,40 @@ export function PerformanceOverview({
   const periodCard = (days: string[], name: string, period: string) => {
     const model = periodShareModel(
       days.flatMap((d) => closesOn.get(d) ?? []),
-      name,
+      uiText(name),
       period,
       new Date().toISOString(),
     );
     if (model) onShare?.(model);
   };
-  const today = localDay(new Date().toISOString());
+  const today = useToday();
+  // By the calendar: the days of a zone without daylight saving are 24 h.
+  const firstDay = localDay(
+    new Date(
+      Date.parse(`${today}T12:00:00Z`) - WINDOW_DAYS * 86_400_000,
+    ).toISOString(),
+  );
   const [month, setMonth] = useState(() => ({
     year: Number(today.slice(0, 4)),
     month: Number(today.slice(5, 7)) - 1,
   }));
-  // The first read of the history: nothing to show yet, and a row of
-  // zeros would read as "no closes".
-  const firstLoad = loading && positions.length === 0 && !error;
+  // No read of the history yet (running, or the try failed): a row of zeros
+  // and an empty calendar would read as "no closes".
+  const unread = read.at === undefined;
+  const failed = unread && !!read.failed;
+  const missing = missingPoolsText({
+    kept: keptPools,
+    missing: missingPools,
+  });
   const weeks = monthGrid(month.year, month.month);
   const monthTotal = weeks
     .flat()
     .reduce((sum, d) => sum + (d ? (days.get(d)?.pnl ?? 0) : 0), 0);
+  /** The month's closes: its days up to today, and never one before the 90
+   * days read (the card says from when it counts). */
+  const monthDays = weeks
+    .flat()
+    .filter((d): d is string => !!d && d <= today && d >= firstDay);
   const shift = (delta: number) =>
     setMonth((m) => {
       const d = new Date(Date.UTC(m.year, m.month + delta, 1));
@@ -125,18 +164,17 @@ export function PerformanceOverview({
     <section className="performance" aria-label={uiText("Resultado · 90 dias")}>
       <div className="performance-head">
         <h2>{uiText("Resultado · 90 dias")}</h2>
-        <span className="performance-meta">
-          {firstLoad ? (
-            uiText("lendo o histórico…")
-          ) : (
-            <>
-              {uiText(stats.closes)} {uiText("fechamentos")}
-              {stats.pending ? uiText(` · ${stats.pending} pendentes`) : ""}
-              {partial ? uiText(" · parcial") : ""}
-              {loading ? uiText(" · atualizando…") : ""}
-            </>
-          )}
-        </span>
+        <DataAge
+          read={read}
+          staleMs={HISTORY_STALE_MS}
+          label="lido"
+          prefix={
+            unread
+              ? undefined
+              : `${countOf(stats.closes, "fechamento", "fechamentos")}${stats.pending ? ` · ${stats.pending} pendentes` : ""}${capped ? ` · só as ${MAX_POOLS} pools mais recentes` : ""}`
+          }
+          className="performance-meta"
+        />
         <div className="segmented" role="group" aria-label={uiText("Moeda")}>
           {(["sol", "usd"] as const).map((value) => (
             <button
@@ -150,12 +188,36 @@ export function PerformanceOverview({
           ))}
         </div>
       </div>
-      {error && (
-        <p role="alert" className="amber-text">
-          {uiText(error)}
+      {reloadFailed && !unread && (
+        <p role="status" className="amber-text">
+          {uiText(
+            "Não consegui atualizar o histórico: os números são os da leitura anterior.",
+          )}
         </p>
       )}
-      {firstLoad && (
+      {missing && !unread && (
+        <p role="status" className="amber-text">
+          {uiText(missing)}
+        </p>
+      )}
+      {failed && (
+        <div className="empty-state is-error" role="alert">
+          <Warning size={38} />
+          <h3>{uiText("Sem leitura do histórico")}</h3>
+          <p>{uiText(read.failed)}</p>
+          {onReload && (
+            <button
+              type="button"
+              className="button"
+              disabled={read.busy}
+              onClick={onReload}
+            >
+              {read.busy ? uiText("Lendo…") : uiText("Tentar novamente")}
+            </button>
+          )}
+        </div>
+      )}
+      {unread && !failed && (
         <>
           <Skeleton label="Lendo o histórico" shape="tile" count={3} />
           <p className="performance-loading">
@@ -165,7 +227,7 @@ export function PerformanceOverview({
           </p>
         </>
       )}
-      <div className="performance-hero" hidden={firstLoad}>
+      <div className="performance-hero" hidden={unread}>
         <div className="performance-main">
           <span>
             {uiText("PnL das fechadas")}{" "}
@@ -211,12 +273,12 @@ export function PerformanceOverview({
           </div>
         </dl>
       </div>
-      {closedHelp && !firstLoad && (
+      {closedHelp && !unread && (
         <p id="performance-closed-help" className="performance-help">
           {uiText(CLOSED_PNL_HELP)}
         </p>
       )}
-      <div className="performance-charts" hidden={firstLoad}>
+      <div className="performance-charts" hidden={unread}>
         <div className="pnl-calendar">
           <div className="pnl-calendar-head">
             <button
@@ -246,6 +308,23 @@ export function PerformanceOverview({
             >
               {money(monthTotal)}
             </span>
+            {onShare && monthDays.some((d) => closesOn.has(d)) && (
+              <button
+                type="button"
+                className="icon-button month-card"
+                aria-label={uiText("Card do mês")}
+                title={uiText("Card do mês")}
+                onClick={() =>
+                  periodCard(
+                    monthDays,
+                    `${uiText(MONTHS[month.month])} ${month.year}`,
+                    `${dayLabel(monthDays[0])}–${dayLabel(monthDays.at(-1)!)}`,
+                  )
+                }
+              >
+                <ShareNetwork size={14} />
+              </button>
+            )}
           </div>
           <table>
             <thead>
@@ -400,7 +479,7 @@ export function PerformanceOverview({
           onClose={() => setSelected(null)}
         />
       )}
-      {!firstLoad && stats.closes > 0 && (
+      {!unread && stats.closes > 0 && (
         <details className="performance-details">
           <summary>{uiText("Ver detalhes")}</summary>
           <PerformanceBreakdownView
@@ -409,7 +488,7 @@ export function PerformanceOverview({
             hidden={hidden}
             money={money}
             operations={operations}
-            partial={partial}
+            partial={capped || keptPools + missingPools > 0}
             leading={
               <>
                 <div>

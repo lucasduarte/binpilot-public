@@ -59,6 +59,8 @@ import {
 } from "./scanner-pool-sections";
 import { ScannerPoolDetail } from "./scanner-pool-detail";
 import { WatchStar } from "./scanner-watch-star";
+import { CompareBox } from "./scanner-compare-box";
+import { FeeTokenSeal } from "./fee-token-seal";
 import { marketCloses, Sparkline, VolumeWithFlow } from "./scanner-sparkline";
 import { SPARKLINE_HOURS } from "@/lib/pool-sparkline-shared";
 
@@ -368,6 +370,8 @@ export function ScannerTable({
   searchSort,
   onSearchSort,
   columns: preset = "full",
+  compare,
+  onCompare,
 }: {
   pools: Pool[];
   data: ScannerPoolData;
@@ -383,6 +387,10 @@ export function ScannerTable({
   onSearchSort?: (sort: string) => void;
   /** "Essencial / Completo" (the caller keeps the browser's choice). */
   columns?: ColumnPreset;
+  /** Pools being put side by side: a box takes the arrow's place in every
+   * row, and a click on the row marks it. */
+  compare?: readonly Pool[];
+  onCompare?: (pool: Pool) => void;
 }) {
   const { marketCaps, volumeWindow, network } = data;
   const [ownSort, setOwnSort] = useState<Sort>(SEARCH_ORDER);
@@ -418,6 +426,10 @@ export function ScannerTable({
       label: "",
       render: (r) => {
         const open = expanded.has(r.pool.address);
+        if (compare && onCompare)
+          return (
+            <CompareBox pool={r.pool} chosen={compare} onChange={onCompare} />
+          );
         return (
           <span className="scan-rank">
             <button
@@ -486,6 +498,7 @@ export function ScannerTable({
                   </span>
                 )}
                 <SurgeBadge pool={r.pool} />
+                <FeeTokenSeal pool={r.pool} />
                 {r.flags.length > 0 && (
                   <button
                     type="button"
@@ -758,11 +771,12 @@ export function ScannerTable({
   }
   // Mouse convenience: a click anywhere on the row (outside its links,
   // buttons and selected text) toggles it; the chevron is the keyboard path.
-  function rowClick(event: MouseEvent<HTMLTableRowElement>, address: string) {
+  function rowClick(event: MouseEvent<HTMLTableRowElement>, pool: Pool) {
     if ((event.target as Element).closest("a, button, input, select, label"))
       return;
     if (globalThis.getSelection?.()?.toString()) return;
-    onToggle(address);
+    if (compare && onCompare) onCompare(pool);
+    else onToggle(pool.address);
   }
   return (
     <div className="table-scroll scan-table">
@@ -828,7 +842,7 @@ export function ScannerTable({
                 <Fragment key={address}>
                   <tr
                     className={`scan-row${open ? " expanded" : ""}${sibling ? " sibling" : ""}`}
-                    onClick={(e) => rowClick(e, address)}
+                    onClick={(e) => rowClick(e, r.pool)}
                   >
                     {columns.map((c) => (
                       <td key={c.key} className={columnClass(c)}>

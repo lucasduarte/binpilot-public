@@ -107,6 +107,19 @@ export async function assertBuildInput(
     )
       throw new Error("Próximo andar inválido.");
   }
+  // Room above the price (headroom.ts): an opening of one token, with no
+  // follower and no other special opening (an Auto Grid has its own setting).
+  if (
+    input.headroom !== undefined &&
+    (input.headroom !== true ||
+      input.action !== "open" ||
+      input.followRange ||
+      input.autoGrid ||
+      input.autoGridDual ||
+      input.splitLadderPart !== undefined ||
+      input.nextFloor !== undefined)
+  )
+    throw new Error("Abertura com espaço acima inválida.");
   if (
     input.manualReposition &&
     (input.action !== "reposition" ||

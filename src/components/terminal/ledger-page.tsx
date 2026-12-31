@@ -1,6 +1,9 @@
 "use client";
+import { BusyButton } from "../busy-button";
+import { Skeleton } from "../skeleton";
+import type { ReadState } from "@/lib/data-age";
 import { uiText, uiLocale } from "@/lib/i18n";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { SortHeader } from "../sort-header";
 import { terminalFetch } from "@/lib/browser-key";
 import {
@@ -8,6 +11,7 @@ import {
   ChartLineUp,
   X,
   DownloadSimple,
+  CaretDown,
   CaretRight,
 } from "@phosphor-icons/react";
 import { fmtQuoteAmount } from "@/lib/quote";
@@ -22,7 +26,18 @@ import {
   hasMissingLedgerEvents,
   operationStateView,
 } from "@/lib/operation-view";
-import { number, operationName, short, time } from "./terminal-helpers";
+import {
+  ledgerPoolName,
+  number,
+  operationName,
+  short,
+  time,
+} from "./terminal-helpers";
+import {
+  ledgerNetworkCost,
+  ledgerSolFlow,
+  type LedgerRow,
+} from "@/lib/ledger-rows";
 import {
   LEDGER_WINDOWS,
   ledgerPeriodText,
@@ -38,6 +53,17 @@ export const LEDGER_FLOW_HELP =
   "Fluxo SOL: o quanto o saldo de SOL da carteira mudou em cada operação, " +
   "com as taxas de rede. Não é lucro: abrir uma posição tira SOL da " +
   "carteira e fechar devolve.";
+
+/** What the "Rede" column adds up. */
+export const LEDGER_COST_HELP =
+  "Taxas da rede e gorjetas das transações da operação. O aluguel das " +
+  "contas fica de fora: ele volta.";
+/** Lines listed per step of "Mostrar mais". */
+export const LEDGER_PAGE = 50;
+
+/** "0.000034 SOL": what the network took. */
+export const networkCostText = (value: number | undefined) =>
+  value === undefined ? "—" : `${number(value, 6)} SOL`;
 
 /** "+1.25 SOL", "−0.000034 SOL": which way the wallet's SOL moved. */
 export function solFlowText(value: number) {
@@ -70,6 +96,12 @@ export function CancelOperationButton({
   cancelPending: (op: Operation) => Promise<void>;
 }) {
   const [asking, setAsking] = useState(false);
+  if (cancellingId === op.id)
+    return (
+      <button className="button small danger" disabled aria-busy="true">
+        <X size={16} /> {uiText("Cancelando…")}
+      </button>
+    );
   if (!asking)
     return (
       <button
@@ -111,7 +143,7 @@ export function LedgerPage({
   cancelPending,
   cancellingId,
   executionQueue,
-  filteredLedger,
+  hidden,
   ledgerIncomplete,
   ledgerPending,
   ledgerPeriod,
@@ -121,7 +153,7 @@ export function LedgerPage({
   notify,
   operations,
   poolList,
-  portfolioLoaded,
+  operationsRead,
   positions,
   resume,
   setLedgerSearch,
@@ -134,30 +166,129 @@ export function LedgerPage({
   cancelPending: (op: Operation) => Promise<void>;
   cancellingId: string | null;
   executionQueue: Operation[];
-  filteredLedger: Operation[];
+  hidden: boolean;
   ledgerIncomplete: boolean;
-  ledgerPending: Operation[];
-  ledgerPeriod: Operation[];
+  ledgerPending: LedgerRow[];
+  ledgerPeriod: LedgerRow[];
   ledgerSearch: string;
   ledgerSort: {
     sort: TableSort<string> | undefined;
     toggle: (key: string) => void;
-    apply: (rows: readonly Operation[]) => Operation[];
+    apply: (rows: readonly LedgerRow[]) => LedgerRow[];
   };
   ledgerWindow: string;
   notify: (text: string) => void;
   operations: Operation[];
   poolList: Pool[];
-  portfolioLoaded: boolean;
+  /** The operations' first read (nothing is "0" before it). */
+  operationsRead: ReadState;
   positions: Position[];
   resume: (op: Operation) => void;
   setLedgerSearch: Dispatch<SetStateAction<string>>;
   setLedgerWindow: Dispatch<SetStateAction<string>>;
-  sortedLedger: Operation[];
+  sortedLedger: LedgerRow[];
   tab: TerminalTab;
   veil: (value: string) => string;
 }) {
   const [flowHelp, setFlowHelp] = useState(false);
+  const [shown, setShown] = useState(LEDGER_PAGE);
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const more = sortedLedger.length - shown;
+  const tokenPools = [...poolList, ...positions.map((p) => p.pool)];
+  const periodCost = ledgerNetworkCost(ledgerPeriod.flatMap(({ ops }) => ops));
+  /** One line: an operation, a rebalance in blocks (`row`) or, under it, one
+   * of its blocks (`block`, from 1). */
+  const line = (
+    op: Operation,
+    ops: readonly Operation[],
+    { row, block }: { row?: LedgerRow; block?: number } = {},
+  ) => {
+    const flow = ledgerSolFlow(ops);
+    const state = operationStateView(op);
+    const expanded = !!row && open.includes(row.key);
+    const received =
+      isClaimSale(op) && op.zapOut?.state === "completed"
+        ? claimSaleReceivedSol(op, operations)
+        : undefined;
+    return (
+      <tr className={block ? "ledger-block" : undefined}>
+        <td className="mono ledger-time">
+          {new Date(op.createdAt).toLocaleDateString(uiLocale())}
+          <small>{time(op.createdAt)}</small>
+        </td>
+        <td className="ledger-operation">
+          {uiText(block ? `Bloco ${block}` : operationName(op))}
+          {!!row?.blocks.length && (
+            <button
+              type="button"
+              className="ledger-blocks"
+              aria-expanded={expanded}
+              onClick={() =>
+                setOpen(
+                  expanded
+                    ? open.filter((key) => key !== row.key)
+                    : [...open, row.key],
+                )
+              }
+            >
+              {uiText(
+                row.blocks.length === 1
+                  ? "1 bloco"
+                  : `${row.blocks.length} blocos`,
+              )}
+              {expanded ? <CaretDown size={11} /> : <CaretRight size={11} />}
+            </button>
+          )}
+        </td>
+        <td className="ledger-pool">
+          <div className="pool-cell">
+            {!block && <OperationTokens op={op} pools={tokenPools} />}
+            <div>
+              {!block && <strong>{uiText(ledgerPoolName(op))}</strong>}
+              <small>{short(op.id)}</small>
+            </div>
+          </div>
+        </td>
+        <td className="mono num ledger-flow">
+          {uiText(veil(flow === undefined ? "—" : solFlowText(flow)))}
+          {ops.some(hasMissingLedgerEvents) && (
+            <small>{uiText("Parcial")}</small>
+          )}
+          {received !== undefined && (
+            <small>
+              {uiText(
+                veil(
+                  (op.quote ?? op.input.quote) === "USDC"
+                    ? `Com as vendas: ${fmtQuoteAmount("USDC", received)}`
+                    : `Com as vendas: ${number(received, 6)} SOL`,
+                ),
+              )}
+            </small>
+          )}
+        </td>
+        <td className="mono num ledger-cost" data-label={uiText("Rede")}>
+          {uiText(veil(networkCostText(ledgerNetworkCost(ops))))}
+        </td>
+        <td className="ledger-state">
+          <span className={`badge ${state.tone}`}>{uiText(state.label)}</span>
+        </td>
+        <td className="ledger-actions">
+          <button className="button small" onClick={() => resume(op)}>
+            {uiText("Detalhes")} <CaretRight size={13} />
+          </button>
+          {(op.status !== "completed" ||
+            (op.input.zapOut && op.zapOut?.state !== "completed")) &&
+            !op.cancelledAt && (
+              <CancelOperationButton
+                op={op}
+                cancellingId={cancellingId}
+                cancelPending={cancelPending}
+              />
+            )}
+        </td>
+      </tr>
+    );
+  };
   return (
     <>
       {tab === "ledger" && executionQueue.length > 0 && (
@@ -177,11 +308,13 @@ export function LedgerPage({
             <div className="execution-queue-item" key={op.id}>
               <div className="execution-queue-heading">
                 <strong className="token-amount">
-                  <OperationTokens
-                    op={op}
-                    pools={[...poolList, ...positions.map((p) => p.pool)]}
-                  />
-                  {uiText(op.summary)}
+                  <OperationTokens op={op} pools={tokenPools} />
+                  {/* The summary says the amounts. */}
+                  {uiText(
+                    hidden
+                      ? `${operationName(op)} · ${ledgerPoolName(op)}`
+                      : op.summary,
+                  )}
                 </strong>
                 <button className="button small" onClick={() => resume(op)}>
                   {uiText("Acompanhar")} <CaretRight size={16} />
@@ -205,21 +338,25 @@ export function LedgerPage({
             <Instrument
               label={`Operações · ${ledgerPeriodText(ledgerWindow)}`}
               value={
-                account && portfolioLoaded ? String(ledgerPeriod.length) : "—"
+                account && operationsRead.at !== undefined
+                  ? String(ledgerPeriod.length)
+                  : "—"
               }
             />
             <Instrument
               label="Não concluídas"
               tone={ledgerPending.length ? "warning" : undefined}
               value={
-                account && portfolioLoaded ? String(ledgerPending.length) : "—"
+                account && operationsRead.at !== undefined
+                  ? String(ledgerPending.length)
+                  : "—"
               }
             />
             <Instrument
               label="Custos de rede"
               value={veil(
-                account && portfolioLoaded
-                  ? `${number(ledgerPeriod.flatMap((o) => o.events || []).reduce((s, e) => s + e.feeLamports, 0) / 1e9, 6)} SOL`
+                account && operationsRead.at !== undefined
+                  ? networkCostText(periodCost ?? 0)
                   : "—",
               )}
               sub={ledgerIncomplete ? "Parcial" : undefined}
@@ -233,7 +370,10 @@ export function LedgerPage({
                     className={ledgerWindow === w ? "active" : ""}
                     aria-pressed={ledgerWindow === w}
                     key={w}
-                    onClick={() => setLedgerWindow(w)}
+                    onClick={() => {
+                      setLedgerWindow(w);
+                      setShown(LEDGER_PAGE);
+                    }}
                   >
                     {uiText(ledgerWindowLabel(w))}
                   </button>
@@ -245,16 +385,20 @@ export function LedgerPage({
                   placeholder={uiText("Buscar operação")}
                   aria-label={uiText("Buscar no histórico")}
                   value={ledgerSearch}
-                  onChange={(e) => setLedgerSearch(e.target.value)}
+                  onChange={(e) => {
+                    setLedgerSearch(e.target.value);
+                    setShown(LEDGER_PAGE);
+                  }}
                 />
               </label>
-              <button
+              <BusyButton
                 className="button small"
                 disabled={!account}
+                busyText="Exportando…"
                 title={uiText(
                   "Exporta o que a tabela mostra: o período e a busca.",
                 )}
-                onClick={async () => {
+                onPress={async () => {
                   // A plain navigation cannot carry the browser binding
                   // key, so the CSV is fetched and saved from a blob. It
                   // follows the period and the search (ledger-filter.ts).
@@ -276,7 +420,7 @@ export function LedgerPage({
               >
                 <DownloadSimple size={17} />
                 {uiText("Exportar CSV")}
-              </button>
+              </BusyButton>
             </div>
             {flowHelp && (
               <p id="ledger-flow-help" className="ledger-flow-help">
@@ -293,12 +437,17 @@ export function LedgerPage({
                         ["operation", "Operação"],
                         ["pool", "Pool"],
                         ["flow", "Fluxo SOL"],
+                        ["cost", "Rede"],
                         ["state", "Estado"],
                       ] as const
                     ).map(([key, label]) => (
                       <SortHeader
                         key={key}
                         column={key}
+                        className={
+                          key === "flow" || key === "cost" ? "num" : undefined
+                        }
+                        title={key === "cost" ? LEDGER_COST_HELP : undefined}
                         sort={ledgerSort.sort}
                         onSort={ledgerSort.toggle}
                         after={
@@ -324,111 +473,51 @@ export function LedgerPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedLedger.map((op) => (
-                    <tr key={op.id}>
-                      <td className="mono ledger-time">
-                        {new Date(op.createdAt).toLocaleDateString(uiLocale())}
-                        <small>{time(op.createdAt)}</small>
-                      </td>
-                      <td className="ledger-operation">
-                        {uiText(operationName(op))}
-                      </td>
-                      <td className="ledger-pool">
-                        <div className="pool-cell">
-                          <OperationTokens
-                            op={op}
-                            pools={[
-                              ...poolList,
-                              ...positions.map((p) => p.pool),
-                            ]}
-                          />
-                          <div>
-                            <strong>
-                              {uiText(
-                                String(
-                                  op.details.name ||
-                                    short(
-                                      op.input.pool ||
-                                        String(op.details.pool || ""),
-                                    ),
-                                ),
-                              )}
-                            </strong>
-                            <small>{short(op.id)}</small>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="mono ledger-flow">
-                        {uiText(
-                          veil(
-                            op.events?.length
-                              ? solFlowText(
-                                  op.events.reduce(
-                                    (s, e) => s + Number(e.solDelta),
-                                    0,
-                                  ),
-                                )
-                              : "—",
-                          ),
-                        )}
-                        {hasMissingLedgerEvents(op) && (
-                          <small>{uiText("Parcial")}</small>
-                        )}
-                        {isClaimSale(op) &&
-                          op.zapOut?.state === "completed" &&
-                          claimSaleReceivedSol(op, operations) !==
-                            undefined && (
-                            <small>
-                              {uiText(
-                                veil(
-                                  (op.quote ?? op.input.quote) === "USDC"
-                                    ? `Com as vendas: ${fmtQuoteAmount("USDC", claimSaleReceivedSol(op, operations)!)}`
-                                    : `Com as vendas: ${number(claimSaleReceivedSol(op, operations)!, 6)} SOL`,
-                                ),
-                              )}
-                            </small>
-                          )}
-                      </td>
-                      <td className="ledger-state">
-                        <span
-                          className={`badge ${operationStateView(op).tone}`}
-                        >
-                          {uiText(operationStateView(op).label)}
-                        </span>
-                      </td>
-                      <td className="ledger-actions">
-                        <button
-                          className="button small"
-                          onClick={() => resume(op)}
-                        >
-                          {uiText("Detalhes")} <CaretRight size={13} />
-                        </button>
-                        {(op.status !== "completed" ||
-                          (op.input.zapOut &&
-                            op.zapOut?.state !== "completed")) &&
-                          !op.cancelledAt && (
-                            <CancelOperationButton
-                              op={op}
-                              cancellingId={cancellingId}
-                              cancelPending={cancelPending}
-                            />
-                          )}
-                      </td>
-                    </tr>
+                  {sortedLedger.slice(0, shown).map((row) => (
+                    <Fragment key={row.key}>
+                      {line(row.op, row.ops, { row })}
+                      {open.includes(row.key) &&
+                        row.blocks.map((op, i) => (
+                          <Fragment key={op.id}>
+                            {line(op, [op], { block: i + 1 })}
+                          </Fragment>
+                        ))}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
             </div>
-            {!filteredLedger.length && (
-              <div className="empty-state">
-                <ChartLineUp size={34} />
-                <h3>
-                  {account
-                    ? uiText("Sem operações")
-                    : uiText("Carteira bloqueada")}
-                </h3>
-              </div>
+            {more > 0 && (
+              <button
+                type="button"
+                className="button small closed-pnl-more"
+                onClick={() => setShown(shown + LEDGER_PAGE)}
+              >
+                {uiText(
+                  `Mostrar mais ${Math.min(more, LEDGER_PAGE)} · faltam ${more}`,
+                )}
+              </button>
             )}
+            {!sortedLedger.length &&
+              (account && operationsRead.at === undefined ? (
+                operationsRead.failed ? (
+                  <div className="empty-state">
+                    <ChartLineUp size={34} />
+                    <h3>{uiText("Não consegui ler as operações")}</h3>
+                  </div>
+                ) : (
+                  <Skeleton label="Lendo as operações…" count={6} />
+                )
+              ) : (
+                <div className="empty-state">
+                  <ChartLineUp size={34} />
+                  <h3>
+                    {account
+                      ? uiText("Sem operações")
+                      : uiText("Carteira bloqueada")}
+                  </h3>
+                </div>
+              ))}
           </section>
         </>
       )}

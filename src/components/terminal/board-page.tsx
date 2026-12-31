@@ -1,4 +1,5 @@
 "use client";
+import type { CommandAnswer } from "../use-command";
 import { uiText } from "@/lib/i18n";
 import { isExitActive } from "@/lib/rule-state";
 import { Fragment, useEffect, useState } from "react";
@@ -13,6 +14,13 @@ import {
   CaretRight,
 } from "@phosphor-icons/react";
 import { cardDataKey, GuardedPositionCard } from "../position-card";
+import {
+  OutsideBands,
+  OutsidePositionCard,
+  PositionRow,
+} from "../outside-wallets";
+import { OutsideSeal } from "../outside-seal";
+import type { OutsideWallets } from "../use-outside-wallets";
 import { TokenTransferTaxes } from "../token-transfer-tax";
 import { PoolTokenActions } from "../pool-token-actions";
 import { AutoGridControl } from "../auto-grid-control";
@@ -20,6 +28,8 @@ import { AutoGridDualControl } from "../auto-grid-dual-control";
 import { SplitLadderCard } from "../split-ladder-card";
 import { automationBadges } from "../position-automation-line";
 import { useSplitLadders } from "../use-split-ladders";
+import type { RulesRead } from "@/lib/rules-read";
+import type { AutomationBadge } from "../position-automation-line";
 import { NextFloorDialog } from "../next-floor-dialog";
 import { splitLadderSolSide } from "@/lib/split-ladder-model";
 import { PositionExitControl } from "../position-exit-control";
@@ -101,6 +111,9 @@ import type { OpeningMark } from "@/lib/position-opening";
 import type { RebalanceMark } from "@/lib/price-chart-marks";
 import type { OverallPnl, OverallRow } from "@/lib/overall-pnl";
 import type { ExitSellPreview } from "@/lib/exit-and-sell-model";
+import type { ReadState } from "@/lib/data-age";
+import { PORTFOLIO_STALE_MS } from "@/lib/portfolio-sync";
+import { agedAttr, useAgeKind } from "../data-age";
 import type { RebalancePreview } from "@/lib/rebalance-now";
 import type { PerformanceSummary } from "@/lib/consolidated-pnl";
 import type { TerminalTab } from "@/lib/terminal-routes";
@@ -115,6 +128,13 @@ const entryNote = (positions: Position[]) =>
 
 /** Painel: the summary strips, the world and type tabs and the open positions
  * (cards or table). */
+const BADGE_CLASS: Record<AutomationBadge["tone"], string> = {
+  on: "info",
+  busy: "is-busy",
+  attention: "amber",
+  quiet: "is-quiet",
+};
+
 export function BoardPage({
   account,
   activeTab,
@@ -139,7 +159,6 @@ export function BoardPage({
   dollarStrip,
   dual,
   dualRuleOf,
-  error,
   exitAutoGridAndSell,
   exitBusy,
   exitRules,
@@ -165,6 +184,8 @@ export function BoardPage({
   openPositionShare,
   openWizard,
   openingOf,
+  outside,
+  onOutsideWallet,
   rebalancesOf,
   overall,
   panelKind,
@@ -172,8 +193,11 @@ export function BoardPage({
   placedPnlPercent,
   pnlSummary,
   pnlUsd,
-  portfolioBusy,
+  operationSettling,
+  operationStart,
+  rulesRead,
   portfolioLoaded,
+  portfolioRead,
   portfolioUpdated,
   positionFilter,
   positionQuery,
@@ -213,18 +237,18 @@ export function BoardPage({
   changeAutoGrid: (
     position: Position,
     request: AutoGridCommand,
-  ) => Promise<string | undefined>;
+  ) => Promise<string | false | undefined>;
   changeFollower: (
     position: Position,
     command: "enable" | "pause",
     distribution: Strategy,
     limits?: FollowLimits | undefined,
-  ) => Promise<void>;
+  ) => Promise<CommandAnswer>;
   changePositionExit: (
     position: { address: string; pool: { address: string } },
     command: ExitTriggerCommand,
     config?: ExitTriggerConfig | undefined,
-  ) => Promise<boolean>;
+  ) => Promise<CommandAnswer>;
   choosePositionSort: (next: PositionSort) => void;
   choosePositionView: (next: PositionView) => void;
   chooseWorld: (
@@ -248,7 +272,6 @@ export function BoardPage({
   dollarStrip: UsdStripData;
   dual: ReturnType<typeof useAutoGridDual>;
   dualRuleOf: (position: string) => DualRuleView | undefined;
-  error: string;
   exitAutoGridAndSell: (
     position: Position,
     previewToken: string,
@@ -278,7 +301,7 @@ export function BoardPage({
   openDrawerEdits: DrawerEdits;
   openExitOperation: (id: string) => Promise<void>;
   openPositionRow: string | undefined;
-  openPositionShare: (position: Position) => void;
+  openPositionShare: (position: Position, observedAt?: string) => void;
   openWizard: (
     action: Action,
     pool?: Pool | undefined,
@@ -286,6 +309,10 @@ export function BoardPage({
     follow?: "reposition" | "sell" | null | undefined,
   ) => boolean;
   openingOf: (position: string) => OpeningMark | undefined;
+  /** The saved wallets shown beside the owner's (outside-wallet.ts). */
+  outside: OutsideWallets;
+  /** Opens one of them in Carteiras. */
+  onOutsideWallet: (address: string) => void;
   rebalancesOf: (position: string) => RebalanceMark[] | undefined;
   overall: { total: OverallPnl; rows: OverallRow[] };
   panelKind: PanelKind;
@@ -298,8 +325,15 @@ export function BoardPage({
   };
   /** The SOL tab's result in real dollars (position-unit.ts). */
   pnlUsd: number | undefined;
-  portfolioBusy: boolean;
+  /** Positions an operation just changed: their next read is on its way. */
+  operationSettling: ReadonlySet<string>;
+  /** When an operation of the list was created (ms). */
+  operationStart: (id: string | undefined) => number | undefined;
+  /** What is known of the engine's rules and the dual's (rules-read.ts). */
+  rulesRead: RulesRead;
   portfolioLoaded: boolean;
+  /** The positions' read: old or unanswered, the figures are faded. */
+  portfolioRead: ReadState;
   portfolioUpdated: string;
   positionFilter: PositionFilter;
   positionQuery: string;
@@ -329,11 +363,17 @@ export function BoardPage({
   worldPositions: Position[];
   worldTabList: WorldTabItem[];
 }) {
+  // Old, or with no answer: the figures of the summary and of the cards are
+  // faded until a read works (the page's heading says since when).
+  const aged = agedAttr(useAgeKind(portfolioRead, PORTFOLIO_STALE_MS));
+  const unread = portfolioLoaded ? undefined : portfolioRead.failed;
   // The ladders ("escada", split-ladder-*.ts): one card each, with tabs;
   // their parts are not loose cards. Only with the vault's session.
-  const { ladders, reload: reloadLadders } = useSplitLadders(
-    signingMode === "vault" && !!account,
-  );
+  const {
+    ladders,
+    reload: reloadLadders,
+    read: laddersRead,
+  } = useSplitLadders(signingMode === "vault" && !!account);
   const ladderParts = new Set(
     ladders.flatMap((rule) =>
       rule.parts.flatMap((p) => (p.position ? [p.position] : [])),
@@ -341,18 +381,24 @@ export function BoardPage({
   );
   // A ladder shows on the world tab of its pool's positions (a SOL pool),
   // or while none of its parts is open.
-  const shownLadders = ladders.filter(
-    (rule) =>
-      worldPositions.some((p) => p.pool.address === rule.pool) ||
-      !rule.parts.some((p) => p.state === "open"),
-  );
+  const onlyOutside = panelKind === "outside";
+  const beside = outside.wallets.length > 0;
+  /** The tab's positions that are the owner's own. */
+  const ownPositions = worldPositions.filter((p) => !p.outside);
+  const shownLadders = onlyOutside
+    ? []
+    : ladders.filter(
+        (rule) =>
+          ownPositions.some((p) => p.pool.address === rule.pool) ||
+          !rule.parts.some((p) => p.state === "open"),
+      );
   const loosePositions = displayedPositions.filter(
     (p) => !ladderParts.has(p.address),
   );
   // What the list shows by its size: Cards / Tabela from one
   // position in the tab, the summary band from two (one position's card
   // already says its numbers), search, filter and sort from four.
-  const bandShown = worldPositions.length >= 2;
+  const bandShown = ownPositions.length >= 2;
   const listControls = worldPositions.length >= 1;
   const toolbarShown = worldPositions.length >= 4;
   const view: PositionView = listControls ? positionView : "cards";
@@ -372,6 +418,18 @@ export function BoardPage({
     setPositionQuery,
     setPositionFilter,
   ]);
+  /** When the move a position's rule makes now was sent. */
+  const movingSinceOf = (p: Position) => {
+    const rule = followers.find((r) => r.position === p.address);
+    const started = rule?.grid?.episode?.startedAt;
+    return started
+      ? Date.parse(started)
+      : operationStart(
+          rule?.pendingOperation ??
+            dualRuleOf(p.address)?.pendingOperation ??
+            feesRuleOf(p)?.pendingOperation,
+        );
+  };
   // "Próximo andar" (next-floor-dialog.tsx): a SOL pool, on the vault, not
   // a ladder's part (its next part opens from the ladder's card).
   const [nextFloorOf, setNextFloorOf] = useState<Position>();
@@ -387,9 +445,35 @@ export function BoardPage({
   // its world with the SOL / US$ chip.
   const mixedWorlds =
     new Set(worldPositions.map((p) => countedQuote(p))).size > 1;
+  const copyAddress = (address: string) => {
+    void navigator.clipboard.writeText(address);
+    notify("Endereço copiado.");
+  };
   const renderCard = (
     p: (typeof displayedPositions)[number],
     embedded = false,
+  ) =>
+    // A saved wallet's: its own card, that no rule or action reaches.
+    p.outside ? (
+      <OutsidePositionCard
+        key={p.address}
+        position={p}
+        wallet={outside.wallets.find((w) => w.address === p.outside!.wallet)}
+        reading={outside.reading}
+        hidden={hidden}
+        network={config.network}
+        now={monitorClock}
+        showWorldChip={mixedWorlds}
+        embedded={embedded}
+        onCopy={() => copyAddress(p.address)}
+        onShare={(observedAt) => openPositionShare(p, observedAt)}
+      />
+    ) : (
+      renderOwnCard(p, embedded)
+    );
+  const renderOwnCard = (
+    p: (typeof displayedPositions)[number],
+    embedded: boolean,
   ) => (
     <GuardedPositionCard
       key={p.address}
@@ -440,9 +524,12 @@ export function BoardPage({
       feesInRangeMinSol={feesInRangeMinSol(p)}
       feesRule={feesRuleOf(p)}
       entryControl={entryControl(p)}
+      rulesRead={rulesRead}
+      movingSince={movingSinceOf(p)}
       gridRule={followers.find((r) => r.position === p.address && !!r.grid)}
       dualRule={dualRuleOf(p.address)}
       binsSettling={binsSettling.has(p.address)}
+      settling={operationSettling.has(p.address)}
       opening={openingOf(p.address)}
       rebalances={rebalancesOf(p.address)}
       dualControl={(() => {
@@ -499,12 +586,9 @@ export function BoardPage({
       followRule={followers.find((r) => r.position === p.address)}
       followBusy={followBusy === p.address}
       onFollow={(command, distribution, limits) =>
-        void changeFollower(p, command, distribution, limits)
+        changeFollower(p, command, distribution, limits)
       }
-      onCopy={() => {
-        void navigator.clipboard.writeText(p.address);
-        notify("Endereço copiado.");
-      }}
+      onCopy={() => copyAddress(p.address)}
       onAction={(action, reposition) => {
         if (!account) {
           setWalletDialog(true);
@@ -528,7 +612,7 @@ export function BoardPage({
       )}
       {tab === "board" && (
         <>
-          <div className="board-top-row">
+          <div className="board-top-row" data-aged={aged}>
             <WorldTabs
               tabs={worldTabList}
               active={activeTab}
@@ -546,6 +630,7 @@ export function BoardPage({
                   closedIncomplete={
                     !!walletClosed.error || !walletClosed.answered
                   }
+                  closedFailed={!!walletClosed.error}
                   entryBase={
                     positions.some(entryApplied) ||
                     walletClosed.positions.some(
@@ -579,11 +664,11 @@ export function BoardPage({
                 world="SOL"
                 active={strips.sol}
                 framed
-                label={summaryLabel("SOL", panelKind)}
+                label={summaryLabel("SOL", panelKind, beside)}
                 note={entryNote(summarySol)}
               >
                 <SolStrip
-                  label={`Resumo das posições abertas · ${summaryLabel("SOL", panelKind)}`}
+                  label={`Resumo das posições abertas · ${summaryLabel("SOL", panelKind, beside)}`}
                   hidden={hidden}
                   loaded={portfolioLoaded}
                   more={false}
@@ -611,7 +696,7 @@ export function BoardPage({
                   (!bothWorldsKind(panelKind) || summaryDollar.length > 0)
                 }
                 framed
-                label={summaryLabel("USDC", panelKind)}
+                label={summaryLabel("USDC", panelKind, beside)}
                 note={entryNote(summaryDollar)}
               >
                 <UsdStrip
@@ -627,9 +712,20 @@ export function BoardPage({
               </WorldStripFrame>
             </>
           )}
+          {(onlyOutside || panelKind === "all") && (
+            <OutsideBands
+              wallets={outside.wallets}
+              reading={outside.reading}
+              hidden={hidden}
+              solUsd={solUsdPrice}
+              onOpen={onOutsideWallet}
+              onCopy={copyAddress}
+            />
+          )}
           <section
             className="panel positions-panel"
             data-world={worldAttr(world)}
+            data-aged={aged}
             {...(bothPanels
               ? {
                   role: "tabpanel",
@@ -745,6 +841,18 @@ export function BoardPage({
                 </button>
               </div>
             )}
+            {ownPositions.length > 0 &&
+              laddersRead.at === undefined &&
+              laddersRead.failed && (
+                <p className="read-failed-line" role="status">
+                  <Warning size={14} weight="fill" aria-hidden="true" />
+                  <span>
+                    {uiText(
+                      "Não consegui ler as escadas: as partes de uma podem aparecer soltas aqui.",
+                    )}
+                  </span>
+                </p>
+              )}
             {/* The ladders are one card each in both views: their parts
                 are not table rows (the Tabela lists the loose positions). */}
             {worldPositions.length > 0 &&
@@ -754,9 +862,15 @@ export function BoardPage({
                     <SplitLadderCard
                       key={rule.id}
                       rule={rule}
-                      positions={worldPositions}
+                      positions={ownPositions}
                       hidden={hidden}
-                      onChanged={reloadLadders}
+                      onChanged={() => {
+                        reloadLadders();
+                        // A part that opened or closed is a position too.
+                        void refresh();
+                      }}
+                      since={operationStart(rule.pendingOperation)}
+                      read={laddersRead}
                       renderPart={(p) => renderCard(p)}
                       focus={openPositionRow}
                     />
@@ -800,8 +914,11 @@ export function BoardPage({
                       const bothUnits = dollarPool ? counted : p;
                       return (
                         <Fragment key={p.address}>
-                          <tr
-                            className={`position-row-clickable${rowOpen ? " is-expanded" : ""}`}
+                          <PositionRow
+                            className={`position-row-clickable${rowOpen ? " is-expanded" : ""}${p.outside ? " from-outside" : ""}`}
+                            owner={p.outside}
+                            wallets={outside.wallets}
+                            reading={outside.reading}
                             onClick={(event) => {
                               // The whole row opens the controls, like the
                               // "Controles" button; a click on a button, link
@@ -854,7 +971,7 @@ export function BoardPage({
                                     >
                                       {short(p.address)} <Copy size={11} />
                                     </button>
-                                    {p.imported && (
+                                    {p.imported && !p.outside && (
                                       <span className="imported">
                                         {uiText("Importada")}
                                       </span>
@@ -862,6 +979,9 @@ export function BoardPage({
                                   </small>
                                 </div>
                               </div>
+                              {p.outside && (
+                                <OutsideSeal label={p.outside.label} />
+                              )}
                               <PoolTokenActions
                                 pool={p.pool}
                                 network={config.network}
@@ -967,16 +1087,21 @@ export function BoardPage({
                             </td>
                             <td className="position-row-actions">
                               <div className="position-row-summary">
-                                {automationBadges({
-                                  exitRule,
-                                  followRule: follower,
-                                  dualRule: dualRuleOf(p.address),
-                                  feesRule: feesRuleOf(p),
-                                  dollar: dollarPool,
-                                }).map((badge) => (
+                                {(p.outside
+                                  ? []
+                                  : automationBadges({
+                                      exitRule,
+                                      followRule: follower,
+                                      dualRule: dualRuleOf(p.address),
+                                      feesRule: feesRuleOf(p),
+                                      dollar: dollarPool,
+                                      read: rulesRead,
+                                      now: monitorClock,
+                                    })
+                                ).map((badge) => (
                                   <span
                                     key={badge.key}
-                                    className={`badge automation-badge ${badge.tone === "on" ? "info" : badge.tone === "attention" ? "amber" : "is-quiet"}`}
+                                    className={`badge automation-badge ${BADGE_CLASS[badge.tone]}`}
                                     title={uiText(badge.title)}
                                   >
                                     {uiText(badge.label)}
@@ -984,7 +1109,7 @@ export function BoardPage({
                                 ))}
                               </div>
                               <div className="position-row-buttons">
-                                {!dollarPool && (
+                                {!dollarPool && !p.outside && (
                                   <button
                                     className="button small"
                                     onClick={() =>
@@ -1035,9 +1160,12 @@ export function BoardPage({
                                 </button>
                               </div>
                             </td>
-                          </tr>
+                          </PositionRow>
                           {rowOpen && (
-                            <tr className="position-row-drawer" id={drawerId}>
+                            <tr
+                              className={`position-row-drawer${p.outside ? " from-outside" : ""}`}
+                              id={drawerId}
+                            >
                               {/* The actions' column has no key. */}
                               <td colSpan={columns.length + 1}>
                                 <PositionDrawerFrame
@@ -1093,64 +1221,90 @@ export function BoardPage({
                   />
                 </div>
               ))}
-            {positions.length === 0 &&
+            {!onlyOutside &&
+              positions.length === 0 &&
               monitoredAddress &&
               !portfolioLoaded &&
-              !!error && (
+              !!unread && (
                 <div className="empty-state is-error" role="alert">
                   <Warning size={38} />
                   <h3>{uiText("Não foi possível consultar suas posições")}</h3>
-                  <p>{uiText(error)}</p>
+                  <p>{uiText(unread)}</p>
                   <button
                     className="button"
-                    disabled={portfolioBusy}
+                    disabled={!!portfolioRead.busy}
                     onClick={() => void refresh()}
                   >
                     <ArrowClockwise size={16} /> {uiText("Tentar novamente")}
                   </button>
                 </div>
               )}
-            {worldPositions.length === 0 &&
-              !(
-                positions.length === 0 &&
-                monitoredAddress &&
-                !portfolioLoaded &&
-                !!error
-              ) &&
-              (monitoredAddress && !portfolioLoaded ? (
-                <Skeleton
-                  label="Consultando posições…"
-                  shape="card"
-                  count={2}
-                />
-              ) : (
-                <div className="empty-state">
-                  <SquaresFour size={38} />
-                  <h3>
-                    {uiText(
-                      emptyWorldTitle(
-                        world,
-                        bothPanels,
-                        {
-                          monitored: !!monitoredAddress,
-                          loaded: portfolioLoaded,
-                        },
-                        panelKind,
-                      ),
-                    )}
-                  </h3>
-                  <button
-                    className="button primary"
-                    onClick={() =>
-                      account ? openWizard("open") : setWalletDialog(true)
-                    }
-                  >
-                    {account
-                      ? uiText("Nova posição")
-                      : uiText("Conectar carteira")}
-                  </button>
-                </div>
-              ))}
+            {/* A saved wallet's cards never pass for the whole list while
+                the owner's own are still being read. */}
+            {onlyOutside
+              ? worldPositions.length === 0 &&
+                // One wallet that answered "none" says nothing of the others.
+                (outside.wallets.some((w) => !w.positions && !w.failed) ? (
+                  <Skeleton
+                    label="Consultando posições…"
+                    shape="card"
+                    count={2}
+                  />
+                ) : (
+                  <div className="empty-state">
+                    <SquaresFour size={38} />
+                    <h3>
+                      {uiText(
+                        outside.wallets.every((w) => w.positions)
+                          ? "Sem posições abertas"
+                          : "Não consegui ler as posições dela",
+                      )}
+                    </h3>
+                  </div>
+                ))
+              : ownPositions.length === 0 &&
+                (worldPositions.length === 0 ||
+                  (!!monitoredAddress && !portfolioLoaded)) &&
+                !(
+                  positions.length === 0 &&
+                  monitoredAddress &&
+                  !portfolioLoaded &&
+                  !!unread
+                ) &&
+                (monitoredAddress && !portfolioLoaded ? (
+                  <Skeleton
+                    label="Consultando posições…"
+                    shape="card"
+                    count={2}
+                  />
+                ) : (
+                  <div className="empty-state">
+                    <SquaresFour size={38} />
+                    <h3>
+                      {uiText(
+                        emptyWorldTitle(
+                          world,
+                          bothPanels,
+                          {
+                            monitored: !!monitoredAddress,
+                            loaded: portfolioLoaded,
+                          },
+                          panelKind,
+                        ),
+                      )}
+                    </h3>
+                    <button
+                      className="button primary"
+                      onClick={() =>
+                        account ? openWizard("open") : setWalletDialog(true)
+                      }
+                    >
+                      {account
+                        ? uiText("Nova posição")
+                        : uiText("Conectar carteira")}
+                    </button>
+                  </div>
+                ))}
           </section>
         </>
       )}

@@ -6,12 +6,12 @@
 
 Terminal local em português e inglês para acompanhar pools e gerenciar posições de liquidez da Meteora DLMM na Solana. O painel roda no navegador. O motor roda no seu computador e mantém as automações enquanto a aba estiver fechada.
 
-**Versão 1.2.3** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
+**Versão 1.3.0** · Node.js 24 · Windows e Linux · SQLite · [Instalação](#instalação) · [Carteira](#escolha-como-assinar) · [Automações](#automações) · [Solução de problemas](#solução-de-problemas)
 
 <!-- demo:start -->
 https://github.com/user-attachments/assets/406d3463-5d3a-4d7e-9bda-02b2a9468f6e
 
-<p align="center"><sub>Passeio de um minuto, sem som. Todos os tokens, carteiras, preços e resultados do vídeo e das telas são fictícios.</sub></p>
+<p align="center"><sub>Passeio de um minuto, sem som. Todos os tokens, carteiras, preços e resultados do vídeo e das telas são fictícios. Há também um vídeo do <a href="#telegram">bot do Telegram</a>.</sub></p>
 <!-- demo:end -->
 
 > [!WARNING]
@@ -144,16 +144,29 @@ Não coloque a chave privada da carteira nem a senha do cofre em `.env.local`. S
 
 Em **Configurações → Notificações**, informe o token do seu próprio bot e o chat de destino. Para receber apenas alertas, mantenha os comandos desligados. Para controlar o terminal pelo Telegram, habilite **Aceitar comandos do meu número**, salve seu número com o código do país e envie `/start` ao bot em conversa privada. Siga a solicitação de contato e confirme o pareamento no painel. Para remover o acesso, use **Desparear** e desative os comandos.
 
+Envie `/menu` para ver as posições abertas. Dali você pode:
+
+- **Acompanhar uma posição.** Uma mensagem mostra o resultado em SOL e em dólar, a faixa, o preço de empate e as taxas a coletar.
+- **Abrir uma posição.** Cole o endereço do token e escolha a pool, o formato, a faixa e o valor. A revisão vem com um desenho da faixa.
+- **Agir sobre ela.** Zap Out, reshape, coleta de taxas, TP/SL e automações.
+- **Receber avisos.** Um TP/SL concluído traz o resultado realizado, o card de PnL e o botão **Abrir de novo**, que prepara a mesma abertura para revisão. Também dá para marcar um lembrete em uma posição e ser avisado quando o SOL livre está acabando para as taxas da rede.
+
+Tudo que movimenta fundos mostra uma revisão e espera o **Executar**, a menos que você ligue o **Modo rápido** nos ajustes do bot.
+
+<!-- telegram-demo:start -->
+<p align="center"><a href="https://github.com/lucasduarte/binpilot-public/releases/download/v1.3.0/binpilot-telegram-pt.mp4"><img src="docs/media/pt-telegram.webp" alt="Conversa do Telegram com o bot do BinPilot mostrando uma posição com resultado, faixa e botões" width="100%"></a><br><sub>Clique para baixar o vídeo do bot funcionando, 75 segundos, sem som. A conversa foi recriada com as mensagens do próprio bot e dados fictícios.</sub></p>
+<!-- telegram-demo:end -->
+
 O Telegram pode receber informações da sua carteira e das operações. Revise o destino de cada notificação. Não envie arquivos de carteira, senha, tokens de API ou conteúdo de logs em conversas ou tickets.
 
 ## Guia do painel
 
 | Tela | Uso |
 | --- | --- |
-| [Painel](http://127.0.0.1:3000/) | Capital, faixa, bins, taxas, PnL e ações sobre cada posição. Gere cards individuais ou consolidados e revise os valores antes de compartilhar. |
-| [Scanner](http://127.0.0.1:3000/scanner) | Busque pools por token e filtre liquidez, volume, taxas/TVL, bin step, concentração e bundles. As categorias consultam a Jupiter sob demanda e mantêm o catálogo em memória por uma hora. |
-| [Desempenho](http://127.0.0.1:3000/desempenho) | Consulte o resultado realizado, o calendário e as posições encerradas. O painel geral também considera posições em aberto. |
-| [Carteiras](http://127.0.0.1:3000/carteiras) e [Smart](http://127.0.0.1:3000/smart) | Acompanhe endereços públicos, posições e movimentos. Copiar uma operação envolve uma nova posição e custos próprios. |
+| [Painel](http://127.0.0.1:3000/) | Capital, faixa, bins, taxas, PnL e ações sobre cada posição. Cada card mostra o preço de empate, o resultado em cada preço e a liquidez da pool atrás dos seus bins, com a faixa em market cap, dólar ou SOL. Gere cards individuais ou consolidados e revise os valores antes de compartilhar. |
+| [Scanner](http://127.0.0.1:3000/scanner) | Busque pools por token e filtre liquidez, volume, taxas/TVL, bin step, concentração e bundles. Compare de 2 a 4 pools lado a lado. As categorias consultam a Jupiter sob demanda e mantêm o catálogo em memória por uma hora. |
+| [Desempenho](http://127.0.0.1:3000/desempenho) | Consulte o resultado realizado, o calendário e as posições encerradas. Abra uma para ver a faixa, a entrada, a saída e os rebalanceamentos sobre as velas. O painel geral também considera posições em aberto. |
+| [Carteiras](http://127.0.0.1:3000/carteiras) e [Smart](http://127.0.0.1:3000/smart) | Acompanhe endereços públicos, posições e movimentos. Até 3 carteiras salvas também podem aparecer no Painel e no Telegram, sempre só para leitura. Copiar uma operação envolve uma nova posição e custos próprios. |
 | [Alertas](http://127.0.0.1:3000/alertas) | Acompanhe avisos e condições monitoradas. |
 | [Histórico](http://127.0.0.1:3000/historico) | Confira etapas, assinaturas, falhas e operações pendentes. |
 | [Serviços](http://127.0.0.1:3000/servicos) | Confira o motor e o cofre. Pause, retome ou encerre regras de automação. |
@@ -165,10 +178,11 @@ O Telegram pode receber informações da sua carteira e das operações. Revise 
 
 1. **Escolha a pool.** Confira o endereço de contrato, a ordem dos ativos e a taxa de transferência do token. O mesmo ticker pode identificar ativos diferentes.
 2. **Escolha a distribuição.** Spot, Curve, Bid-Ask e o preset misto distribuem a liquidez de formas diferentes. O bin step determina o intervalo de preços entre bins. Confira os limites efetivos depois do arredondamento.
-3. **Defina a faixa e o capital.** Em uma faixa unilateral abaixo do preço, confira qual ativo será depositado. Uma posição fora da faixa pode ficar sem gerar taxas de negociação. Mantenha SOL disponível para taxas e contas. Se a faixa exigir criar novos conjuntos de bins, o bot pode pedir uma faixa menor.
-4. **Confira antes de clicar.** Ações rápidas podem iniciar a execução imediatamente. Uma única operação pode gerar várias transações. Observe o progresso e confira as assinaturas no histórico.
-5. **Gerencie a posição.** Use **Reshape** para redistribuir os ativos nos bins da mesma faixa. **Fast Reshape** aplica o preset salvo. Confira as consequências de usar blocos, pois cada trecho pode ser executado separadamente.
-6. **Verifique o saldo final.** Fechar uma posição e converter o saldo em SOL são resultados distintos. O **Zap Out** tenta combinar retirada e venda quando possível. Se houver etapas separadas, confirme tanto o fechamento quanto a conversão. Consulte o histórico antes de repetir uma venda, inclusive em outro aplicativo.
+3. **Defina a faixa e o capital.** Os botões 1h, 4h, 24h e 7d preenchem a faixa com o menor e o maior preço daquele período. **Só SOL, faixa dos dois lados** deposita SOL abaixo do preço e deixa vazios os bins de cima, para um reshape posterior espalhar os tokens comprados até o topo da faixa. Em uma faixa unilateral abaixo do preço, confira qual ativo será depositado. Uma posição fora da faixa pode ficar sem gerar taxas de negociação. Mantenha SOL disponível para taxas e contas. Se a faixa exigir criar novos conjuntos de bins, o bot pode pedir uma faixa menor.
+4. **Veja o resultado possível.** Antes da revisão, **Resultado por preço** mostra quanto a posição valeria em cada preço do token, sem as taxas futuras. O pior caso é o resultado com o preço no piso da faixa.
+5. **Confira antes de clicar.** Ações rápidas podem iniciar a execução imediatamente. Uma única operação pode gerar várias transações. Observe o progresso e confira as assinaturas no histórico.
+6. **Gerencie a posição.** Use **Reshape** para redistribuir os ativos nos bins da mesma faixa. **Fast Reshape** aplica o preset salvo. Confira as consequências de usar blocos, pois cada trecho pode ser executado separadamente.
+7. **Verifique o saldo final.** Fechar uma posição e converter o saldo em SOL são resultados distintos. O **Zap Out** tenta combinar retirada e venda quando possível. Se houver etapas separadas, confirme tanto o fechamento quanto a conversão. Consulte o histórico antes de repetir uma venda, inclusive em outro aplicativo.
 
 Cada posição em SOL mostra o resultado em dólar e em SOL. Os dois podem ter sinais opostos, porque o resultado em dólar usa o preço do dia de cada aporte e retirada. Escolha **SOL** ou **USD** no card para definir como a posição conta no resumo.
 
@@ -178,9 +192,9 @@ O PnL depende da moeda selecionada, dos preços, dos aportes, das retiradas e da
 
 **O motor precisa continuar rodando e ter acesso à assinatura.** Sem computador ligado, internet, cota dos provedores ou cofre disponível, uma regra salva pode ficar sem executar. O preço pode passar pelo gatilho antes da próxima leitura. Após um reinício, confira o cofre e o estado de cada regra.
 
-- **Take profit e stop loss** monitoram o PnL na moeda da regra. Verifique a unidade, o percentual e a ação de saída. Uma meta em SOL e outra em USD podem disparar em momentos diferentes.
+- **Take profit e stop loss** monitoram o PnL na moeda da regra. Verifique a unidade, o percentual e a ação de saída. Uma meta em SOL e outra em USD podem disparar em momentos diferentes. Você recebe um aviso quando a regra não consegue ler a posição. Uma saída recusada pela rede é refeita com dados novos e ainda assim pode falhar.
 - **Acompanhar faixa** move uma posição elegível enquanto aguarda a entrada do preço. Confira a distância escolhida e os custos de cada movimento.
-- **Auto Grid e Auto Grid dual** podem redistribuir ou reposicionar liquidez conforme as condições configuradas. Verifique limites, intervalos e comportamento de cada lado antes de ligar.
+- **Auto Grid e Auto Grid dual** podem redistribuir ou reposicionar liquidez conforme as condições configuradas. Verifique limites, intervalos e comportamento de cada lado antes de ligar. **Espaço acima do preço** mantém bins vazios acima do preço atual a cada faixa refeita.
 - **Coleta, reinvestimento e varredura** movimentam ativos. A varredura automática começa desligada e pode vender tokens elegíveis de toda a carteira, inclusive saldos que não vieram de uma posição. Confira a lista **Não vender**.
 - **Pausar ou cancelar** pode impedir etapas futuras. Transações já transmitidas ainda podem confirmar. Em uma execução parcial, confira as etapas concluídas antes de retomar.
 

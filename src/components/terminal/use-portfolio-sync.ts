@@ -19,10 +19,16 @@ import {
   type PortfolioSnapshot,
 } from "@/lib/portfolio-sync";
 import { useLandedMoveRefresh } from "../use-landed-move-refresh";
+import { useCompletedRefresh } from "../use-completed-refresh";
+import type { RefreshOutcome } from "@/lib/tab-leader";
+import { markPoolsSeen } from "@/lib/opening-pool";
+import type { ReadState } from "@/lib/data-age";
 import { mergeOperationView } from "@/lib/operation-view";
 import type { useAutoGridDual } from "../auto-grid-dual-poll";
 import type { Action, Operation, Position, RangeFollowRule } from "@/lib/types";
 import type { TerminalTab } from "@/lib/terminal-routes";
+
+const SCANNER_REFRESH_MS = 30_000;
 
 /** The monitored wallet's reads: the portfolio and operations polls shared
  * by the browser's tabs, refresh(), the reads after a move the bot landed,
@@ -33,8 +39,11 @@ export function usePortfolioSync({
   dual,
   followers,
   monitoredAddress,
+  operations,
+  operationsLoaded,
   poolRefresh,
   poolsLoading,
+  poolsTriedAt,
   portfolioAddress,
   positions,
   scannerAutoRefresh,
@@ -43,9 +52,10 @@ export function usePortfolioSync({
   setMonitorClock,
   setOperations,
   setOperationsLoaded,
+  setOperationsFailed,
   setPoolRefresh,
-  setPortfolioBusy,
   setPortfolioLoaded,
+  setPortfolioRead,
   setPortfolioUpdated,
   setPositions,
   setSol,
@@ -58,8 +68,12 @@ export function usePortfolioSync({
   dual: ReturnType<typeof useAutoGridDual>;
   followers: RangeFollowRule[];
   monitoredAddress: string;
+  operations: Operation[];
+  operationsLoaded: boolean;
   poolRefresh: number;
   poolsLoading: boolean;
+  /** When the Scanner last tried to read, failed or not (ms). */
+  poolsTriedAt: number | undefined;
   portfolioAddress: RefObject<string>;
   positions: Position[];
   scannerAutoRefresh: boolean;
@@ -68,8 +82,9 @@ export function usePortfolioSync({
   setMonitorClock: Dispatch<SetStateAction<number>>;
   setOperations: Dispatch<SetStateAction<Operation[]>>;
   setOperationsLoaded: Dispatch<SetStateAction<boolean>>;
+  setOperationsFailed: Dispatch<SetStateAction<string>>;
   setPoolRefresh: Dispatch<SetStateAction<number>>;
-  setPortfolioBusy: Dispatch<SetStateAction<boolean>>;
+  setPortfolioRead: Dispatch<SetStateAction<ReadState>>;
   setPortfolioLoaded: Dispatch<SetStateAction<boolean>>;
   setPortfolioUpdated: Dispatch<SetStateAction<string>>;
   setPositions: Dispatch<SetStateAction<Position[]>>;
@@ -81,11 +96,29 @@ export function usePortfolioSync({
   // The heavy reads of the monitored wallet (portfolio and operations) are
   // polled by ONE visible tab of this browser and shared with the others
   // (tab-leader.ts); `refresh()` forces a read from this tab and shares it.
-  const refreshControl = useRef<{ refresh: () => Promise<void> } | null>(null);
-  const refresh = useCallback(
-    () => refreshControl.current?.refresh() ?? Promise.resolve(),
+  const refreshControl = useRef<{
+    refresh: (options?: { after?: boolean }) => Promise<RefreshOutcome>;
+  } | null>(null);
+  /** The positions' and the operations' reads, and how they ended;
+   * undefined with no wallet to read. */
+  const refreshNow = useCallback(
+    async (options?: {
+      after?: boolean;
+    }): Promise<RefreshOutcome | undefined> =>
+      refreshControl.current?.refresh(options),
     [],
   );
+  const refresh = useCallback(async () => {
+    await refreshNow();
+  }, [refreshNow]);
+  const reread = useCallback(() => refreshNow({ after: true }), [refreshNow]);
+  // An operation that ended: its card is read again at once.
+  const operationSettling = useCompletedRefresh({
+    operations,
+    loaded: operationsLoaded,
+    wallet: account?.address ?? "",
+    reread,
+  });
   // A rebalance/move the bot landed shows in its rule (5 s) before the bins
   // (30 s): read the positions now and once more, and hide the new trigger
   // markers of those cards until their bins catch up.
@@ -101,8 +134,9 @@ export function usePortfolioSync({
     setSol(undefined);
     setPortfolioLoaded(false);
     setOperationsLoaded(false);
+    setOperationsFailed("");
     setPortfolioUpdated("");
-    setPortfolioBusy(false);
+    setPortfolioRead({});
     setError("");
     refreshControl.current = null;
     if (!monitoredAddress) return;
@@ -113,12 +147,12 @@ export function usePortfolioSync({
       (account
         ? connectedAddress.current === account.address
         : !connectedAddress.current);
-    const errors = createSyncErrors(setError);
+    const operationsError = createSyncErrors(setError);
     const portfolioPoller = coordinator.poller<PortfolioSnapshot>({
       topic: portfolioTopic(!!account, monitoredAddress),
       intervalMs: PORTFOLIO_POLL_MS,
       fetch: (signal) => {
-        if (current()) setPortfolioBusy(true);
+        if (current()) setPortfolioRead((read) => ({ ...read, busy: true }));
         return api<PortfolioSnapshot>(
           account ? "portfolio" : `wallet/${monitoredAddress}`,
           undefined,
@@ -127,15 +161,22 @@ export function usePortfolioSync({
       },
       onResult: (result) => {
         if (!current()) return;
-        setPortfolioBusy(false);
-        if (!result.ok) return errors.portfolio(result.error);
+        // A failed read never raises the banner: the numbers on screen say
+        // their age once it matters (lib/data-age.ts), and with none on
+        // screen the page says it could not read.
+        if (!result.ok)
+          return setPortfolioRead(({ at }) => ({ at, failed: result.error }));
         const p = result.data;
+        setPortfolioRead({ at: result.at });
+        markPoolsSeen(
+          p.positions.map((position) => position.pool),
+          result.at,
+        );
         setPositions(orderPortfolioPositions(p.positions));
         setSol(p.sol);
         setPortfolioLoaded(true);
         setUpdated(p.updatedAt);
         setPortfolioUpdated(p.updatedAt);
-        errors.portfolio("");
       },
     });
     const operationsPoller = account
@@ -146,9 +187,10 @@ export function usePortfolioSync({
             api<OperationsSnapshot>("operations", undefined, signal),
           onResult: (result) => {
             if (!current()) return;
-            if (!result.ok) return errors.operations(result.error);
+            setOperationsFailed(result.ok ? "" : result.error);
+            if (!result.ok) return operationsError(result.error);
             const listed = result.data.operations;
-            errors.operations("");
+            operationsError("");
             setOperationsLoaded(true);
             setOperations((previous) =>
               listed.map((op) =>
@@ -170,11 +212,12 @@ export function usePortfolioSync({
         })
       : undefined;
     const control = {
-      refresh: async () => {
-        await Promise.all([
-          portfolioPoller.refresh(),
+      refresh: async (options?: { after?: boolean }) => {
+        const [outcome, listed] = await Promise.all([
+          portfolioPoller.refresh(options),
           operationsPoller?.refresh(),
         ]);
+        return outcome.ok && listed && !listed.ok ? listed : outcome;
       },
     };
     refreshControl.current = control;
@@ -199,10 +242,16 @@ export function usePortfolioSync({
   useEffect(() => {
     if (tab !== "scanner" || !scannerAutoRefresh || poolsLoading || wizard)
       return;
-    const timer = setTimeout(() => {
-      if (document.visibilityState === "visible")
-        setPoolRefresh((value) => value + 1);
-    }, 30000);
+    // Back to the Scanner after a cycle or more: read at once, not one cycle
+    // later. Counted from the last try, so a failure waits its turn too.
+    const age = poolsTriedAt === undefined ? 0 : Date.now() - poolsTriedAt;
+    const timer = setTimeout(
+      () => {
+        if (document.visibilityState === "visible")
+          setPoolRefresh((value) => value + 1);
+      },
+      Math.max(0, SCANNER_REFRESH_MS - Math.max(0, age)),
+    );
     const onVisible = () => {
       if (document.visibilityState === "visible")
         setPoolRefresh((value) => value + 1);
@@ -213,5 +262,5 @@ export function usePortfolioSync({
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [tab, scannerAutoRefresh, poolsLoading, poolRefresh, wizard]);
-  return { binsSettling, refresh };
+  return { binsSettling, operationSettling, refresh, refreshNow };
 }

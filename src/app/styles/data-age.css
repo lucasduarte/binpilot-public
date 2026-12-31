@@ -1,0 +1,127 @@
+/* When what is on screen was read (components/data-age.tsx). One look on
+   every page: grey while young, the accent while an old one is read again,
+   amber with no answer; the numbers it speaks for are faded meanwhile. */
+.data-age {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.data-age.is-old {
+  color: var(--brass);
+}
+.data-age.is-stuck,
+.data-age.is-unread {
+  color: var(--warn);
+}
+/* Its place is kept while still: a read each 30 s moves nothing. */
+.data-age-sign {
+  flex: none;
+  color: var(--brass);
+  opacity: 0;
+}
+.data-age-sign.spin {
+  opacity: 1;
+}
+/* Only the figures: a button beside them stays as strong as it is. */
+[data-aged]
+  :is(
+    .fades,
+    .instrument-value,
+    .instrument-sub,
+    .position-primary-metrics strong,
+    .position-primary-metrics > div > span,
+    .position-fee-tokens,
+    .position-liquidity-details,
+    .positions-panel td.mono,
+    .scan-row > td.num,
+    .scan-metrics,
+    .rpc-credits-grid dd
+  ) {
+  opacity: 0.66;
+}
+/* A saved wallet's card or row in the owner's list goes by its own read. */
+[data-aged]
+  [data-fresh]
+  :is(
+    .fades,
+    .position-primary-metrics strong,
+    .position-primary-metrics > div > span,
+    .position-fee-tokens,
+    .position-liquidity-details,
+    .positions-panel td.mono
+  ) {
+  opacity: 1;
+}
+.command-failure {
+  display: block;
+  margin-top: var(--s-2);
+}
+/* The end of the chart's readout: beside the period it would push the
+   buttons over the chart's own title. */
+.price-chart-readout > .data-age {
+  margin-left: auto;
+}
+.closed-pnl-reading {
+  margin-left: var(--s-2);
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+/* A sign of a wait: said only once it is long enough to be one. */
+.appears-late {
+  animation: appears-late 0s linear 0.5s both;
+}
+@keyframes appears-late {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+.pool-choices.is-behind > .pool-choice {
+  opacity: 0.55;
+}
+.opening-price-age {
+  margin-left: var(--s-2);
+}
+.sim-read {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  margin: 0;
+  color: var(--muted);
+  font: var(--fs-12) var(--font-num);
+}
+.read-failed-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--fs-13);
+}
+/* The numbers of the page are old: a dot on the button that reads them,
+   which is always in view (on a phone the heading is not). */
+.topbar-refresh.is-aged {
+  position: relative;
+}
+.topbar-refresh.is-aged::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--deck);
+  border-radius: 50%;
+  background: var(--warn);
+}
+.data-age-reason {
+  margin: calc(-1 * var(--s-2)) 0 var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}

@@ -126,18 +126,21 @@ export type SimulatorRawPool = {
 const finite = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v);
 
-/** The pool's fee rates from its last 24 h: what a swap paid (fees over
- * volume) and what reached the LPs (less the protocol's part); with no
- * volume, the base fee and the protocol share. */
+/** The pool's fee rates from its last 24 h: what reached the LPs (the data
+ * API's `fees`, already without the protocol's part: pool-fee-history.ts)
+ * and what a swap paid (both parts), over the volume; with no volume, the
+ * base fee and the protocol share. */
 export function simulatorFeeRates(raw: SimulatorRawPool) {
   const volume = raw.volume?.["24h"];
   const fees = raw.fees?.["24h"];
   const protocol = raw.protocol_fees?.["24h"] ?? 0;
   const clamp = (v: number) => Math.min(0.2, Math.max(0, v));
   if (finite(volume) && volume > 0 && finite(fees) && fees >= 0) {
-    const swapFeeRate = clamp(fees / volume);
-    const lp = finite(protocol) ? (fees - protocol) / volume : swapFeeRate;
-    return { swapFeeRate, lpFeeRate: Math.min(swapFeeRate, clamp(lp)) };
+    const kept = finite(protocol) && protocol > 0 ? protocol : 0;
+    return {
+      swapFeeRate: clamp((fees + kept) / volume),
+      lpFeeRate: clamp(fees / volume),
+    };
   }
   const base = clamp(raw.pool_config.base_fee_pct / 100);
   const protocolShare = finite(raw.pool_config.protocol_fee_pct)

@@ -356,6 +356,16 @@ export function createSplitLadderWatch(d: SplitLadderWatchDependencies) {
     return next;
   }
 
+  /** Since when an open part's position was not found by the look at it (its
+   * absence is only proven by a second one, seconds later), by position. */
+  const unseenSince = new Map<string, number>();
+  /** Closed by hand, most likely: no close of it is planned while the look
+   * proves it (each would fail and count toward the pause). Not for ever. */
+  const unseen = (part: SplitLadderPart) => {
+    const since = unseenSince.get(part.position!);
+    return since !== undefined && d.now() - since < SPLIT_LADDER_UNKNOWN_MS;
+  };
+
   /** One step of closing every open part (the rebuild above, the owner's
    * "Encerrar"): the next open part's close planned and sent, one at a
    * time. "done" once no part is open or in flight; three closes that never
@@ -385,7 +395,9 @@ export function createSplitLadderWatch(d: SplitLadderWatchDependencies) {
         );
       return "busy";
     }
-    const open = rule.parts.find((p) => p.state === "open" && p.position);
+    const parts = rule.parts.filter((p) => p.state === "open" && p.position);
+    const open = parts.find((p) => !unseen(p));
+    if (!open && parts.length) return "busy";
     if (open) {
       const prefs = await d.settings();
       if (!prefs) return "busy";
@@ -660,6 +672,10 @@ export function createSplitLadderWatch(d: SplitLadderWatchDependencies) {
         rule.wallet,
         open.map((p) => p.position!),
       );
+      for (const { position } of open)
+        if (alive.has(position!)) unseenSince.delete(position!);
+        else if (!unseenSince.has(position!))
+          unseenSince.set(position!, d.now());
       const gone = open.filter((p) => alive.get(p.position!) === false);
       if (gone.length) {
         const parts = rule.parts.map((p) =>

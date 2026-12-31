@@ -54,6 +54,9 @@ export const PAUSED_BY_GLOBAL_PAUSE =
  * panel's own default. */
 export const ADD_STRATEGY: Strategy = "spot";
 export const FOLLOW_NAME = "📈 Acompanhar";
+/** A manual change of the range of an Auto Grid dual's position. */
+export const DUAL_OWNS_POSITION =
+  "Esta posição é do Auto Grid dual: ele move a faixa e redistribui. Use os botões do cartão.";
 /** Under the card of an opening the price stopped half way, while the
  * engine ends it (opening-aftermath.ts). */
 export const SELF_ENDING_NOTE =

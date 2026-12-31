@@ -1,3 +1,4 @@
+import type { OpeningRangeMode } from "./headroom";
 import Decimal from "decimal.js";
 import type { Strategy } from "./types";
 export function toAtomic(value: string, decimals: number): string {
@@ -76,7 +77,7 @@ export function liquidityRange(
   step: number,
   xd: number,
   yd: number,
-  mode: "both" | "bid" | "ask",
+  mode: OpeningRangeMode,
   activeId?: number,
 ) {
   const active = activeId ?? priceBin(price, step, xd, yd, "down");
@@ -90,6 +91,10 @@ export function liquidityRange(
   );
   if (mode === "bid") range.maxBin = Math.min(range.maxBin, active - 1);
   if (mode === "ask") range.minBin = Math.max(range.minBin, active + 1);
+  // One token alone needs a bin of its own side, and the range at least one
+  // past the price (headroom.ts); its own side is judged by the engine.
+  if (mode === "room" && (range.minBin >= active || range.maxBin <= active))
+    throw new Error("A faixa precisa de bins dos dois lados do preço.");
   if (range.maxBin < range.minBin)
     throw new Error("A faixa não contém bins deste lado do preço.");
   range.minPrice = binPrice(range.minBin, step, xd, yd);
@@ -168,7 +173,14 @@ export function csv(rows: Record<string, unknown>[]): string {
   const headers = Object.keys(rows[0]);
   const escape = (x: unknown) => {
     let s = String(x ?? "");
-    if (/^[=+@-]/.test(s)) s = "'" + s;
+    // Only text can be a formula. A number keeps its sign: with the
+    // apostrophe a spreadsheet read every negative flow as text and left it
+    // out of the sums.
+    if (
+      !(typeof x === "number" && Number.isFinite(x)) &&
+      /^[=+@\-\t\r]/.test(s)
+    )
+      s = "'" + s;
     return '"' + s.replaceAll('"', '""') + '"';
   };
   return [

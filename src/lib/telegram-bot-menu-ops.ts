@@ -99,7 +99,7 @@ export async function runOpsTap(
       const op = await d.getOperation(found.id, found.wallet);
       if (!op) return "Operação não encontrada.";
       const busy = bot.executingHere(op);
-      if (busy) return busy.slice(0, 190);
+      if (busy) return busy;
       // The follower is redoing what the price refused: nothing for the
       // owner to resolve, and resolving would only pause the follower.
       // Only while it is fresh: a follower that has not taken it in two
@@ -153,14 +153,16 @@ export async function runOpsTap(
         // (nor of a Zap Out's conversion swaps) can still land, and gives
         // back the automations its plan paused; else it says why.
         const after = await d.cancelIdle(op.id, found.wallet).catch((error) => {
-          toast = userErrorText(error, [bot.currentToken]).slice(0, 190);
+          toast = userErrorText(error, [bot.currentToken]);
           return null;
         });
         if (after?.cancelledAt) {
           // A review of it left open in this chat can no longer execute.
           for (const entry of [...bot.pending.values()])
-            if (entry.kind === "operation" && entry.opId === op.id)
+            if (entry.kind === "operation" && entry.opId === op.id) {
               bot.pending.delete(entry.nonce);
+              bot.dropPicture(entry);
+            }
           void bot.audit(
             `Telegram: ${found.label ?? operationLabel(op)} cancelada`,
             { operation: op.id, position: op.input.position },
@@ -186,7 +188,7 @@ export async function runOpsTap(
       const op = await d.getOperation(found.id, found.wallet);
       if (!op || !operationResumable(op)) return "Nada a retomar.";
       const busy = bot.busyFor(op.input.position);
-      if (busy) return busy.slice(0, 190);
+      if (busy) return busy;
       await bot.reviewResumeOperation(chatId, messageId, op, found);
       return;
     }
@@ -197,7 +199,7 @@ export async function runOpsTap(
       if (!op || !operationReviewable(op)) return "Nada a revisar.";
       if (!d.reviewRemainingExit) return "Indisponível neste engine.";
       const busy = bot.executingHere(op);
-      if (busy) return busy.slice(0, 190);
+      if (busy) return busy;
       // A sale the TP/SL owns is only taken over on a second, explicit tap.
       if (op.input.exitRuleId && tap.type === "opReview") {
         await render(

@@ -3,15 +3,23 @@ import { isExitActive, isFollowActive } from "./rule-state";
 import { gridNoticeFlags } from "./auto-grid-policy";
 import { binPrice } from "./math";
 import { compactUsd } from "./display-format";
-import { marketCapEdges, marketCapScale } from "./market-cap-scale";
+import {
+  marketCapEdges,
+  marketCapScale,
+  marketCapToken,
+} from "./market-cap-scale";
 import { displayedPnlPercent } from "./position-pnl-display";
 import { positionRangeSide } from "./position-exit-policy";
+import { outForShort, outForText, rangeReturnText } from "./range-out";
 import { pricedInDollars, tokenIsInverted } from "./token-side";
 import {
   formatPrice,
   formatSignedPercent,
+  marketCapRange,
+  pnlText,
   positionValueText,
   rangeEdges,
+  rangeText,
 } from "./telegram-format";
 import { worldOf } from "./portfolio-world";
 import { DUAL_PAUSED_OUT_TITLE } from "./telegram-dual";
@@ -27,6 +35,22 @@ import {
 import type { NotificationEvent } from "./notify";
 import type { Position, PositionExitRule, RangeFollowRule } from "./types";
 import { logSwallowed } from "./diagnostic-log";
+
+/** Range and PnL alerts for every open position (not only those with TP/SL):
+ * a light engine monitor. Discovery reuses the cached portfolio read (kept
+ * for minutes, refreshed by any local change); each tick then reads only
+ * the known positions. Positions with an active TP/SL rule are left to that
+ * monitor, which already reports their range at its own cadence; an active
+ * range follower reports the entry itself ("acompanhamento continua"), so
+ * only its exits are notified here. The notifier's cooldowns apply to all.
+ * The volume alert (volume-alert.ts) rides on the same tick, for every
+ * position. An Auto Grid position (a legacy Acumula rule included) with the
+ * price under its range is all token and earns nothing: it is told at once
+ * and again once a day while it stays out in place of the plain "saiu da faixa". Above its range a
+ * running Auto Grid says nothing here (it rebuilds the range by itself and
+ * tells that); a paused one keeps the plain notice. The
+ * notification type
+ * keeps its old name, "accumulate-below" (stored cooldowns and mutes). */
 
 type RangePosition = Pick<Position, "minBin" | "maxBin" | "activeId"> & {
   pool: Pick<Position["pool"], "binStep" | "x" | "y">;
@@ -57,7 +81,8 @@ export function rangeNoticeDetails(
   const distance =
     edge > 0 && Number.isFinite(price) ? ((price - edge) / edge) * 100 : NaN;
   const tail =
-    side && Number.isFinite(distance)
+    // One bin over the top is still at its edge: no "(0%)".
+    side && Math.abs(distance) >= 0.05
       ? ` (${formatSignedPercent(distance)})`
       : "";
   const where = !side ? "dentro" : side === "below" ? "abaixo" : "acima";
@@ -84,33 +109,72 @@ export type RangeAlertState = Record<
   string,
   {
     inRange: boolean;
+    /** When the price was seen leaving the range (ms), while it is out: the
+     * "há 2 dias" of the bot's home and card. Absent when the leaving was not
+     * seen (a position first read already out). */
+    outSince?: number;
     pnl?: "up" | "down";
     volume?: VolumeState;
     belowSince?: number;
     belowAlertedAt?: number;
     belowToldAt?: number;
+    /** The position was not in the snapshot: since when (ms). Its run is
+     * kept ACCUMULATE_BELOW_KEEP_MS from here; dropped when it is read
+     * again. */
+    missingSince?: number;
   }
 >;
 export const RANGE_ALERT_KIND = "range-alert";
+/** Since when each position is out of its range, from the monitor's last
+ * look (positions in the range, or whose leaving was not seen, are not
+ * there). */
+export function outSinceOf(state: RangeAlertState | null | undefined) {
+  const out = new Map<string, number>();
+  for (const [address, entry] of Object.entries(state ?? {})) {
+    const since = entry?.outSince ?? entry?.belowSince;
+    if (!entry?.inRange && typeof since === "number" && Number.isFinite(since))
+      out.set(address, since);
+  }
+  return out;
+}
 /** An Auto Grid out of its range, under the price, is told again this often. */
-export const ACCUMULATE_BELOW_REPEAT_MS = 6 * 3_600_000;
+export const ACCUMULATE_BELOW_REPEAT_MS = 24 * 3_600_000;
 export const ACCUMULATE_BELOW_TITLE = "Auto Grid abaixo da faixa";
 /** Leaving the range again this soon after the last notice is not told: the
- * run goes on with that notice's 6 h repeat. */
+ * run goes on with that notice's daily repeat. */
 export const ACCUMULATE_BELOW_RETURN_QUIET_MS = 3_600_000;
-/** A position missing from one snapshot keeps its out-of-range clock this
- * long (a position that closed leaves the state after it). */
-export const ACCUMULATE_BELOW_KEEP_MS = 2 * ACCUMULATE_BELOW_REPEAT_MS;
+/** A position missing from a snapshot keeps its out-of-range clock this
+ * long, counted from the first snapshot without it (a position that closed
+ * leaves the state after it). It was counted from the last notice: with the
+ * repeat at a day, a run told 13 h before was dropped at the first read that
+ * came back short, and the position came back as "acabou de sair da faixa",
+ * its two days gone. */
+export const ACCUMULATE_BELOW_KEEP_MS = 12 * 3_600_000;
 const DELIVERY_WAIT_MS = 10_000;
-/** "há 7 h" / "há 1 dia e 3 h" / "há 25 min": how long it has been out. */
-export function outForText(ms: number) {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  if (minutes < 1) return "há menos de 1 min";
-  if (minutes < 60) return `há ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `há ${hours} h`;
-  const days = Math.floor(hours / 24);
-  return `há ${days} ${days === 1 ? "dia" : "dias"}${hours % 24 ? ` e ${hours % 24} h` : ""}`;
+/** The result said in a notice is at most this old. */
+const PNL_SEEN_MAX_MS = 5 * 60_000;
+/** The token a pool prices (Y in an inverted pool: SOL is X there). */
+const tokenMintOf = (pool: RangePosition["pool"]) =>
+  marketCapToken(pool)?.mint ?? pool.x.mint;
+/** Where the price and the range are, for the folded part: "Agora $18.70M ·
+ * faixa $19.31M – $24.11M" (prices without a market cap). */
+export function rangeNowText(position: RangePosition, marketCapUsd?: number) {
+  const { pool } = position;
+  const inDollars = pricedInDollars(pool);
+  const cap = inDollars ? undefined : marketCapRange(position, marketCapUsd);
+  const poolPrice = binPrice(
+    position.activeId,
+    pool.binStep,
+    pool.x.decimals,
+    pool.y.decimals,
+  );
+  const price = tokenIsInverted(pool) ? 1 / poolPrice : poolPrice;
+  const now = cap
+    ? compactUsd(cap.now)
+    : inDollars
+      ? usdPrice(price)
+      : formatPrice(price);
+  return `Agora ${now} · faixa ${rangeText(position, cap ? marketCapUsd : undefined).replace(/^(?:MC|Preço) /, "")}`;
 }
 /** A discovery snapshot at most this old is used as is (no targeted read). */
 export const RANGE_ALERT_FRESH_MS = 30_000;
@@ -156,8 +220,8 @@ export type RangeAlertDependencies = {
   /** Like `notify` but resolves once the delivery ended (notify.ts
    * `notifyDelivered`: true when a channel delivered it or the owner
    * silenced it, false when it was dropped or every channel failed). Only
-   * the repeating "below the range" notice uses it: its 6 h clock moves forward only
-   * once the notice was not lost. Absent: `notify` is used and the clock
+   * the repeating "below the range" notice uses it: its daily clock moves
+   * forward only once the notice was not lost. Absent: `notify` is used and the clock
    * moves at once. */
   notifyDelivered?: (event: NotificationEvent) => Promise<boolean>;
   /** How long a tick waits for that delivery (ms); a notice still being
@@ -254,6 +318,18 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
           .map((rule) => [rule.position, gridNoticeFlags(rule.grid)] as const),
       );
       const now = (d.now ?? Date.now)();
+      /** The result of a position in words, for its notice: the targeted
+       * read has none while no PnL alert is set, and the discovery's is told
+       * only while recent. */
+      const pnlSeen = (position: Position) => {
+        const seen = [
+          position,
+          ...(age >= 0 && age <= PNL_SEEN_MAX_MS
+            ? discovered.positions.filter((p) => p.address === position.address)
+            : []),
+        ].map(pnlText);
+        return seen.find((text) => text !== "—");
+      };
       const state = saved ?? {};
       const next: RangeAlertState = {};
       /** The flags of the notices about each grid position this cycle. */
@@ -267,14 +343,22 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
           side: ReturnType<typeof positionRangeSide>;
           /** Lines after the range one. */
           after?: string[];
+          /** On Telegram: what is folded before the range line. */
+          fold?: string[];
         };
       }[] = [];
       for (const position of snapshot.positions) {
         const side = positionRangeSide(position);
         const inRange = !side;
         const before = state[position.address];
+        const outSince = inRange
+          ? undefined
+          : (before?.outSince ??
+            before?.belowSince ??
+            (before?.inRange ? now : undefined));
         const entry: RangeAlertState[string] = {
           inRange,
+          ...(outSince !== undefined ? { outSince } : {}),
           ...(before?.pnl ? { pnl: before.pnl } : {}),
           // An unreadable setting keeps the run as it was; off drops it.
           ...(before?.volume && (volumeAlert === null || volumeAlert?.enabled)
@@ -307,8 +391,9 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
           ...flags,
         };
         if (grid) marked.set(position.address, flags);
-        // An Auto Grid under its range: its own notice, now and every 6 h
-        // while it stays out; the plain "saiu da faixa" is not sent besides.
+        // An Auto Grid under its range: its own notice, now and once a day
+        // while it stays out (each one takes the place of the last on
+        // Telegram); the plain "saiu da faixa" is not sent besides.
         const below = side === "below" && grid;
         // The last notice of a run the price ended by coming back, while
         // still recent.
@@ -324,42 +409,75 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
           const told = before?.belowAlertedAt ?? toldBefore;
           if (told === undefined || now - told >= ACCUMULATE_BELOW_REPEAT_MS) {
             entry.belowAlertedAt = now;
+            const out = now - since;
+            const back = rangeReturnText(position, "below");
+            const pnl = pnlSeen(position);
+            const quote = worldOf(position) === "USDC" ? "USDC" : "SOL";
             queued.push({
               event: {
                 ...base,
                 type: "accumulate-below",
                 level: "warning",
                 title: ACCUMULATE_BELOW_TITLE,
+                headline: {
+                  emoji: "🔴",
+                  text: `abaixo da faixa${out < 60_000 ? "" : ` ${outForShort(out)}`}`,
+                },
+                brief: [
+                  [back, pnl ? `PnL ${pnl}` : ""].filter(Boolean).join(" · "),
+                ],
               },
               range: {
                 position,
                 side,
+                fold: [
+                  "Está só em token e não rende taxas. O bot não vende: na pool, o token é vendido se o preço voltar a subir.",
+                  `Para sair, feche a pool: ${quote}, token e taxas vão para a carteira.`,
+                ],
                 after: [
                   `${now - since < 60_000 ? "Acabou de sair da faixa" : `Fora da faixa ${outForText(now - since)}`}: está só em token e não rende taxas até o preço voltar. O bot não vende o token da carteira; na pool, ele fica à venda acima do preço e é vendido se o preço voltar a subir.`,
-                  `Repito este aviso a cada 6 h enquanto continuar fora. Para sair, feche a pool: ${worldOf(position) === "USDC" ? "USDC" : "SOL"}, token e taxas vão para a carteira.`,
+                  `Repito este aviso uma vez por dia enquanto continuar fora. Para sair, feche a pool: ${quote}, token e taxas vão para a carteira.`,
                 ],
               },
             });
           } else entry.belowAlertedAt = told;
         } else {
-          const told = before?.belowAlertedAt ?? toldBefore;
+          // (Above the range it stays until the return can be said.)
+          const told = before?.belowAlertedAt ?? before?.belowToldAt;
           if (
             told !== undefined &&
             now - told >= 0 &&
-            now - told < ACCUMULATE_BELOW_RETURN_QUIET_MS
+            (now - told < ACCUMULATE_BELOW_RETURN_QUIET_MS || !inRange)
           )
             entry.belowToldAt = told;
         }
+        // The notice "abaixo da faixa" is still the last word on the chat: the
+        // return takes its place, once the price leaving again would be told
+        // anew (within the quiet window it would not, and "voltou" would be
+        // read under the range).
+        const lastTold = before?.belowAlertedAt ?? before?.belowToldAt;
+        const backIn =
+          grid &&
+          inRange &&
+          lastTold !== undefined &&
+          entry.belowToldAt === undefined;
         if (
           before &&
-          before.inRange !== inRange &&
+          (backIn ||
+            (before.inRange !== inRange &&
+              !(inRange && grid && lastTold !== undefined))) &&
           !below &&
           // An Auto Grid dual says its own: the move, or the price out on a
           // side it does not follow (auto-grid-dual-alerts.ts).
           !(dual && !dualPaused) &&
           !ladderParts.has(position.address) &&
           !watched.has(position.address) &&
-          !(inRange && followed.has(position.address)) &&
+          !(inRange && followed.has(position.address) && !backIn) &&
+          // A running Auto Grid with the price above its top is waiting to
+          // draw its range again at the price, and says so when it does
+          // ("refez a faixa acima do topo"): the plain exit was only noise.
+          // A paused grid moves
+          // nothing, so its exit is still told.
           !(grid && side === "above" && followed.has(position.address))
         )
           queued.push({
@@ -374,8 +492,17 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
                 : dualPaused
                   ? DUAL_PAUSED_OUT_TITLE
                   : "Posição saiu da faixa",
+              ...(inRange
+                ? { headline: { emoji: "🟢", text: "voltou para a faixa" } }
+                : {
+                    headline: {
+                      emoji: "🔴",
+                      text: `saiu da faixa por ${side === "above" ? "cima" : "baixo"}${dualPaused ? " (Auto Grid dual pausado)" : ""}`,
+                    },
+                    brief: [rangeReturnText(position, side!) ?? ""],
+                  }),
             },
-            range: { position, side },
+            range: { position, side, fold: [] },
           });
         const percent =
           threshold !== undefined &&
@@ -419,19 +546,20 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
       // keeps its out-of-range clock for a while, so it comes back with the
       // run it had instead of a new one told at once.
       const present = new Set(snapshot.positions.map((p) => p.address));
-      for (const [address, before] of Object.entries(state))
-        if (
-          !present.has(address) &&
-          before.belowSince !== undefined &&
-          now - (before.belowAlertedAt ?? before.belowSince) <
-            ACCUMULATE_BELOW_KEEP_MS
-        )
-          next[address] = before;
+      for (const [address, before] of Object.entries(state)) {
+        if (present.has(address)) continue;
+        const run =
+          before.belowAlertedAt ?? before.belowSince ?? before.belowToldAt;
+        if (run === undefined) continue;
+        const missingSince = before.missingSince ?? now;
+        if (now - missingSince < ACCUMULATE_BELOW_KEEP_MS)
+          next[address] = { ...before, missingSince };
+      }
       const mints = [
         ...new Set(
           queued.flatMap((n) =>
             n.range && !pricedInDollars(n.range.position.pool)
-              ? [n.range.position.pool.x.mint]
+              ? [tokenMintOf(n.range.position.pool)]
               : [],
           ),
         ),
@@ -459,6 +587,17 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
                 ),
                 ...(range.after ?? []),
               ],
+              ...(range.fold
+                ? {
+                    fold: [
+                      ...range.fold,
+                      rangeNowText(
+                        range.position,
+                        caps.get(tokenMintOf(range.position.pool)),
+                      ),
+                    ],
+                  }
+                : {}),
             }
           : event,
       );
@@ -467,7 +606,7 @@ export function createRangeAlerts(d: RangeAlertDependencies) {
           d.notify(event);
       // The repeating "below the range" notice, after the others (it may wait for
       // its delivery): one that was dropped or failed for good does not
-      // start the 6 h wait, the next tick tries again.
+      // start the day's wait, the next tick tries again.
       for (const event of ready) {
         if (event.type !== "accumulate-below" || !d.notifyDelivered) continue;
         const lost = await deliveredWithin(

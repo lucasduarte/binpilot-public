@@ -1,4 +1,5 @@
 "use client";
+import { CommandFailure, useCommand, type CommandAnswer } from "./use-command";
 import { uiText } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { ChartLineUp, FloppyDisk, Plus, X } from "@phosphor-icons/react";
@@ -108,10 +109,13 @@ export function TpLadderFields({
   level?: LevelContext;
   busy: boolean;
   disabled?: boolean;
-  onSave: (ladder: TpLadderInput | null) => void;
+  onSave: (
+    ladder: TpLadderInput | null,
+  ) => CommandAnswer | Promise<CommandAnswer>;
 }) {
   const on = !!rule && tpLadderOn(rule);
   const savedRows = JSON.stringify(tpLadderRows(rule));
+  const { acting, failure, run } = useCommand();
   const [rows, setRows] = useState<TpLadderRow[]>(() => tpLadderRows(rule));
   useEffect(() => setRows(JSON.parse(savedRows)), [savedRows]);
   const edited = JSON.stringify(rows) !== savedRows;
@@ -291,11 +295,13 @@ export function TpLadderFields({
             rule?.collecting?.ladderStep !== undefined ||
             "error" in draft
           }
-          onClick={() => "input" in draft && onSave(draft.input)}
+          onClick={() =>
+            "input" in draft && void run("save", () => onSave(draft.input))
+          }
         >
           <FloppyDisk size={16} aria-hidden="true" />{" "}
-          {busy
-            ? uiText("Aguarde…")
+          {acting === "save"
+            ? uiText("Salvando…")
             : rule?.ladder?.review
               ? uiText("Rearmar sobre o saldo atual")
               : uiText("Salvar")}
@@ -305,12 +311,13 @@ export function TpLadderFields({
             type="button"
             className="button small action-amber"
             disabled={busy}
-            onClick={() => onSave(null)}
+            onClick={() => void run("off", () => onSave(null))}
           >
-            {uiText("Desligar")}
+            {acting === "off" ? uiText("Desligando…") : uiText("Desligar")}
           </button>
         )}
       </div>
+      <CommandFailure text={failure} />
       {typed && (edited || rule?.ladder?.review) && "error" in draft && (
         <small className="field-error" role="alert">
           {uiText(draft.error)}
@@ -333,7 +340,9 @@ export function TpLadderControl({
   rule?: FeesAboveRule;
   busy: boolean;
   disabled?: boolean;
-  onSave: (ladder: TpLadderInput | null) => void;
+  onSave: (
+    ladder: TpLadderInput | null,
+  ) => CommandAnswer | Promise<CommandAnswer>;
 }) {
   const [open, setOpen] = useState(false);
   const level = useLevelContext(open ? position : undefined);

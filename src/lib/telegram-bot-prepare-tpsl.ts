@@ -17,6 +17,7 @@ import {
 } from "./telegram-menu";
 import { tpslExitFee } from "./telegram-prefs";
 import { trailingText } from "./telegram-trailing";
+import { timeExitDue, timeExitLines } from "./telegram-time-exits";
 import { worldOf } from "./portfolio-world";
 import { formatNumber } from "./display-format";
 import { realizableLoadNote } from "./realizable-pnl";
@@ -207,14 +208,22 @@ export async function prepareTpsl(
     throw new UserError(
       `O SL de ${formatNumber(config.stopLossPercent!)}% é menor ou igual ao custo de saída ${belowCost.measured ? "medido" : "estimado pela taxa da pool"} (~${formatNumber(belowCost.costPercent, { maximumFractionDigits: 1 })}%): pelo valor realizável ele dispararia logo na abertura. Abra 🎯 TP/SL na posição, toque em Salvar e confirme, ou escolha um SL maior.`,
     );
+  // An exit by time that is already due would close the position on the
+  // next reading: a save is never a close.
+  const due = timeExitDue({ config, rule, position, now: d.now() });
+  if (due) throw new UserError(due);
   const previous = isExitActive(rule) ? tpslText(rule!.config) : undefined;
   // The trailing this save stated (the TP/SL screen, or the Ajustes
   // default of a new rule) is said with what was saved; one it only
   // carried over from the rule is listed with what was kept.
   const statedTrailing = command.trailing !== undefined || !exitRuleBase(rule);
-  const kept = exitExtras(
-    statedTrailing ? { ...config, trailing: undefined } : config,
-  );
+  const kept = exitExtras({
+    ...config,
+    ...(statedTrailing ? { trailing: undefined } : {}),
+    // Stated by the TP/SL screen: said with what was saved.
+    ...(command.outOfRange !== undefined ? { outOfRange: undefined } : {}),
+    ...(command.maxAgeHours !== undefined ? { maxAgeHours: undefined } : {}),
+  });
   const hadTrailing = isExitActive(rule) ? rule!.config.trailing : undefined;
   // Rules judging by the realizable PnL share one budget of quotes: say
   // what this one adds (the rules already on, plus this position).
@@ -271,6 +280,16 @@ export async function prepareTpsl(
         ...(statedTrailing && !config.trailing && hadTrailing
           ? [`📈 Trailing desligado (era ${trailingText(hadTrailing)}).`]
           : []),
+        ...timeExitLines(
+          {
+            ...(command.outOfRange ? { outOfRange: command.outOfRange } : {}),
+            ...(typeof command.maxAgeHours === "number"
+              ? { maxAgeHours: command.maxAgeHours }
+              : {}),
+          },
+          position,
+          d.now(),
+        ),
         ...(previous ? [`↺ Substitui ${previous}`] : []),
         ...(kept.length ? [`Mantém: ${kept.join(" · ")}`] : []),
         ...(realizableRules

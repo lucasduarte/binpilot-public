@@ -1,6 +1,9 @@
 import Decimal from "decimal.js";
 import { ONE_TRANSACTION_REBALANCE_MAX_BINS } from "./compute-limit";
-import { FOLLOW_MIN_SHIFT_BINS } from "./range-follow-policy";
+import {
+  FOLLOW_MIN_SHIFT_BINS,
+  FOLLOW_OUT_BLIND_MS,
+} from "./range-follow-policy";
 import {
   AUTO_GRID_HYSTERESIS_MAX_BINS,
   autoGridHysteresis,
@@ -551,6 +554,10 @@ export type AutoGridDualRule = {
   lastDirection?: AutoGridDirection;
   /** When the price was first seen above the top (the minutes' clock). */
   aboveSince?: number;
+  /** When it was last seen there. A gap longer than DUAL_ABOVE_BLIND_MS
+   * (the engine stopped, the RPC out, the vault locked) starts the clock
+   * again: nobody knows where the price was meanwhile. */
+  aboveSeenAt?: number;
   mark?: DualMark;
   /** The FIXED mark of the opening (auto-grid-dual-opened.ts): the active bin
    * the position was opened at, its price (the pool's, Y per X) and when.
@@ -709,8 +716,19 @@ export type DualOperationInput =
 /** What `dualDecision` reads of a rule. */
 export type DualView = Pick<
   AutoGridDualRule,
-  "minBin" | "maxBin" | "referenceBin" | "lastDirection" | "aboveSince" | "mark"
+  | "minBin"
+  | "maxBin"
+  | "referenceBin"
+  | "lastDirection"
+  | "aboveSince"
+  | "aboveSeenAt"
+  | "mark"
 >;
+/** The clock above the top survives a gap between two sightings up to this
+ * long (the Auto Grid's own, FOLLOW_OUT_BLIND_MS); the follower writes a
+ * sighting at most every DUAL_ABOVE_SEEN_EVERY_MS. */
+export const DUAL_ABOVE_BLIND_MS = FOLLOW_OUT_BLIND_MS;
+export const DUAL_ABOVE_SEEN_EVERY_MS = 60_000;
 
 export type DualDecision =
   /** Nothing to do. `why`: "inside" (no trigger yet), "off" (the direction
@@ -765,7 +783,19 @@ export function dualDecision(
     const rise = ratio(binStep).pow(activeId - (view.maxBin + 1));
     if (rise.gte(new Decimal(100).plus(settings.rebuildAbovePercent).div(100)))
       return { kind: "move", direction: "up", reason: "percent" };
-    const since = view.aboveSince ?? now;
+    // The owner's minutes are minutes the price was SEEN above. After a
+    // stretch nobody watched (the engine stopped for two hours, the RPC
+    // out) the price may have come back and left again: the clock starts
+    // over instead of moving the band on the first reading. A rule written
+    // before the sightings existed keeps its clock. (A move by this clock
+    // that waits to be sent is watched too: the follower keeps the
+    // sighting fresh while it waits.)
+    const since =
+      view.aboveSince !== undefined &&
+      (view.aboveSeenAt === undefined ||
+        now - view.aboveSeenAt <= DUAL_ABOVE_BLIND_MS)
+        ? view.aboveSince
+        : now;
     if (
       settings.rebuildAboveMinutes > 0 &&
       now - since >= settings.rebuildAboveMinutes * 60_000

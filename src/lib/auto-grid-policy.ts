@@ -12,6 +12,11 @@ import {
   followClockBins,
   followMoveBin,
 } from "./range-follow-policy";
+import {
+  HEADROOM_MAX_PERCENT,
+  headroomBins,
+  headroomPercent,
+} from "./headroom";
 import { QUOTE_DECIMALS, QUOTE_NAME, type Quote } from "./quote";
 import type { Strategy } from "./types";
 import {
@@ -21,7 +26,6 @@ import {
 } from "./range-follow-budget";
 import {
   BLOCK_EPISODE_MAX_ATTEMPTS,
-  BLOCK_EPISODE_MAX_MS,
   blockEpisodeMaxSends,
   episodeBudgetLamports,
   episodeCapReason,
@@ -31,7 +35,6 @@ import {
   episodeResumed,
   episodeTransitText,
   type BlockEpisode,
-  type BlockEpisodeStep,
 } from "./block-episode";
 
 export const AUTO_GRID_MAX_BINS = ONE_TRANSACTION_REBALANCE_MAX_BINS;
@@ -137,6 +140,11 @@ export type AutoGridSettings = {
    * (autoGridEffectiveTrigger). Same direction: unchanged. */
   hysteresisBins?: number;
   shape?: "bidask-spot";
+  /** Room above the price (headroom.ts; absent = none, the top glued under
+   * the price as in every older rule): the range goes on this
+   * many percent above the price at the opening and at every rebuild. Those
+   * bins are born empty; the rebalances spread the token up to them. */
+  abovePercent?: number;
 };
 
 /** The shapes an Auto Grid can have, as the operation's `strategy`. */
@@ -793,6 +801,25 @@ export function autoGridBins(widthPercent: number, binStep: number) {
   );
 }
 
+/** Bins of the whole range of these settings in this bin step: its width
+ * below the price and, with room above (headroom.ts), the bin of the price
+ * and the empty ones over it. What one transaction, one position and the
+ * blocks are judged by. */
+export const autoGridTotalBins = (
+  settings: Pick<AutoGridSettings, "widthPercent" | "abovePercent">,
+  binStep: number,
+) => {
+  const above = headroomBins(headroomPercent(settings), binStep);
+  return autoGridBins(settings.widthPercent, binStep) + (above ? above + 1 : 0);
+};
+
+/** The room above the price of these settings, to follow their width in a
+ * sentence (pt-BR): " e 20% acima", or nothing. */
+export const autoGridAboveText = (
+  settings: Pick<AutoGridSettings, "abovePercent">,
+) =>
+  headroomPercent(settings) ? ` e ${headroomPercent(settings)}% acima` : "";
+
 /** The widest whole-percent width that fits in one transaction in this bin
  * step (any integer from the floor to AUTO_GRID_WIDTH_MAX); undefined when
  * not even the hard floor fits. */
@@ -1052,7 +1079,16 @@ export function autoGridSettingsProblem(
     return `Neste passo (${binStep}) a faixa vai de ${min}% a ${autoGridWidestWidth(binStep)}%: ${s.widthPercent}% é estreita demais.`;
   // Past one transaction the rebalance goes in blocks (autoGridWide): any
   // width one position holds.
-  const bins = autoGridBins(s.widthPercent, binStep);
+  const below = autoGridBins(s.widthPercent, binStep);
+  if (
+    s.abovePercent !== undefined &&
+    s.abovePercent !== 0 &&
+    !headroomPercent(s)
+  )
+    return `O espaço acima do preço vai de 1% a ${HEADROOM_MAX_PERCENT}%, em números inteiros (0 = sem espaço).`;
+  const bins = autoGridTotalBins(s, binStep);
+  if (bins > AUTO_GRID_POSITION_MAX_BINS && bins > below)
+    return `A faixa de ${s.widthPercent}% abaixo e ${s.abovePercent}% acima do preço precisa de ${bins} bins neste passo (${binStep}); uma posição cabe até ${AUTO_GRID_POSITION_MAX_BINS}: diminua um dos dois lados.`;
   if (bins > AUTO_GRID_POSITION_MAX_BINS) {
     const max = autoGridWidestWidth(binStep);
     return `A faixa de ${s.widthPercent}% precisa de ${bins} bins neste passo (${binStep}); uma posição cabe até ${AUTO_GRID_POSITION_MAX_BINS}: use até ${max}%.`;
@@ -1065,15 +1101,18 @@ export function autoGridSettingsProblem(
 }
 
 /** The range an Auto Grid opens or is rebuilt to: the top one bin under the
- * active bin, `widthPercent` below it. */
+ * active bin, `widthPercent` below it. With `abovePercent` (headroom.ts) the
+ * floor is the same and the top goes that far above the price. */
 export function autoGridRange(
   widthPercent: number,
   binStep: number,
   activeId: number,
+  abovePercent = 0,
 ) {
-  const width = autoGridBins(widthPercent, binStep);
-  const maxBin = activeId - 1,
-    minBin = maxBin - width + 1;
+  const above = headroomBins(abovePercent, binStep);
+  const maxBin = above ? activeId + above : activeId - 1,
+    minBin = activeId - autoGridBins(widthPercent, binStep),
+    width = maxBin - minBin + 1;
   if (minBin < -443636 || maxBin > 443636)
     throw new Error("A faixa do Auto Grid ultrapassa os limites do protocolo.");
   return { minBin, maxBin, width };
@@ -1768,13 +1807,6 @@ export type AutoGridState = {
   episode?: AutoGridEpisode;
 };
 
-/** One block of an episode (block-episode.ts, shared with the owner's
- * "Redistribuir por blocos"): a window of at most AUTO_GRID_BLOCK_BINS bins
- * whose bins of the position (`remove`) are withdrawn and whose bins of the
- * target range (`add`) get their share of the one Bid-Ask, in one
- * rebalance_liquidity. */
-export type AutoGridEpisodeStep = BlockEpisodeStep;
-
 /** A rebalance of a wide grid in blocks, from its first plan to its end: the
  * shared record of an episode (block-episode.ts) and what only a grid's
  * says. */
@@ -1790,7 +1822,8 @@ export type AutoGridEpisode = BlockEpisode & {
   fromRange: { minBin: number; maxBin: number };
   /** The owner changed the position meanwhile (an add or a withdrawal): the
    * next plan anchors again at the price of then, with what the position
-   * holds now plus the transit, never the totals of before. */
+   * holds now plus the transit, never the totals of before. Also after the
+   * price crossed the outer bins of a block (BlockEdgeCrossed). */
   reanchor?: true;
   /** When a new plan first found the price out of the range with its token
    * (above the top) or its quote (under the floor) in the wallet beyond the
@@ -1802,12 +1835,6 @@ export type AutoGridEpisode = BlockEpisode & {
   stuck?: "x" | "y";
 };
 
-/** Most plans of one episode before it stops (landings do not reset it). */
-export const AUTO_GRID_EPISODE_MAX_ATTEMPTS = BLOCK_EPISODE_MAX_ATTEMPTS;
-/** Most paid sends of one episode of `blocks` blocks: 2K + 4. */
-export const autoGridEpisodeMaxSends = blockEpisodeMaxSends;
-/** Longest an episode runs before it stops (from `capSince`). */
-export const AUTO_GRID_EPISODE_MAX_MS = BLOCK_EPISODE_MAX_MS;
 export { episodeNextStep, episodeProgress };
 /** Whether a new plan of the episode anchors again at the price of now:
  * only when the price moved as far as the grid's trigger from the episode's

@@ -31,7 +31,8 @@
   container: positions-scroll / inline-size;
 }
 
-/* No coloured border: the status is said once, by the pill in the header. */
+/* No coloured border: the status is said once, by the pill in the header.
+   The one exception is a card that is not the owner's (outside.css). */
 .position-card {
   container: position-card / inline-size;
   min-width: 0;
@@ -401,6 +402,20 @@
   line-height: 1.5;
 }
 
+/* Where the result is zero, fees so far included: one quiet line under the
+   figures. */
+.position-breakeven-line {
+  margin: 0 0 var(--s-2);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  cursor: help;
+}
+.position-breakeven-line > span {
+  color: var(--muted);
+}
+
 /* --- The hero: per-bin liquidity histogram ------------------------------ */
 .position-liquidity-details {
   margin-top: var(--s-1);
@@ -540,6 +555,50 @@
   background: var(--side-empty);
   opacity: 0.92;
   transition: opacity 0.12s var(--ease);
+}
+/* The pool's own liquidity: its area behind the bars and its outline over
+   them, light with a dark edge so it reads on both tokens' colours. The bars
+   are the position's, this is everyone's, each on its own scale. */
+.position-pool-depth {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.position-pool-depth path,
+.position-depth-key .area {
+  fill: var(--text);
+  fill-opacity: 0.24;
+  stroke: none;
+}
+.position-pool-depth.is-line path,
+.position-depth-key path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.position-pool-depth.is-line .halo {
+  stroke: var(--well);
+  stroke-width: 4;
+  stroke-opacity: 0.7;
+}
+.position-depth-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.position-depth-key.is-waiting {
+  visibility: hidden;
+}
+.position-depth-key svg {
+  flex: none;
+  width: 20px;
+  height: 12px;
+  overflow: visible;
 }
 .position-bin.empty {
   background: var(--rule);
@@ -806,6 +865,33 @@
   left: auto;
   right: 3px;
 }
+/* The break-even: a quiet full line, its label one row over the opening's. */
+.position-breakeven {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid var(--muted);
+  pointer-events: none;
+}
+.position-breakeven > span {
+  position: absolute;
+  bottom: 19px;
+  left: 3px;
+  z-index: 1;
+  max-width: 70vw;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--deck) 88%, transparent);
+  color: var(--text);
+  font: var(--w-bold) 11px / 14px var(--font-num);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.position-breakeven.flip > span {
+  left: auto;
+  right: 3px;
+}
 .position-price-marker {
   z-index: 1;
 }
@@ -822,9 +908,9 @@
   color: var(--muted);
   font: var(--fs-12) var(--font-num);
 }
+/* Plain text: a flex row drops the space on one side of the "·". */
 .position-bin-axis > span {
-  display: inline-flex;
-  gap: 6px;
+  white-space: nowrap;
 }
 /* The token at each end when the bars hold both (no legend). */
 .position-bin-axis .axis-token {
@@ -990,6 +1076,16 @@
 }
 .follow-blocked {
   color: var(--warn);
+}
+.position-pnl-why {
+  cursor: pointer;
+}
+.position-automation-line.is-warn {
+  color: var(--warn);
+}
+.position-automation-line > svg {
+  margin-right: 5px;
+  vertical-align: -2px;
 }
 .position-automation-line.is-off {
   color: var(--muted);
@@ -1437,6 +1533,10 @@
   padding: 0 6px;
   font-size: var(--fs-12);
 }
+.badge.automation-badge.is-busy {
+  border-color: var(--brass-line);
+  color: var(--brass);
+}
 .badge.automation-badge.is-quiet {
   color: var(--quiet);
   border-color: var(--rule);
@@ -1601,7 +1701,8 @@ tbody tr.position-row-drawer:hover td {
   gap: var(--s-3) var(--s-5);
   padding: var(--s-1) 0 var(--s-3);
 }
-.performance-body > .performance-note {
+.performance-body > .performance-note,
+.performance-body > section:not(.result-source) {
   grid-column: 1 / -1;
 }
 .performance-split {
@@ -1821,6 +1922,7 @@ tbody tr.position-row-drawer:hover td {
    TP/SL dashed, the price now in the text ink. Drawn 1:1: every size here
    is in the screen's pixels. */
 .position-price-chart {
+  container: price-chart / inline-size;
   margin-top: 8px;
   border-top: 1px solid var(--rule);
   padding-top: 6px;
@@ -1873,11 +1975,26 @@ tbody tr.position-row-drawer:hover td {
     height: 220px;
   }
 }
-/* Room for it: the period and the unit on the title's own line. */
-@container position-card (min-width: 640px) {
+/* Room for it in the chart's own column: the switches on the title's line.
+   The title floats and the switches take what is left of its line, never
+   less than they measure: when that does not fit (language, unit, one more
+   switch) they go under the title, and never over it. */
+@container price-chart (min-width: 520px) {
+  .position-price-chart[open] > summary {
+    float: left;
+    margin: 1px 8px 6px 0;
+  }
+  .position-price-chart .price-chart-controls {
+    min-width: max-content;
+    margin-top: 0;
+  }
+  .position-price-chart .price-chart-body > :not(.price-chart-controls) {
+    clear: both;
+  }
+}
+@container price-chart (min-width: 720px) {
   .position-price-chart .price-chart-controls {
     justify-content: flex-end;
-    margin-top: -33px;
   }
 }
 .price-chart {
@@ -1944,6 +2061,17 @@ tbody tr.position-row-drawer:hover td {
 .price-chart-volume.is-down {
   fill: var(--loss);
 }
+/* What the pool paid its LPs: faded where the price was out of the range,
+   which earned nothing there. */
+.price-chart-fees {
+  fill: var(--brass);
+  opacity: 0.85;
+  shape-rendering: crispEdges;
+}
+.price-chart-fees.is-out {
+  fill: var(--muted);
+  opacity: 0.3;
+}
 /* US$ traded: under the candles, quieter than them. */
 .price-chart-volume {
   opacity: 0.35;
@@ -1964,6 +2092,18 @@ tbody tr.position-row-drawer:hover td {
   stroke: var(--text);
   stroke-dasharray: 9 4;
   opacity: 0.55;
+}
+/* Where the position breaks even, fees so far included. */
+.price-chart-line.is-even {
+  stroke: var(--muted);
+}
+.price-chart-tag.is-even rect {
+  fill: var(--well);
+  stroke: var(--muted);
+}
+.price-chart-key.is-even {
+  border-top-style: solid;
+  border-top-color: var(--muted);
 }
 /* The opening (a dotted line with a ring at its price) and the rebalances
    (diamonds), over the candles. */
@@ -2100,6 +2240,25 @@ tbody tr.position-row-drawer:hover td {
   height: 8px;
   border: 2px solid var(--brass);
   border-radius: 50%;
+}
+/* A range that moved: each stretch with its own outline. */
+.price-chart-range.is-step {
+  stroke: var(--brass-line);
+  stroke-width: 1;
+}
+.price-chart-mark.is-close line {
+  stroke: var(--text);
+}
+.price-chart-mark.is-close circle {
+  fill: var(--text);
+  stroke: var(--well);
+}
+.price-chart-key.is-close {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
 }
 .price-chart-key.is-rebalance {
   width: 7px;
@@ -2242,4 +2401,383 @@ tbody tr.position-row-drawer:hover td {
   body:has(.floating-monitors > *) .position-card > .position-card-actions {
     bottom: calc(var(--tabbar-space) + 52px);
   }
+}
+
+/* --- "Resultado por preço" (outcome-curve.tsx) -------------------------- */
+.outcome-chart {
+  margin: var(--s-2) 0 0;
+}
+.outcome-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-ctl);
+  background: var(--well);
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.outcome-chart svg:focus-visible {
+  outline: 2px solid var(--brass-line);
+  outline-offset: 1px;
+}
+.outcome-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.outcome-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.outcome-key {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px solid var(--outcome-main);
+}
+.outcome-key.is-other {
+  border-top: 2px dashed var(--outcome-other);
+}
+.outcome-key.is-zero {
+  border-top: 1px solid var(--muted);
+}
+.outcome-chart,
+.outcome-legend {
+  --outcome-main: #c4922c;
+  --outcome-other: #4a9ad8;
+}
+.outcome-range {
+  fill: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.outcome-grid line {
+  stroke: var(--rule);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+.outcome-grid text,
+.outcome-edge {
+  fill: var(--quiet);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.outcome-area {
+  stroke: none;
+}
+.outcome-area.is-gain {
+  fill: color-mix(in srgb, var(--gain) 16%, transparent);
+}
+.outcome-area.is-loss {
+  fill: color-mix(in srgb, var(--loss) 14%, transparent);
+}
+.outcome-zero {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.outcome-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.outcome-line.is-main {
+  stroke: var(--outcome-main);
+}
+.outcome-line.is-other {
+  stroke: var(--outcome-other);
+  stroke-dasharray: 5 4;
+}
+.outcome-mark line {
+  stroke: var(--rule-ctl);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.outcome-mark circle {
+  stroke: var(--well);
+  stroke-width: 2;
+  fill: var(--text);
+}
+.outcome-mark.is-even circle {
+  fill: var(--well);
+  stroke: var(--text);
+}
+.outcome-mark.is-tp circle {
+  fill: var(--gain);
+}
+.outcome-mark.is-sl circle {
+  fill: var(--loss);
+}
+.outcome-word {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.outcome-word.is-now,
+.outcome-word.is-even {
+  fill: var(--text);
+}
+.outcome-word.is-tp {
+  fill: var(--gain);
+}
+.outcome-word.is-sl {
+  fill: var(--loss);
+}
+.outcome-cross {
+  pointer-events: none;
+}
+.outcome-cross line {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.outcome-cross circle {
+  stroke: var(--well);
+  stroke-width: 2;
+  fill: var(--outcome-main);
+}
+.outcome-cross circle.is-other {
+  fill: var(--outcome-other);
+}
+.outcome-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
+  min-height: 20px;
+  margin: 4px 0 0;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.outcome-readout b {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+.outcome-readout b.positive {
+  color: var(--gain);
+}
+.outcome-readout b.negative {
+  color: var(--loss);
+}
+.outcome-note {
+  margin: 2px 0 0;
+  color: var(--quiet);
+  font-size: var(--fs-12);
+}
+.position-outcome {
+  margin-top: 8px;
+  border-top: 1px solid var(--rule);
+  padding-top: 6px;
+}
+/* The wide card's two columns: across both. */
+.position-card-overview > .position-outcome {
+  grid-column: 1 / -1;
+}
+.opening-outcome {
+  margin-top: var(--s-2);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--rule);
+}
+.opening-worst {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-2);
+  margin: 0 0 var(--s-1);
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  cursor: help;
+}
+.opening-worst b {
+  font-weight: var(--w-medium);
+}
+
+/* --- "De onde veio o resultado" (result-source.tsx) --------------------- */
+.result-source h4,
+.closed-story h4,
+.performance-body > section > h4 {
+  margin: 0 0 var(--s-1);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+}
+/* The source takes the table's side: the figures go under both. */
+.performance-body:has(> .result-source) > .performance-facts {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  padding-top: 0;
+}
+/* Its charts need the room the card's few lines do not. */
+.closed-card:has(.closed-story[open]) {
+  max-width: 1000px;
+}
+.result-source {
+  align-self: start;
+  min-width: 0;
+}
+.result-source dl {
+  display: grid;
+  grid-template-columns: auto minmax(60px, 1fr) auto;
+  gap: 5px var(--s-3);
+  margin: 0;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.result-source dl > div {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+.result-source dt {
+  grid-column: 1;
+  color: var(--muted);
+}
+.result-source dd {
+  grid-column: 3;
+  margin: 0;
+  text-align: right;
+}
+.result-source dd.result-source-bar {
+  position: relative;
+  grid-column: 2;
+  height: 10px;
+}
+.result-source-bar > i {
+  position: absolute;
+  inset-block: 0;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.result-source-bar > i.positive {
+  background: color-mix(in srgb, var(--gain) 62%, var(--deck));
+}
+.result-source-bar > i.negative {
+  background: color-mix(in srgb, var(--loss) 62%, var(--deck));
+}
+.result-source-bar > span {
+  position: absolute;
+  inset-block: -4px;
+  width: 1px;
+  background: var(--rule-ctl);
+}
+.result-source .is-total {
+  padding-top: 5px;
+  border-top: 1px solid var(--rule);
+  font-weight: var(--w-medium);
+}
+.result-source .is-total dt {
+  color: var(--text);
+}
+.result-source .is-total .result-source-bar > i.positive {
+  background: var(--gain);
+}
+.result-source .is-total .result-source-bar > i.negative {
+  background: var(--loss);
+}
+.closed-card .result-source {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+
+/* --- "Tempo na faixa" (position-history.tsx) ---------------------------- */
+.presence-strip {
+  margin: 0;
+}
+.presence-strip figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.presence-strip figcaption b {
+  color: var(--text);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+}
+.presence-strip svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.presence-strip svg:focus-visible {
+  outline: 2px solid var(--brass-line);
+  outline-offset: 1px;
+}
+.presence-back {
+  fill: var(--well);
+}
+.presence-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--presence);
+}
+.presence-run {
+  fill: var(--presence);
+}
+.presence-strip .is-in {
+  --presence: color-mix(in srgb, var(--gain) 72%, var(--deck));
+}
+.presence-strip .is-above {
+  --presence: var(--info);
+}
+.presence-strip .is-below {
+  --presence: var(--loss);
+}
+.presence-strip .is-out {
+  --presence: var(--warn);
+}
+.presence-key.is-above {
+  height: 5px;
+  margin-bottom: 5px;
+}
+.presence-key.is-below {
+  height: 5px;
+}
+.presence-key.is-gap {
+  border: 1px solid var(--rule-ctl);
+  background: var(--well);
+}
+.presence-picked {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1;
+}
+
+/* --- "História da posição" (closed-story.tsx) --------------------------- */
+.closed-story {
+  margin-top: var(--s-3);
+}
+.closed-story[open] > :not(summary) {
+  margin-top: var(--s-3);
+}
+.closed-story h4 {
+  margin-top: var(--s-3);
+}
+.closed-story > .closed-story-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-4);
+  margin: var(--s-3) 0 var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.closed-story-facts:empty {
+  display: none;
+}
+.closed-story-facts b {
+  color: var(--text);
+  font-weight: var(--w-medium);
 }

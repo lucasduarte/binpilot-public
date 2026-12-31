@@ -40,6 +40,7 @@ export function WizardFooter({
   hookPending,
   nextStep,
   openingRangeProblem,
+  poolReading,
   prepare,
   priority,
   requoteExit,
@@ -73,6 +74,8 @@ export function WizardFooter({
   ) => Promise<void>;
   gridProblem: string | undefined;
   hookPending: boolean;
+  /** Busy with nothing but the read of the pool just chosen. */
+  poolReading: boolean;
   nextStep: TxStep | undefined;
   openingRangeProblem: string | undefined;
   prepare: () => Promise<void>;
@@ -196,7 +199,7 @@ export function WizardFooter({
             onClick={() => (account ? void buildPlan() : setWalletDialog(true))}
           >
             {busy
-              ? uiText("Preparando…")
+              ? uiText(poolReading ? "Lendo a pool…" : "Preparando…")
               : !account
                 ? uiText("Conectar para enviar")
                 : claimSale

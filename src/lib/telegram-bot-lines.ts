@@ -33,12 +33,14 @@ import {
 } from "./telegram-menu";
 import { trailingDefault, type TelegramPrefs } from "./telegram-prefs";
 import { tpslFeeText } from "./telegram-menu";
+import { fittingAbove } from "./telegram-menu-open";
 import { trailingError, type TrailingChoice } from "./telegram-trailing";
 import { tokenHookLine } from "./opening-checks";
 import { SOL } from "./tokens";
 import { worldOf } from "./portfolio-world";
 import { usdText } from "./portfolio-usd-totals";
 import { USDC_REFUSALS } from "./auto-grid-guard";
+import type { SplitLadderRule } from "./split-ladder-policy";
 import Decimal from "decimal.js";
 import { formatNumber } from "./display-format";
 import {
@@ -159,8 +161,20 @@ export function telegramExitConfig(
     realizablePnl: keptRealizable,
     stopBelowCostConfirmed: _confirmed,
     trailing: keptTrailing,
+    outOfRange: keptOutOfRange,
+    maxAgeHours: keptMaxAge,
     ...kept
   } = structuredClone(base);
+  // The exits by time the same way: the TP/SL screen states each one (its
+  // numbers, or null for off); anything else keeps what the rule has.
+  const outOfRange =
+    values.outOfRange === undefined
+      ? keptOutOfRange
+      : (values.outOfRange ?? undefined);
+  const maxAgeHours =
+    values.maxAgeHours === undefined
+      ? keptMaxAge
+      : (values.maxAgeHours ?? undefined);
   const trailing =
     values.trailing === undefined
       ? keptTrailing
@@ -174,6 +188,8 @@ export function telegramExitConfig(
   const parsed = exitTriggerConfigSchema.safeParse({
     ...kept,
     ...(trailing ? { trailing } : {}),
+    ...(outOfRange ? { outOfRange } : {}),
+    ...(maxAgeHours !== undefined ? { maxAgeHours } : {}),
     ...(realizablePnl ? { realizablePnl: true } : {}),
     // A confirmation is of the stop loss saved with it, never inherited.
     ...(realizablePnl &&
@@ -283,6 +299,7 @@ export function dollarCommandRefusal(command: WriteCommand, sell = false) {
       // an amount without it is never read as dollars.
       return command.amountUsd !== undefined ? undefined : DOLLAR_ADD_UNIT;
     case "reshape":
+    case "mover":
       return USDC_REFUSALS.ownerRange;
     case "seguir":
       return USDC_REFUSALS.follower;
@@ -713,11 +730,34 @@ export const operationEmoji = (op: Operation) =>
           : op.input.action === "swap"
             ? "💱"
             : "📝";
+/** The width of the opening, and the room above it that still fits the pool
+ * with it (telegram-menu-open.ts fittingAbove). */
+export function chooseWidth(w: Wizard, widthPercent: number) {
+  w.selection.widthPercent = widthPercent;
+  if (w.pool && w.selection.abovePercent)
+    w.selection.abovePercent = fittingAbove(
+      w.pool,
+      widthPercent,
+      w.selection.abovePercent,
+    );
+}
 /** A pool was chosen: its widest width, the default clamped to it. */
 export function choosePool(w: Wizard, pool: Pool, warnings: string[]) {
   w.pool = pool;
   w.poolWarnings = warnings;
   w.maxWidth = maxWidthPercent(pool);
-  if (w.maxWidth > 0 && w.selection.widthPercent > w.maxWidth)
-    w.selection.widthPercent = w.maxWidth;
+  chooseWidth(
+    w,
+    w.maxWidth > 0
+      ? Math.min(w.selection.widthPercent, w.maxWidth)
+      : w.selection.widthPercent,
+  );
 }
+/** The positions of these ladders' parts (split-ladder-*.ts): the home and
+ * the pickers show them as their ladder, never as loose positions. */
+export const ladderParts = (ladders: readonly SplitLadderRule[]) =>
+  new Set(
+    ladders.flatMap((rule) =>
+      rule.parts.flatMap((part) => (part.position ? [part.position] : [])),
+    ),
+  );

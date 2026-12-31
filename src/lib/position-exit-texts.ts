@@ -15,6 +15,15 @@ export const DOLLAR_REALIZABLE =
   "O PnL realizável (descontando o custo da venda) ainda não vale nas pools em dólar (USDC): o TP/SL delas usa o preço de referência, em dólares. Nada foi armado.";
 export const INTERRUPTED_MESSAGE =
   "Execução interrompida. Revise a operação vinculada antes de retomar o TP/SL.";
+/** An atomic exit whose quote lapsed with its transaction sent and not yet
+ * proven expired: the rule waits for that proof before another exit. */
+export const LAPSED_EXIT_WAITS =
+  "Saída em andamento: a transação enviada não confirmou a tempo. Aguardando a prova de que ela venceu (cerca de um minuto) para montar outra saída.";
+/** An exit that failed with nothing done, whose failure is not final yet
+ * (or with another attempt that may still land): the rule waits for that
+ * proof before another exit. */
+export const REVERTED_EXIT_WAITS =
+  "Saída em andamento: a transação da saída falhou na rede. Aguardando a rede dar a falha como definitiva (alguns segundos) para montar outra saída.";
 /** How long a TP/SL armed by itself on an opening ended as partial waits
  * before its first evaluation: the owner is told when it arms and may
  * pause or change it before anything can be sold. */
@@ -50,6 +59,15 @@ export const EXIT_HELD_NOTICE_MS = 10 * 60_000;
  * real close well before (rule-closure: an absence at a finalized slot past
  * the last activity, the closed history, or two reads 2 min apart). */
 export const POSITION_UNSEEN_NOTICE_MS = 5 * 60_000;
+/** A TP/SL whose readings keep failing tells the owner once this lasts this
+ * long: nothing fires meanwhile. The rules of the wallet that went blind
+ * within BLIND_NOTICE_GROUP_MS of each other are told in one notice. */
+export const BLIND_NOTICE_MS = 10 * 60_000;
+export const BLIND_NOTICE_GROUP_MS = 2 * 60_000;
+/** A TP/SL that could not read for at least this long, and less than
+ * BLIND_NOTICE_MS (nothing was said while it lasted), tells the owner once
+ * the reading is back: for how long no exit could fire. */
+export const BLIND_BACK_NOTICE_MS = 2 * 60_000;
 export const POSITION_UNSEEN_MESSAGE =
   "Posição não encontrada na última leitura. O TP/SL não avalia enquanto isso e confere se ela foi encerrada; volta a avaliar sozinho quando ela aparecer.";
 /** What an ended opening's rule says when the position it would arm on was

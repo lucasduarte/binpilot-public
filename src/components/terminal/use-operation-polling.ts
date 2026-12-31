@@ -1,6 +1,8 @@
 "use client";
 import {
+  useRef,
   useEffect,
+  useState,
   type RefObject,
   type Dispatch,
   type SetStateAction,
@@ -50,7 +52,10 @@ export function useOperationPolling({
   shareOp: Operation | null;
   transactionNotices: TransactionNotice[];
   wizard: Action | null;
-}) {
+}): ReadonlyMap<string, number> {
+  /** The operations nobody answers about, and when they were last heard of:
+   * the tray says it of each, not only of the one open. */
+  const [silent, setSilent] = useState<ReadonlyMap<string, number>>(new Map());
   useEffect(() => {
     const id = executionActivity?.operationId;
     const wallet = executionActivity?.wallet;
@@ -119,13 +124,38 @@ export function useOperationPolling({
     .map((op) => op.id)
     .sort()
     .join(",");
+  // From the third read in a row that fails (about 5 s): since when nothing
+  // is known of the operation. It outlives the effect: opening an operation
+  // starts the reads again, not the silence.
+  const last = useRef(new Map<string, { at: number; misses: number }>());
   useEffect(() => {
+    const active = new Set(activeOperationIds.split(","));
+    for (const id of last.current.keys())
+      if (!active.has(id)) last.current.delete(id);
     if (!activeOperationIds || !account) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
     const address = account.address;
     let running = false;
+    const started = Date.now();
+    const heard = (id: string) => {
+      last.current.set(id, { at: Date.now(), misses: 0 });
+      setSilent((old) => {
+        if (!old.has(id)) return old;
+        const next = new Map(old);
+        next.delete(id);
+        return next;
+      });
+    };
+    const missed = (id: string) => {
+      const { at, misses } = last.current.get(id) ?? { at: started, misses: 0 };
+      last.current.set(id, { at, misses: misses + 1 });
+      if (misses + 1 >= 3)
+        setSilent((old) =>
+          old.get(id) === at ? old : new Map(old).set(id, at),
+        );
+    };
     async function poll() {
       running = true;
       // The server owns execution. Hidden tabs need no progress refresh, and
@@ -145,6 +175,7 @@ export function useOperationPolling({
                 controller.signal,
               );
               if (cancelled || connectedAddress.current !== address) return;
+              heard(id);
               if (id === currentOp?.id) {
                 setExecutionUpdatedAt(Date.now());
                 setExecutionConnectionError(false);
@@ -161,6 +192,7 @@ export function useOperationPolling({
               ]);
               if (op.status === "completed") void refresh();
             } catch {
+              if (!cancelled) missed(id);
               if (!cancelled && id === currentOp?.id)
                 setExecutionConnectionError(true);
             }
@@ -267,4 +299,5 @@ export function useOperationPolling({
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [selectedClosedOperationIds, account?.address]);
+  return silent;
 }

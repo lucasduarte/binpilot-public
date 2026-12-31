@@ -25,7 +25,7 @@ export type ReshapeInstructionOptions = {
   maxDepositY?: BN;
   shouldClaimFee?: boolean;
   /** The program's ShrinkMode: 3 NoShrinkBoth (default), 0 ShrinkBoth. */
-  shrinkMode?: 0 | 3;
+  shrinkMode?: 0 | 1 | 2 | 3;
 };
 
 /** SDK 1.9.14 rebalancePosition accounts, without its incomplete preliminary CU

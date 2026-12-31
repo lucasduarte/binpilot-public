@@ -76,6 +76,7 @@ export async function reshapeBlockAllowance(op: Operation) {
       y: amount(link.episode.transit.y),
     },
     rebuild: false,
+    emptyEdge: undefined,
   };
 }
 

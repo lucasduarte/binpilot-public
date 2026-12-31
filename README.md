@@ -6,12 +6,12 @@
 
 Run a local terminal for Meteora DLMM liquidity positions on Solana. Scan pools, compare strategies, manage positions and track realized and unrealized PnL. The browser displays the dashboard. A separate engine runs on your computer, so enabled automations can keep working when the tab is closed.
 
-**v1.2.3** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
+**v1.3.0** · English and Brazilian Portuguese · Node.js 24 · Windows and Linux · SQLite
 
 <!-- demo:start -->
 https://github.com/user-attachments/assets/642607f2-0e15-496c-a18b-7675f6085ede
 
-<p align="center"><sub>One-minute tour, no sound. All tokens, wallets, prices and results in the video and in the screenshots are made up.</sub></p>
+<p align="center"><sub>One-minute tour, no sound. All tokens, wallets, prices and results in the video and in the screenshots are made up. There is also a video of the <a href="#telegram">Telegram bot</a>.</sub></p>
 <!-- demo:end -->
 
 > [!WARNING]
@@ -151,17 +151,30 @@ Never put a wallet private key or vault password in this file. Use the same abso
 
 Under **Settings → Notifications**, enter your own bot token and destination chat ID. Leave commands disabled for alerts only. For remote controls, enable **Accept commands from my number**, save your phone number with its country code and send `/start` in a private chat with your bot. Follow the contact prompt and confirm the pairing in the dashboard. To revoke access, unpair and disable commands.
 
+Send `/menu` to see the open positions. From there you can:
+
+- **Follow a position.** One message shows the result in SOL and in dollars, the range, the break-even price and the pending fees.
+- **Open one.** Paste a token address and choose the pool, the shape, the range and the amount. The review comes with a picture of the range.
+- **Act on it.** Zap Out, reshape, claim fees, set TP/SL and turn automations on or off.
+- **Get notices.** A finished TP/SL brings the realized result, the PnL card and **Open again**, which prepares the same opening for review. You can also set a reminder on a position and get a notice when the free SOL is running low for network fees.
+
+Anything that moves funds shows a review and waits for **Execute**, unless you turn on **Quick mode** in the bot settings.
+
+<!-- telegram-demo:start -->
+<p align="center"><a href="https://github.com/lucasduarte/binpilot-public/releases/download/v1.3.0/binpilot-telegram-en.mp4"><img src="docs/media/en-telegram.webp" alt="Telegram chat with the BinPilot bot showing one position with its result, range and buttons" width="100%"></a><br><sub>Click to get the video of the bot at work, 75 seconds, no sound. The chat was recreated with the bot's own messages and made-up data.</sub></p>
+<!-- telegram-demo:end -->
+
 Notifications can contain wallet and operation details. Verify each destination. Keep wallet files, passwords, API tokens and raw logs out of chats and issue reports.
 
 ## Dashboard guide
 
 | Page | What to do there |
 | --- | --- |
-| [Dashboard](http://127.0.0.1:3000/) | View capital, range, bins, fees and PnL. Manage positions and create individual or consolidated cards. |
-| [Scanner](http://127.0.0.1:3000/scanner) | Search by token and filter by liquidity, volume, fees/TVL, bin step, concentration and bundles. |
+| [Dashboard](http://127.0.0.1:3000/) | View capital, range, bins, fees and PnL. Each card shows the break-even price, the result at each price and the pool liquidity behind your bins, with the range in market cap, dollars or SOL. |
+| [Scanner](http://127.0.0.1:3000/scanner) | Search by token and filter by liquidity, volume, fees/TVL, bin step, concentration and bundles. Compare 2 to 4 pools side by side. |
 | [Simulator](http://127.0.0.1:3000/simulator) | Compare strategies using available data. Results are estimates. |
-| [Performance](http://127.0.0.1:3000/performance) | Review realized results, the calendar and closed positions. |
-| [Wallets](http://127.0.0.1:3000/wallets) and [Smart](http://127.0.0.1:3000/smart) | Track public addresses and movements. Copying creates a separate position with its own costs. |
+| [Performance](http://127.0.0.1:3000/performance) | Review realized results, the calendar and closed positions. Open one to see its range, entry, exit and rebalances over the candles. |
+| [Wallets](http://127.0.0.1:3000/wallets) and [Smart](http://127.0.0.1:3000/smart) | Track public addresses and movements. Up to 3 saved wallets can also appear on the Dashboard and in Telegram, always read only. Copying creates a separate position with its own costs. |
 | [Alerts](http://127.0.0.1:3000/alerts) | Review notices and monitored conditions. |
 | [History](http://127.0.0.1:3000/history) | Inspect transaction stages, signatures, failures and pending operations. |
 | [Services](http://127.0.0.1:3000/services) | Check the engine and vault. Pause, resume or disable rules. |
@@ -172,10 +185,11 @@ Notifications can contain wallet and operation details. Verify each destination.
 
 1. **Check the pool.** Verify the token mints, quote asset, fees, liquidity and transfer restrictions.
 2. **Choose a distribution.** Spot, Curve, Bid-Ask and mixed presets spread liquidity differently. Bin step determines price spacing. Check the effective range after rounding.
-3. **Set capital and range.** Verify the funded side for a single-sided deposit. An out-of-range position may earn no trading fees. Reserve SOL for network and account costs. A range requiring new bin arrays may need to be narrower.
-4. **Submit and monitor.** Quick actions can start immediately. One operation can involve several transactions. Check progress and signatures in History.
-5. **Reshape if needed.** Reshape redistributes liquidity inside the existing range. Fast reshape uses the saved preset. Block mode can execute in separate stages and applies the distribution within each block.
-6. **Verify the exit.** Closing a position and converting tokens are separate outcomes. Zap Out attempts to combine withdrawal and swap when possible. If it runs in stages, check both the close and the final balance before retrying a sale in any app.
+3. **Set capital and range.** The 1h, 4h, 24h and 7d buttons fill the range with the lowest and highest price of that period. Verify the funded side for a single-sided deposit. **SOL only, range on both sides** deposits SOL below the price and leaves the bins above it empty, so a later reshape can spread the tokens you bought up to the top of the range. An out-of-range position may earn no trading fees. Reserve SOL for network and account costs. A range requiring new bin arrays may need to be narrower.
+4. **Check the outcome.** Before the review, **Result by price** shows what the position would be worth at each token price, without future fees. The worst case is the result with the price at the bottom of the range.
+5. **Submit and monitor.** Quick actions can start immediately. One operation can involve several transactions. Check progress and signatures in History.
+6. **Reshape if needed.** Reshape redistributes liquidity inside the existing range. Fast reshape uses the saved preset. Block mode can execute in separate stages and applies the distribution within each block.
+7. **Verify the exit.** Closing a position and converting tokens are separate outcomes. Zap Out attempts to combine withdrawal and swap when possible. If it runs in stages, check both the close and the final balance before retrying a sale in any app.
 
 Each SOL position shows its result in dollars and in SOL. The two can have opposite signs because the dollar result uses the price on the day of each deposit and withdrawal. Choose **SOL** or **USD** on a card to set how that position counts in the summary.
 
@@ -185,9 +199,9 @@ PnL depends on the selected unit, prices, deposits, withdrawals and reconciled e
 
 The engine needs power, connectivity, provider capacity and signing access. A saved rule can remain pending while the vault is locked. A price can move past the trigger between checks. After a restart, verify the vault and each rule in **Services**.
 
-- **Take profit and stop loss** use position PnL in the rule's currency. Verify the percentage, exit action and unit. SOL and USD targets may trigger at different times.
+- **Take profit and stop loss** use position PnL in the rule's currency. Verify the percentage, exit action and unit. SOL and USD targets may trigger at different times. You get a notice when a rule cannot read its position. An exit the network refuses is built again with fresh data, and it can still fail.
 - **Range tracking** can move an eligible position while waiting for entry. Check the trigger distance and costs per move.
-- **Auto Grid and dual Auto Grid** can reshape or reposition liquidity. Check thresholds, cooldowns and behavior on each side before enabling them.
+- **Auto Grid and dual Auto Grid** can reshape or reposition liquidity. Check thresholds, cooldowns and behavior on each side before enabling them. **Room above the price** keeps empty bins above the current price every time the range is rebuilt.
 - **Claims, reinvestment and sweeps** can move assets. Automatic sweeping starts disabled and may sell eligible wallet balances from outside a position. Review the **Do not sell** list.
 - **Pause and cancel** can stop future stages. Already submitted transactions may still confirm. Check completed stages before resuming a partial operation.
 

@@ -93,7 +93,11 @@ export function createBotWrite(bot: BotContext) {
             // The preview is what the owner confirms: never sent from a
             // ⚡ tap, whatever the callback data says.
             command.name !== "rebalancear" &&
-            command.name !== "fecharvender";
+            command.name !== "fecharvender" &&
+            // What leaves the position, or where its range goes, is read
+            // in the review: never sent from a ⚡ tap either.
+            command.name !== "retirar" &&
+            command.name !== "mover";
     const fast =
       command.name !== "tpsl" &&
       drawnFast &&
@@ -159,6 +163,9 @@ export function createBotWrite(bot: BotContext) {
             follow: command.follow,
             ...(command.tpsl ? { tpsl: true } : {}),
             ...(command.feesAbove ? { feesAbove: true } : {}),
+            ...(command.abovePercent
+              ? { abovePercent: command.abovePercent }
+              : {}),
           },
         });
       return true;

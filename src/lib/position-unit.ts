@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { pnlDecomposition, totalApr } from "./position-performance";
 import { quoteOfPool, type Quote } from "./quote";
-import type { Position } from "./types";
+import type { ClosedPositionPnl, Position } from "./types";
 
 /** "Conta em SOL | USD": the unit the owner counts each position in,
  * per wallet and position, saved in the records store
@@ -119,6 +119,36 @@ export function resultPnl(position: Position): Position["pnl"] {
   };
 }
 
+/** resultPnl of a closed position: its dollars are the real ones, each
+ * deposit and withdrawal at the price of its day, never its SOL result at the
+ * price of the close (a close down in SOL can be up in dollars). One with a
+ * SOL result and no real dollars has no dollar figure. */
+export function closedResultPnl<
+  T extends Pick<
+    ClosedPositionPnl,
+    | "quote"
+    | "sol"
+    | "usd"
+    | "usdPercent"
+    | "usdHistorical"
+    | "usdHistoricalPercent"
+    | "entry"
+  >,
+>(pnl: T): T {
+  if (
+    pnl.quote === "USDC" ||
+    pnl.entry?.status === "applied" ||
+    // No SOL result: the dollars read are the real ones already.
+    !known(pnl.sol)
+  )
+    return pnl;
+  return {
+    ...pnl,
+    usd: pnl.usdHistorical,
+    usdPercent: pnl.usdHistoricalPercent,
+  };
+}
+
 /** The sum of the open positions' results in dollars (resultPnl), over those
  * that have one; undefined when none has. */
 export function dollarResultSum(positions: readonly Position[]) {
@@ -210,7 +240,12 @@ function inSol(position: Position): Position {
   const sol = (usd: number | undefined) =>
     known(usd) ? usd / price : undefined;
   const { pnl, accounting, performance: perf } = position;
-  const { feeApr, decomposition: split, totalEarned24h: day } = perf ?? {};
+  const {
+    feeApr,
+    decomposition: split,
+    totalEarned24h: day,
+    feeEarned24h: farmed,
+  } = perf ?? {};
   return {
     ...position,
     quote: "SOL",
@@ -258,6 +293,15 @@ function inSol(position: Position): Position {
                     ...day,
                     sol: day.usd,
                     gainSol: sol(day.gainUsd),
+                  },
+                }
+              : {}),
+            ...(farmed
+              ? {
+                  feeEarned24h: {
+                    ...farmed,
+                    sol: farmed.usd,
+                    incomeSol: sol(farmed.incomeUsd),
                   },
                 }
               : {}),

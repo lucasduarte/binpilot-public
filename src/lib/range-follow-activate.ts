@@ -50,6 +50,7 @@ import {
   autoGridActivationFirstMove,
   autoGridActivationLines,
   autoGridActivationSettings,
+  autoGridActivationEmptyAbove,
   autoGridActivationSide,
   autoGridActivationWorld,
   AUTO_GRID_ACTIVATION_PREVIEW_MAX_AGE_MS,
@@ -92,6 +93,7 @@ import {
   followTraceFields,
   holdsTokenX,
 } from "./range-follow-policy";
+import { headroomPercent, ruleHeadroom } from "./headroom";
 import { hasTransferFeeSetting } from "./token-transfer-tax";
 import { reshapeEpisodeOpen } from "./reshape-episode-view";
 import {
@@ -686,6 +688,8 @@ export async function previewAutoGridActivation(
     amountY: s.amountY,
     replacesFollower: !!before && !before.grid && !before.endedAt,
   };
+  const emptyAbove = autoGridActivationEmptyAbove(s, holdsTokenX(s.amountX));
+  if (emptyAbove) facts.emptyAbove = emptyAbove;
   return {
     ...facts,
     position,
@@ -972,7 +976,12 @@ export async function armOpeningFollower(op: Operation, grant: string) {
         ? { outMinutes: trigger.outMinutes }
         : {}),
     width: opened.maxBin - opened.minBin + 1,
-    gap: trigger.gap ?? openedAt - opened.maxBin,
+    // A grid with room above the price (headroom.ts) keeps the bins it was
+    // opened with above it; its triggers above the top stay the ones of a
+    // top one bin under the price.
+    ...(grid && headroomPercent(grid)
+      ? { gap: 1, headroom: opened.maxBin - openedAt }
+      : { gap: trigger.gap ?? openedAt - opened.maxBin }),
     anchor: openedAt,
     minBin: opened.minBin,
     maxBin: opened.maxBin,
@@ -1137,7 +1146,10 @@ export async function armOnEndedOpening(
     baseline = armedBaseline(
       chain,
       op.input.followTrigger?.gap ??
-        viewBin(rule, Number(op.details.activeId)) - planned.maxBin,
+        // A grid with room above starts around the price: its own gap is one.
+        (ruleHeadroom(rule)
+          ? 1
+          : viewBin(rule, Number(op.details.activeId)) - planned.maxBin),
       ruleQuote(rule),
     );
   } catch (error) {
@@ -1185,6 +1197,18 @@ export async function armOnEndedOpening(
   const armed = await update(rule, {
     state: "watching",
     ...baseline,
+    // Room above the price (headroom.ts): the reviewed one, counted from the
+    // price of the opening and not from the price of now (a fall since would
+    // widen it, a rise would lose it), up to the top that landed.
+    ...(ruleHeadroom(rule)
+      ? {
+          headroom:
+            Math.max(
+              0,
+              baseline.maxBin - viewBin(rule, Number(op.details.activeId)),
+            ) || undefined,
+        }
+      : {}),
     // Auto Grid: the book and the first cycle start on what landed.
     ...(rule.grid
       ? {

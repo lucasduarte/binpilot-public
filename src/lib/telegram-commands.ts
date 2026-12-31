@@ -54,6 +54,12 @@ export type TelegramCommand =
       };
       /** "Taxas ao sair por cima" armed with the opening (menu toggle). */
       feesAbove?: boolean;
+      /** Room above the price in percent (menu toggle; headroom.ts). */
+      abovePercent?: number;
+      /** An Auto Grid opening ("Abrir no Telegram" of the
+       * Classificação): its settings as the link asked (the width is capped
+       * by the pool's bin step when planned). `strategy` and `follow` are
+       * then the grid's own (Bid-Ask, follower on). */
       grid?: AutoGridSettings;
       notRecommended?: true;
       legacyAcumula?: true;
@@ -126,6 +132,11 @@ export type TelegramCommand =
         givebackPercent: number;
         minLockPercent?: number;
       } | null;
+      /** The TP/SL screen's exits by time: out of the range for N minutes
+       * and the position's maximum age, each its numbers or null for off;
+       * absent (typed command) = keep what the rule has. */
+      outOfRange?: { minutes: number; downsideOnly: boolean } | null;
+      maxAgeHours?: number | null;
       /** The TP/SL screen asked and the owner confirmed a stop loss at or
        * under the exit cost. */
       stopBelowCostConfirmed?: boolean;
@@ -145,6 +156,15 @@ export type TelegramCommand =
    * button): a review with the preview, then the rule ends, the pool closes
    * and the token is sold. */
   | { name: "fecharvender"; position: PositionRef }
+  /** "➖ Tirar metade" of a card's "⚙️ Mais", or `/retirar <n> [%]`: that
+   * part of the position's liquidity goes to the wallet (nothing is sold)
+   * and the position stays open with the rest. Always a review. */
+  | { name: "retirar"; position: PositionRef; percent: number }
+  /** "↕️ Mover faixa" of a card's "⚙️ Mais", or `/mover <n>`: the owner's
+   * manual move of a position the price left above (it holds only the
+   * quote) to right under the price now, the same position and width.
+   * Always a review. */
+  | { name: "mover"; position: PositionRef }
   /** Claim fees/rewards; `sell`: and sell the collected tokens for SOL. */
   | { name: "coletar"; position: PositionRef; sell: boolean };
 export type WriteCommand = Extract<
@@ -160,6 +180,8 @@ export type WriteCommand = Extract<
       | "zapout"
       | "rebalancear"
       | "fecharvender"
+      | "retirar"
+      | "mover"
       | "coletar";
   }
 >;
@@ -177,6 +199,8 @@ export const WRITE_COMMANDS = new Set([
   "zapout",
   "rebalancear",
   "fecharvender",
+  "retirar",
+  "mover",
   "coletar",
 ]);
 export const isWriteCommand = (
@@ -205,6 +229,10 @@ export const usage = {
     "/rebalancear <n> — rebalancear agora um Auto Grid (mostra a prévia antes)",
   fecharvender:
     "/fecharvender <n> — Auto Grid: encerrar a regra, fechar a pool e vender o token (mostra a prévia antes)",
+  retirar:
+    "/retirar <n> [%] — tirar parte da liquidez para a carteira, sem vender e sem fechar (padrão 50; mostra a revisão antes)",
+  mover:
+    "/mover <n> — mover a faixa para logo abaixo do preço (posição que ficou só em SOL; mostra a revisão antes)",
   coletar: "/coletar <n> [manter] — coletar taxas e vender para SOL",
   panico: "/panico — pausa as automações",
   ajustes: "/ajustes — tolerância de preço, padrões e avisos",
@@ -217,16 +245,16 @@ export const usage = {
 /** Bot API setMyCommands list (names: a-z, 0-9, _): the ones the owner
  * needs at hand. The others work when typed, and /ajuda lists them. */
 export const BOT_COMMANDS = [
-  { command: "menu", description: "Menu com botões" },
-  { command: "pools", description: "Posições com faixa e regras" },
-  { command: "abrir", description: "Abrir posição (Zap In em SOL)" },
+  { command: "menu", description: "Suas posições e o menu" },
+  { command: "pools", description: "O mesmo que /menu" },
+  { command: "abrir", description: "Abrir uma posição em SOL" },
   {
     command: "desempenho",
-    description: "PnL das fechadas em 90 dias",
+    description: "Resultado das fechadas em 90 dias",
   },
-  { command: "ajustes", description: "Tolerância de preço, padrões e avisos" },
-  { command: "panico", description: "Pausar automações" },
-  { command: "ajuda", description: "Lista de comandos" },
+  { command: "ajustes", description: "Tolerância, TP/SL e avisos" },
+  { command: "panico", description: "Pausar as automações" },
+  { command: "ajuda", description: "Ajuda e comandos" },
 ];
 const ALIASES: Record<string, TelegramCommand["name"]> = {
   start: "start",
@@ -247,6 +275,9 @@ const ALIASES: Record<string, TelegramCommand["name"]> = {
   rebalancear: "rebalancear",
   fecharvender: "fecharvender",
   fecharevender: "fecharvender",
+  retirar: "retirar",
+  tirar: "retirar",
+  mover: "mover",
   coletar: "coletar",
   panico: "panico",
   pânico: "panico",
@@ -323,12 +354,22 @@ export function parseSolAmount(token: string | undefined) {
 }
 /** The unit tokens of a typed dollar-world amount (`/abrir <pool> 10 usdc`). */
 const USDC_UNITS = new Set(["usdc", "usd", "us$"]);
-/** US$ as typed ("10", "25,5"), at most 6 decimals (USDC's), greater than 0. */
+/** "2.000" or "2,000" as typed: 2 or 2 thousand dollars, never guessed (the
+ * rule of the Entrada, position-entry.ts). */
+export const usdAmbiguous = (token: string | undefined) =>
+  !!token && /^[1-9]\d{0,2}[.,]\d{3}$/.test(token);
+export const USD_AMBIGUOUS =
+  "Valor ambíguo: pode ser 2 ou 2 mil. Envie sem ponto nem vírgula de milhar, ex.: 2000 ou 2000,50.";
+/** US$ of a plan or a link ("10", "25.5"), at most 6 decimals (USDC's),
+ * greater than 0. What the owner types goes through typedUsdAmount. */
 export function parseUsdAmount(token: string | undefined) {
   if (!token) return undefined;
   const value = token.replace(",", ".");
   return USDC_AMOUNT.test(value) && Number(value) > 0 ? value : undefined;
 }
+/** US$ as typed: refused when it may be thousands. */
+export const typedUsdAmount = (token: string | undefined) =>
+  usdAmbiguous(token) ? undefined : parseUsdAmount(token);
 /** "30", "30%", "+30", "-15", "−15" → absolute percent; "-" → skip. */
 function parsePercent(token: string) {
   const value = token
@@ -377,7 +418,8 @@ export function parseCommand(text: string | undefined): ParseResult | null {
     // An amount that names its unit ("10 usdc", "10 US$") is a dollar-world
     // opening; without the unit it is SOL, as it always was.
     const unit = USDC_UNITS.has(args[2]?.toLowerCase() ?? "");
-    const amountUsd = unit ? parseUsdAmount(args[1]) : undefined;
+    if (unit && usdAmbiguous(args[1])) return fail(USD_AMBIGUOUS);
+    const amountUsd = unit ? typedUsdAmount(args[1]) : undefined;
     const amountSol = unit
       ? amountUsd
         ? "0"
@@ -435,6 +477,22 @@ export function parseCommand(text: string | undefined): ParseResult | null {
     if (args.length !== 1) return usageError(name);
     return { ok: true, command: { name, position } };
   }
+  if (name === "mover") {
+    if (args.length !== 1) return usageError(name);
+    return { ok: true, command: { name, position } };
+  }
+  if (name === "retirar") {
+    // A whole percent from 1 to 99 ("50", "50%"); everything is Encerrar.
+    const typed = args[1]?.replace(/%$/, "");
+    const percent = typed === undefined ? 50 : Number(typed);
+    if (
+      args.length > 2 ||
+      !/^\d{1,2}$/.test(typed ?? "50") ||
+      !(percent >= 1 && percent <= 99)
+    )
+      return usageError(name);
+    return { ok: true, command: { name, position, percent } };
+  }
   if (name === "coletar") {
     const mode = args[1]?.toLowerCase();
     if (args.length > 2 || (mode !== undefined && mode !== "manter"))
@@ -445,7 +503,8 @@ export function parseCommand(text: string | undefined): ParseResult | null {
     // An amount that names its unit ("10 usdc", "10 US$") is a deposit into a
     // dollar-world position; without the unit it is SOL, as it always was.
     if (USDC_UNITS.has(args[2]?.toLowerCase() ?? "")) {
-      const amountUsd = parseUsdAmount(args[1]);
+      if (usdAmbiguous(args[1])) return fail(USD_AMBIGUOUS);
+      const amountUsd = typedUsdAmount(args[1]);
       if (!amountUsd || args.length > 4)
         return { ok: false, error: `Uso: ${usageDollarAdd}` };
       if (args[3] === undefined)

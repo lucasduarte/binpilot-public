@@ -1,4 +1,5 @@
 "use client";
+import type { OpeningRangeMode } from "@/lib/headroom";
 import { removePartRange } from "@/lib/remove-part";
 import {
   FAST_RESHAPE_BLOCKS_KEY,
@@ -204,7 +205,7 @@ export function useOperationBuild({
     minPrice: number;
     maxPrice: number;
   } | null;
-  rangeMode: "both" | "bid" | "ask";
+  rangeMode: OpeningRangeMode;
   removePct: number;
   removePart: "all" | "above" | "below";
   reshapeMode: "full" | "blocks";
@@ -693,15 +694,24 @@ export function useOperationBuild({
           // price, the grid mirrored (grid-mirror.ts). Only the grid there.
           const solFirstGrid =
             !!autoGrid &&
-            rangeMode === "ask" &&
+            (rangeMode === "ask" || rangeMode === "room") &&
             gridSolSide({ mintX: selected.x.mint, mintY: selected.y.mint }) ===
               "x";
+          if (
+            wizard === "open" &&
+            rangeMode === "room" &&
+            !autoGrid &&
+            (range.minBin >= active || range.maxBin <= active)
+          )
+            throw new Error(
+              "O preço saiu da faixa. Atualize o preço e confira a faixa.",
+            );
           const followOpening =
             wizard === "open" &&
             signingModeRef.current === "vault" &&
             followRange &&
             (solFirstGrid ||
-              (rangeMode === "bid" &&
+              ((rangeMode === "bid" || (!!autoGrid && rangeMode === "room")) &&
                 (selected.y.mint === SOL ||
                   // The dollar grid's own follower; a plain dollar
                   // position carries none.
@@ -727,6 +737,11 @@ export function useOperationBuild({
             followRange: followOpening,
             // Its own range, Bid-Ask and follower (execution.ts).
             ...(followOpening && autoGrid ? { autoGrid } : {}),
+            // One token alone in a range that goes past the price; a grid
+            // says it with its own setting (headroom.ts).
+            ...(wizard === "open" && rangeMode === "room" && !followOpening
+              ? { headroom: true, openingMode: undefined }
+              : {}),
             ...(hookSymbols.length ? { acceptHookRisk: true } : {}),
           });
         }

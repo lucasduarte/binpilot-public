@@ -4,6 +4,7 @@ import { uiText, uiLocale } from "@/lib/i18n";
 import { useMemo } from "react";
 import { ArrowSquareOut } from "@phosphor-icons/react";
 import { cardPrice } from "@/lib/card-format";
+import { singleTokenFees } from "@/lib/pool-fee-mode";
 import { compactUsd, shortDuration } from "@/lib/display-format";
 import { poolMarketTokens } from "@/lib/pool-market";
 import {
@@ -110,6 +111,18 @@ export function ScannerPoolDetail({
             <dt>{uiText("Taxa base")}</dt>
             <dd>{uiText(decimal(pool.fee, 4))}%</dd>
           </div>
+          {pool.collectFeeMode !== undefined && (
+            <div>
+              <dt>{uiText("Token da taxa")}</dt>
+              <dd title={uiText(singleTokenFees(pool)?.title)}>
+                {uiText(
+                  singleTokenFees(pool)
+                    ? `só ${pool.y.symbol}`
+                    : `${pool.x.symbol} e ${pool.y.symbol}`,
+                )}
+              </dd>
+            </div>
+          )}
           {pool.dynamicFee !== undefined && (
             <div>
               <dt>{uiText("Taxa dinâmica")}</dt>

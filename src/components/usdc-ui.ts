@@ -105,13 +105,6 @@ export function quoteSigned(quote: Quote, value: number | undefined) {
   return value > 0 && /[1-9]/.test(text) ? `+${text}` : text;
 }
 
-/** Atomic units (a decimal string) of the dollar world's quote to US$ as a
- * number (6 decimals); undefined for anything that is not an integer text. */
-export function usdcAtomicToNumber(atomic: string | undefined) {
-  if (!atomic || !/^-?\d+$/.test(atomic)) return undefined;
-  return Number(atomic) / 1e6;
-}
-
 /** The SOL cost of a network fee / rent / tip with "≈ US$" beside it when the
  * SOL price is known ("0.0123 SOL (≈ $1,85)"); the SOL text alone in the
  * SOL world (`quote` "SOL") or without a price. */
@@ -269,10 +262,6 @@ export function solFeeLines(
     reserve: `Reserva de SOL: sua carteira precisa manter ≥ ${solPt.format(USDC_SOL_RESERVE_SOL)} SOL`,
   };
 }
-
-/** True when a token is SOL (the wizard's "SOL pool" test), kept here so the
- * dollar branches read the same way. */
-export const isSolMint = (mint: string | undefined) => mint === SOL;
 
 // ---- the opening links ----
 

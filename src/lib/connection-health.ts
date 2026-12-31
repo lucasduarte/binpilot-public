@@ -1,4 +1,5 @@
 import { rpc } from "./meteora";
+import { readFailoverStatus } from "./rpc-read-failover";
 import { integrationSettingsStatus } from "./runtime-config";
 import { jupiterPrices, verifiedMarketPrices } from "./jupiter-prices";
 import { SOL } from "./tokens";
@@ -6,7 +7,16 @@ import { observerHealth } from "./transaction-observer";
 
 export interface ConnectionHealth {
   checkedAt: string;
-  rpc: { ok: boolean; host: string; latencyMs: number; slot?: number };
+  rpc: {
+    ok: boolean;
+    host: string;
+    latencyMs: number;
+    slot?: number;
+    /** The primary keeps failing and the state reads are served by a backup
+     * RPC (rpc-read-failover.ts): the slot and the latency above are the
+     * backup's, and sends still go to the primary. */
+    onBackup?: boolean;
+  };
   jupiter: {
     configured: boolean;
     ok: boolean;
@@ -42,6 +52,9 @@ export async function connectionHealth(): Promise<ConnectionHealth> {
             host: settings.rpcHost,
             latencyMs: Math.round(performance.now() - start),
             slot,
+            ...(readFailoverStatus(rpc().rpcEndpoint)
+              ? { onBackup: true }
+              : {}),
           };
         } catch {
           return {

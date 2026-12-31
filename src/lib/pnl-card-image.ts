@@ -2,6 +2,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { PnlMeme } from "./pnl-card-art";
 import type { PnlShareModel } from "./pnl-share-card";
+import type { RangePicture } from "./range-picture";
+import {
+  RANGE_CARD_HEIGHT,
+  RANGE_CARD_WIDTH,
+  renderRangeCard,
+} from "./render-range-card";
 import {
   PNL_CARD_HEIGHT,
   PNL_CARD_WIDTH,
@@ -20,6 +26,10 @@ export type PnlCardRender = (
   meme?: Pick<PnlMeme, "path" | "caption">,
 ) => Promise<{ png: Uint8Array; memeDrawn: boolean }>;
 
+/** The picture of a range (range-picture.ts), on the same canvas and in the
+ * same queue as the cards. */
+export type RangeCardRender = (picture: RangePicture) => Promise<Uint8Array>;
+
 /** The card asks for Orbitron / IBM Plex Mono, which the panel does not
  * ship: the browser draws it in its self-hosted JetBrains Mono. */
 const FONT_FAMILY = "JetBrains Mono Variable";
@@ -35,13 +45,17 @@ const FONT_FILES = ["latin", "latin-ext"].map((subset) =>
 /** Decoded memes kept in memory (~4 MB each). */
 const MEME_CACHE = 3;
 
-export function createPnlCardRenderer(
-  options: {
-    importCanvas?: () => Promise<CanvasModule>;
-    /** Where public/ and node_modules/ are (the engine's working dir). */
-    root?: string;
-  } = {},
-): PnlCardRender {
+type RendererOptions = {
+  importCanvas?: () => Promise<CanvasModule>;
+  /** Where public/ and node_modules/ are (the engine's working dir). */
+  root?: string;
+};
+export const createPnlCardRenderer = (options?: RendererOptions) =>
+  createCardRenderers(options).pnl;
+export function createCardRenderers(options: RendererOptions = {}): {
+  pnl: PnlCardRender;
+  range: RangeCardRender;
+} {
   const root = options.root ?? /* turbopackIgnore: true */ process.cwd();
   const importCanvas =
     options.importCanvas ?? (() => import("@napi-rs/canvas"));
@@ -87,7 +101,14 @@ export function createPnlCardRenderer(
     queue = run.catch(() => undefined);
     return run;
   };
-  return (model, unit, meme) =>
+  const range: RangeCardRender = (picture) =>
+    serial(async () => {
+      const canvas = await canvasModule();
+      const target = canvas.createCanvas(RANGE_CARD_WIDTH, RANGE_CARD_HEIGHT);
+      renderRangeCard(target, picture);
+      return target.encode("png");
+    });
+  const pnl: PnlCardRender = (model, unit, meme) =>
     serial(async () => {
       const canvas = await canvasModule();
       // A meme that fails to load never blocks the card (like the panel).
@@ -104,4 +125,5 @@ export function createPnlCardRenderer(
       );
       return { png: await target.encode("png"), memeDrawn: !!image };
     });
+  return { pnl, range };
 }

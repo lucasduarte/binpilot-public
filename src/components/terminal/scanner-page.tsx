@@ -7,6 +7,7 @@ import type { TokenSentiment } from "@/lib/token-sentiment";
 import { SENTIMENT_SOURCE_ENDED } from "@/lib/sentiment-source";
 import type { Dispatch, SetStateAction } from "react";
 import type { TerminalTab } from "@/lib/terminal-routes";
+import type { ReadState } from "@/lib/data-age";
 import type { ScannerTab } from "@/lib/scanner-categories";
 
 /** Scanner: the pool table and the tokens' sentiment. */
@@ -18,6 +19,8 @@ export function ScannerPage({
   openWizard,
   poolList,
   poolsLoading,
+  poolsMoreError,
+  poolsRead,
   query,
   scannerAutoRefresh,
   scannerFilters,
@@ -32,7 +35,7 @@ export function ScannerPage({
   toggleScannerWatch,
   searchError,
   sentimentReports,
-  setPoolRefresh,
+  refreshPools,
   setQuery,
   setScannerAutoRefresh,
   setScannerFilters,
@@ -61,6 +64,8 @@ export function ScannerPage({
   ) => boolean;
   poolList: Pool[];
   poolsLoading: boolean;
+  poolsMoreError: string;
+  poolsRead: ReadState;
   query: string;
   scannerAutoRefresh: boolean;
   scannerFilters: string;
@@ -75,7 +80,8 @@ export function ScannerPage({
   toggleScannerWatch: (mint: string) => void;
   searchError: string;
   sentimentReports: TokenSentiment[];
-  setPoolRefresh: Dispatch<SetStateAction<number>>;
+  /** The owner's "Atualizar": reads again and says how it went. */
+  refreshPools: () => void;
   setQuery: Dispatch<SetStateAction<string>>;
   setScannerAutoRefresh: Dispatch<SetStateAction<boolean>>;
   setScannerFilters: (json: string) => void;
@@ -112,6 +118,8 @@ export function ScannerPage({
           hidden={scannerHidden}
           hiddenOmitted={scannerHiddenOmitted}
           loading={poolsLoading}
+          read={poolsRead}
+          moreError={poolsMoreError}
           error={searchError}
           query={query}
           sort={sort}
@@ -119,7 +127,7 @@ export function ScannerPage({
           autoRefresh={scannerAutoRefresh}
           onQuery={setQuery}
           onSort={setSort}
-          onRefresh={() => setPoolRefresh((value) => value + 1)}
+          onRefresh={refreshPools}
           onAutoRefresh={setScannerAutoRefresh}
           onOpen={(pool) => {
             openWizard("open", pool);

@@ -25,6 +25,7 @@ import { assertRebalanceLiquidity } from "./dlmm-minimum-liquidity";
 import { reshapeInstructions } from "./reshape-instructions";
 import { assertSupportedMint } from "./position-reshape";
 import { PriceMovedDuringBuild } from "./follow-rebalance";
+import { blockShrinkMode } from "./headroom";
 import {
   RESHAPE_BLOCK_MAX_BINS,
   reshapeBlockCrossed,
@@ -46,6 +47,17 @@ export class BlockRangeShrunk extends BlockShortfall {
   constructor(message: string) {
     super(message);
     this.name = "BlockRangeShrunk";
+  }
+}
+/** A rebuild with room above the price (headroom.ts): the price crossed the
+ * outer bins this block adds to the position. Left out as any crossed bin,
+ * they would not exist at all: the position would end narrower than the plan
+ * and the next block could ask for more bins than one transaction adds.
+ * Nothing built; the episode plans again, at the price of now. */
+export class BlockEdgeCrossed extends BlockShortfall {
+  constructor(message: string) {
+    super(message);
+    this.name = "BlockEdgeCrossed";
   }
 }
 /** The price crossed every bin the block had to move: nothing to send for it
@@ -85,6 +97,10 @@ export type BlockInput = {
    * and the position shrinks at its edges (the follower's move claims them
    * too: bins holding fees could not leave). */
   rebuild: boolean;
+  /** A rebuild of a grid with room above the price (headroom.ts): this edge
+   * of the position is born empty and is kept as it is; only the other one
+   * shrinks. */
+  emptyEdge?: "top" | "bottom";
   /** This block may take, of that token, all the episode has in the wallet
    * and no more, its slice of the target scaled down (the last block of the
    * plan to take it, or one the plan capped); otherwise a block short of
@@ -196,6 +212,18 @@ export async function buildReshapeBlock(
     : undefined;
   const removes = input.remove ? without(input.remove, crossed) : [];
   const adds = input.add ? without(input.add, crossed) : [];
+  if (
+    input.add &&
+    ((input.emptyEdge === "top" &&
+      input.add.maxBin > range.maxBin &&
+      !adds.some((part) => part.maxBin === input.add!.maxBin)) ||
+      (input.emptyEdge === "bottom" &&
+        input.add.minBin < range.minBin &&
+        !adds.some((part) => part.minBin === input.add!.minBin)))
+  )
+    throw new BlockEdgeCrossed(
+      "O preço passou pelos bins que este bloco ia criar na ponta da faixa. Nada foi enviado; planejo de novo no preço de agora.",
+    );
   if (!removes.length && !adds.length)
     throw new BlockNothing(
       "O preço passou por todos os bins deste bloco: ele fica como a pool deixou.",
@@ -374,7 +402,7 @@ export async function buildReshapeBlock(
       maxDepositX: result.actualAmountXDeposited,
       maxDepositY: result.actualAmountYDeposited,
       shouldClaimFee: claim,
-      shrinkMode: input.rebuild ? 0 : 3,
+      shrinkMode: blockShrinkMode(input),
     },
   );
   // Wrapped SOL the block takes: only what the wallet's wrapped account
@@ -444,6 +472,8 @@ export async function buildReshapeBlock(
         lo = Math.min(lo, bin);
         hi = Math.max(hi, bin);
       }
+    if (input.emptyEdge === "top") hi = Math.max(hi, range.maxBin);
+    if (input.emptyEdge === "bottom") lo = Math.min(lo, range.minBin);
     if (Number.isFinite(lo) && Number.isFinite(hi))
       rangeAfter = { minBin: lo, maxBin: hi };
   }

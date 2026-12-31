@@ -16,6 +16,7 @@ import {
   type NoticeHistoryEntry,
 } from "./notification-history";
 import { tokenMetadata, type TokenMetadata } from "./token-images";
+import { shortDuration } from "./display-format";
 import {
   formatLocalStamp,
   formatSignedPercent,
@@ -36,7 +37,16 @@ import {
   telegramNotifyContext,
   type TelegramNotifyContext,
 } from "./telegram-store";
+import { noticeMutable, noticeRings } from "./notice-sound";
+import {
+  createNoticeSlots,
+  moveSlot,
+  rewritable as slotRewritable,
+  slotPlan,
+  type NoticeSlot,
+} from "./notice-slots";
 import type { InlineButton } from "./telegram-api";
+import type { RangeAt } from "./telegram-format-range";
 import type { Operation } from "./types";
 import { isMintPrefixSymbol } from "./tokens";
 import { usdText } from "./portfolio-usd-totals";
@@ -61,6 +71,10 @@ export type NotificationType =
   /** A position open for longer than the hours the owner picked
    * (hold-time-alert.ts), once per position and setting. */
   | "hold-time"
+  /** The wallet's SOL almost out for the fees of what is automatic
+   * (sol-fuel-alert.ts), once per shortage. In no group the owner can
+   * silence: without it no exit goes out either. */
+  | "sol-low"
   /** The 24 h volume of a position's pool under the owner's floor for the
    * hours he set (volume-alert.ts), once per episode. */
   | "volume-drop"
@@ -139,13 +153,31 @@ export interface NotificationEvent {
   level?: "info" | "warning" | "error";
   /** Cooldown subject; defaults to the position, the pool or "global". */
   subject?: string;
-  /** A SHORT Telegram notice (the Auto Grid's and the Auto Grid dual's
-   * rebalances and moves): one line `${emoji} PAIR${text}` (text after the
-   * pair: " rebalanceou para baixo · preço …" or ": abaixo do piso, …"),
-   * then the position and the Solscan link on one line. No title, no
-   * details (the bins, the cycle and the reference are in the panel and the
-   * position card). Other channels keep `title` and `details`. */
+  /** The words of the Telegram notice, in place of `title`: one line
+   * `${emoji} PAIR · ${text}` ("rebalanceou para baixo · preço …"; a text
+   * that starts with ":" or a space reads the same). With it, `details` stay
+   * out of Telegram (the bins, the cycle and the reference are in the panel
+   * and the position card): what is worth reading there is `brief` and
+   * `fold`. Other channels keep `title` and `details`. */
   headline?: { emoji: string; text: string };
+  /** Telegram only: the lines right under the headline, always in sight (what
+   * the owner needs without opening anything). */
+  brief?: string[];
+  /** Telegram only: what the folded part holds, in place of `details` (which
+   * the other channels keep). Empty: nothing folded. */
+  fold?: string[];
+  /** Telegram only: the range as it is now (real bins), said at the end of
+   * `brief` in the token's market cap (US$ in a dollar pool). */
+  rangeNow?: RangeAt;
+  /** A step of a movement of the position (its start, a retry the bot makes
+   * by itself) or its end: on Telegram they are one message, rewritten
+   * (notice-slots.ts), unless the notice rings. */
+  move?: "step" | "end";
+  /** Telegram without sound whatever its level: the bot goes on by itself
+   * and there is nothing to do (notice-sound.ts). */
+  quiet?: true;
+  /** Legacy flag of a notice built by an older version (the old Acumula): read
+   * as `autoGrid`, never written any more. */
   accumulate?: true;
   /** The notice is about an Auto Grid position (Telegram buttons only): it
    * refuses Zap Out and Reshape (auto-grid-guard.ts), so the notice carries
@@ -203,11 +235,13 @@ export const NOTIFICATION_COOLDOWN_MS: Record<NotificationType, number> = {
   "pnl-alert": 60 * MINUTE,
   // Once per position and setting already (hold-time-alert.ts).
   "hold-time": 60 * MINUTE,
+  // Once per shortage already, under a subject of its own (sol-fuel-alert.ts).
+  "sol-low": 0,
   // Once per episode already (a new one needs a recovery and hours under
   // the floor again): this only backs it up.
   "volume-drop": 60 * MINUTE,
-  // Repeated every 6 h by its own monitor (range-alerts.ts): a little under
-  // it, so the reminder itself is never swallowed.
+  // Repeated once a day by its own monitor (range-alerts.ts). This only
+  // spaces the runs of a price that keeps crossing the bottom of the range.
   "accumulate-below": 350 * MINUTE,
   "follow-moved": 0,
   "follow-failed": 10 * MINUTE,
@@ -255,6 +289,7 @@ export const NOTIFICATION_COOLDOWN_MS: Record<NotificationType, number> = {
   "split-ladder": 0,
   // One per result (the subject carries the version and its time).
   "engine-updated": 0,
+  // The updater keeps its own count of what was told (once a week).
   test: 0,
 };
 /** An identical notice (same fingerprint) is never repeated inside this window. */
@@ -267,7 +302,7 @@ export const NOTIFICATION_RETRY_MS = 5 * MINUTE;
 /** One-shot protective notices: told once (cooldown 0, a subject of their
  * own) about something that does not repeat by itself (an automation left
  * paused, a follower stopped, the global pause, a TP/SL done, an automation
- * that armed itself). Each one is written to the outbox before it is sent
+ * that armed itself, the wallet running out of SOL). Each one is written to the outbox before it is sent
  * and removed once a channel delivered it: an outage longer than the retry
  * window, or a restart in the middle of it, never loses it. */
 const OUTBOX_TYPES = new Set<NotificationType>([
@@ -276,6 +311,7 @@ const OUTBOX_TYPES = new Set<NotificationType>([
   "kill-switch",
   "exit-completed",
   "automation-armed",
+  "sol-low",
 ]);
 export const NOTIFICATION_OUTBOX_KIND = "notification-outbox";
 /** At most this many notices wait in the outbox; past it the oldest go. */
@@ -395,6 +431,8 @@ export type NotifierDependencies = {
   network: () => string;
   /** Best-effort pair name for a pool the monitors did not name. */
   pairName?: (pool: string, wallet?: string) => Promise<string | undefined>;
+  /** `rangeNow` of a notice in words ("$41.8M – $45.9M"). */
+  rangeText?: (range: RangeAt) => Promise<string | undefined>;
   /** The paired bot owner (silenced types/positions, button refs). */
   telegram?: () => Promise<TelegramNotifyContext | undefined>;
   /** Bot commands enabled: only then do notification buttons work. */
@@ -482,9 +520,10 @@ const escapeHtml = (value: string) =>
 const TYPE_EMOJI: Partial<Record<NotificationType, string>> = {
   "range-exit": "🔴",
   "range-enter": "🟢",
-  "accumulate-below": "🧩",
+  "accumulate-below": "🔴",
   "pnl-alert": "📊",
   "hold-time": "⏰",
+  "sol-low": "⛽",
   "volume-drop": "📉",
   "follow-moved": "📈",
   "follow-stopped": "📈",
@@ -512,6 +551,46 @@ export const pairStyle = (name: string) =>
 const accountLink = (address: string) =>
   `<a href="https://solscan.io/account/${encodeURIComponent(address)}">${escapeHtml(short(address))}</a>`;
 export const TELEGRAM_NOTIFICATION_LIMIT = 3500;
+/** A title without the pair its sender put first ("ALFA/SOL: um bloco não
+ * entrou"), when the notice already opens with it. */
+const withoutPair = (title: string, name: string) => {
+  for (const written of [pairStyle(name), name]) {
+    if (title.startsWith(`${written}:`))
+      return title.slice(written.length + 1).trimStart();
+    // "Redistribuir ALFA-SOL: parou no meio dos blocos".
+    if (title.includes(` ${written}:`))
+      return title.replace(` ${written}:`, ":");
+  }
+  return title;
+};
+/** A notice of the outbox that leaves this long after it was first
+ * attempted says when it is from. */
+export const NOTICE_LATE_MS = 2 * 60_000;
+/** "⏱ Este aviso é de 30/12 14:32: só foi entregue agora, 18 min depois."
+ * A protective notice kept through an outage (NOTIFICATION_OUTBOX_KIND) is
+ * about what happened then, not about now. `final`: the one extra send of
+ * a notice whose earlier sends may have arrived, which is not said to be
+ * the first. Undefined for a notice sent in its own time. */
+export function lateNoticeLine(
+  firstAt: number | undefined,
+  now: number,
+  final = false,
+) {
+  if (firstAt === undefined || !(now - firstAt >= NOTICE_LATE_MS))
+    return undefined;
+  const stamp = formatLocalStamp(firstAt);
+  return final
+    ? `⏱ Este aviso é de ${stamp}: reenviado porque a entrega anterior não foi confirmada.`
+    : `⏱ Este aviso é de ${stamp}: só foi entregue agora, ${shortDuration(now - firstAt)} depois.`;
+}
+/** Telegram only (parse_mode HTML, everything escaped). The pair comes first,
+ * to be read on a locked screen:
+ *   🔴 <b>PAIR/SOL</b> · abaixo da faixa há 2 dias
+ *   Volta a render se subir 3.3%                        (brief)
+ *   <blockquote expandable>details (or fold)
+ *   📍 position link · 🔗 Ver no Solscan</blockquote>
+ * Telegram shows the first three lines of a folded quote and opens the rest
+ * on a tap. Without anything to fold, the links are a line of their own. */
 export function formatTelegramNotification(
   event: NotificationEvent,
   network: string,
@@ -521,51 +600,51 @@ export function formatTelegramNotification(
     pair ||
     event.pair ||
     (event.pool ? poolNames().get(event.pool) : undefined);
-  const identity = [
-    name
-      ? `🪙 <b>${escapeHtml(pairStyle(name))}</b>`
-      : event.pool
-        ? `🪙 ${accountLink(event.pool)}`
-        : "",
+  const who = name
+    ? `<b>${escapeHtml(pairStyle(name))}</b>`
+    : event.pool
+      ? accountLink(event.pool)
+      : "";
+  const said = event.headline
+    ? event.headline.text.replace(/^[:·\s]+/, "")
+    : name
+      ? withoutPair(event.title, name)
+      : event.title;
+  const emoji = escapeHtml(event.headline?.emoji ?? notificationEmoji(event));
+  const first = who
+    ? `${emoji} ${who} · ${escapeHtml(said)}`
+    : `<b>${emoji} ${escapeHtml(said)}</b>`;
+  const links = [
     event.position ? `📍 ${accountLink(event.position)}` : "",
-  ].filter(Boolean);
-  const build = (details: string[]) =>
+    event.signature
+      ? `🔗 <a href="${escapeHtml(solscanUrl(event.signature, network))}">Ver no Solscan</a>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const brief = (event.brief || []).filter(Boolean).map(escapeHtml);
+  const build = (folded: string[]) =>
     [
-      `<b>${notificationEmoji(event)} ${escapeHtml(event.title)}</b>`,
-      ...(identity.length ? [identity.join(" · ")] : []),
-      ...(details.length
-        ? [`<blockquote>${details.map(escapeHtml).join("\n")}</blockquote>`]
-        : []),
-      ...(event.signature
+      first,
+      ...brief,
+      ...(folded.length
         ? [
-            `🔗 <a href="${escapeHtml(solscanUrl(event.signature, network))}">Ver no Solscan</a>`,
+            `<blockquote expandable>${[...folded.map(escapeHtml), links]
+              .filter(Boolean)
+              .join("\n")}</blockquote>`,
           ]
-        : []),
+        : links
+          ? [links]
+          : []),
     ].join("\n");
-  if (event.headline) {
-    const who = name
-      ? `<b>${escapeHtml(pairStyle(name))}</b>`
-      : event.pool
-        ? accountLink(event.pool)
-        : "";
-    const text = event.headline.text;
-    const tail = [
-      event.position ? `📍 ${accountLink(event.position)}` : "",
-      event.signature
-        ? `🔗 <a href="${escapeHtml(solscanUrl(event.signature, network))}">Ver no Solscan</a>`
-        : "",
-    ].filter(Boolean);
-    return [
-      `${escapeHtml(event.headline.emoji)} ${who}${who && !text.startsWith(":") && !text.startsWith(" ") ? " " : ""}${escapeHtml(who ? text : text.replace(/^[:\s]+/, ""))}`,
-      ...(tail.length ? [tail.join(" · ")] : []),
-    ].join("\n");
-  }
   // Drop trailing details (never cut inside a tag) to stay under the limit.
-  const details = (event.details || []).filter(Boolean);
-  let text = build(details);
-  while (text.length > TELEGRAM_NOTIFICATION_LIMIT && details.length) {
-    details.pop();
-    text = build(details);
+  const folded = (
+    event.fold ?? (event.headline ? [] : event.details || [])
+  ).filter(Boolean);
+  let text = build(folded);
+  while (text.length > TELEGRAM_NOTIFICATION_LIMIT && folded.length) {
+    folded.pop();
+    text = build(folded);
   }
   return text;
 }
@@ -710,6 +789,8 @@ function sanitize(event: NotificationEvent, settings: Settings) {
         }
       : {}),
     ...(event.pair ? { pair: clean(event.pair) } : {}),
+    ...(event.brief ? { brief: event.brief.map(clean) } : {}),
+    ...(event.fold ? { fold: event.fold.map(clean) } : {}),
     ...(event.headline
       ? {
           headline: {
@@ -955,6 +1036,7 @@ export function createNotifier(d: NotifierDependencies) {
       name: string;
       keyboard?: InlineButton[][];
       urgent: boolean;
+      rings: boolean;
       attempt?: Attempt;
       position?: string;
     }[]
@@ -962,6 +1044,7 @@ export function createNotifier(d: NotifierDependencies) {
   /** The last message of a notice that a later one may rewrite (CLOSES), by
    * type and position. After a restart a new message goes out, as before. */
   const rewritable = new Map<string, { messageId: number; at: number }>();
+  const slots = createNoticeSlots(d);
   const rewriteKey = (type: NotificationType, position: string) =>
     `${type}:${position}`;
   const rememberSent = (
@@ -1208,6 +1291,31 @@ export function createNotifier(d: NotifierDependencies) {
       .catch(
         (error) => (logSwallowed("notify:rewriteTelegram", error), undefined),
       );
+    if (response?.ok) return true;
+    // It already reads that way: nothing to write, and nothing was lost.
+    const refusal = await response?.text().catch(() => "");
+    return !!refusal && /message is not modified/i.test(refusal);
+  }
+  /** Takes a message of the bot out of the chat (a newer one says it).
+   * Best effort: Telegram refuses one older than 48 h, and it then stays. */
+  async function removeTelegram(settings: Settings, messageId: number) {
+    const response = await d
+      .fetch(
+        `https://api.telegram.org/bot${settings.telegramBotToken}/deleteMessage`,
+        {
+          method: "POST",
+          signal: AbortSignal.timeout(NOTIFICATION_TIMEOUT_MS),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: settings.telegramChatId,
+            message_id: messageId,
+          }),
+        },
+      )
+      .catch(
+        (error) => (logSwallowed("notify:removeTelegram", error), undefined),
+      );
+    await response?.arrayBuffer().catch(() => undefined);
     return !!response?.ok;
   }
   /** d.fetch with the send's id, watched (watchSends): a failure with no
@@ -1235,9 +1343,14 @@ export function createNotifier(d: NotifierDependencies) {
     settings: Settings,
     html: string,
     keyboard?: InlineButton[][],
-    /** The message it answers (sent anyway when that one is gone). */
-    replyTo?: number,
+    options: {
+      /** The message it answers (sent anyway when that one is gone). */
+      replyTo?: number;
+      /** Arrives without sound. */
+      silent?: boolean;
+    } = {},
   ) {
+    const { replyTo, silent } = options;
     const response = await sendFetch(
       `https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage`,
       {
@@ -1249,6 +1362,7 @@ export function createNotifier(d: NotifierDependencies) {
           text: telegramHtml(uiText(html)),
           parse_mode: "HTML",
           link_preview_options: { is_disabled: true },
+          ...(silent ? { disable_notification: true } : {}),
           ...(keyboard?.length
             ? { reply_markup: { inline_keyboard: buttonLabels(keyboard) } }
             : {}),
@@ -1413,7 +1527,7 @@ export function createNotifier(d: NotifierDependencies) {
         (error) => (logSwallowed("notify:telegramPlan", error), undefined),
       );
     if (context && event.level !== "error") {
-      if (context.mutedTypes.has(event.type))
+      if (context.mutedTypes.has(event.type) && noticeMutable(event))
         return { muted: true, reason: "type-muted-by-owner" } as const;
       const until =
         event.position && POSITION_MUTABLE.has(event.type)
@@ -1433,6 +1547,7 @@ export function createNotifier(d: NotifierDependencies) {
       String(context.chatId) === String(settings.telegramChatId);
     return {
       muted: false,
+      rings: noticeRings(event, context?.sound),
       buttons,
       digest:
         event.type === "range-exit" && !event.noDigest && (d.digestMs ?? 0) > 0,
@@ -1500,12 +1615,19 @@ export function createNotifier(d: NotifierDependencies) {
     try {
       const result = await retrying(
         async () => {
+          const sound = { silent: !entries.some((e) => e.rings) };
           digestMessage = await (entries.length === 1
-            ? deliverTelegram(settings, entries[0].html, entries[0].keyboard)
+            ? deliverTelegram(
+                settings,
+                entries[0].html,
+                entries[0].keyboard,
+                sound,
+              )
             : deliverTelegram(
                 settings,
                 formatRangeDigest(entries.map((e) => e.name)),
                 entries.some((e) => e.keyboard) ? digestKeyboard() : undefined,
+                sound,
               ));
         },
         entries.some((e) => e.urgent),
@@ -1554,6 +1676,104 @@ export function createNotifier(d: NotifierDependencies) {
         if (entry.attempt) release(entry.attempt, sent);
     }
   }
+  /** The range now at the end of what is always in sight ("agora $41.8M –
+   * $45.9M"). A slow or failed lookup leaves it out: the notice never waits
+   * for it. */
+  async function withRange(event: NotificationEvent) {
+    if (!event.rangeNow || !d.rangeText) return event;
+    const text = await d
+      .rangeText(event.rangeNow)
+      .catch((error) => (logSwallowed("notify:withRange", error), undefined));
+    if (!text) return event;
+    const lines = (event.brief || []).filter(Boolean);
+    const last = lines.pop();
+    return {
+      ...event,
+      brief: [...lines, last ? `${last} · agora ${text}` : `Agora ${text}`],
+    };
+  }
+  /** One message per episode (notice-slots.ts). A notice that does not ring
+   * rewrites the open message of its episode; one that rings, or that finds
+   * none it can rewrite, goes out as a new message FIRST, and only then the
+   * ones it makes stale leave the chat. */
+  async function inSlot(
+    settings: Settings,
+    event: NotificationEvent,
+    plan: NonNullable<ReturnType<typeof slotPlan>>,
+    rewrite: (messageId: number | undefined) => Promise<boolean>,
+    send: () => Promise<void>,
+    sentAs: () => number | undefined,
+  ) {
+    const chatId = settings.telegramChatId;
+    const keys = [
+      ...new Set([...plan.closes, ...(plan.keeps ? [plan.keeps] : [])]),
+    ];
+    const settle = async (open: [key: string, slot: NoticeSlot][]) => {
+      const messageId = sentAs();
+      // Not known to have arrived: what the chat has is still the news.
+      if (messageId === undefined) return;
+      for (const [key, slot] of open) {
+        if (slot.messageId === messageId) continue;
+        if (!plan.leaves) await removeTelegram(settings, slot.messageId);
+        if (key !== plan.keeps) await slots.clear(key);
+      }
+      if (plan.keeps)
+        await slots.write(plan.keeps, event.wallet || "", {
+          messageId,
+          chatId,
+          at: d.now(),
+        });
+      else for (const key of plan.closes) await slots.clear(key);
+    };
+    const openOf = async () => {
+      const open: [string, NoticeSlot][] = [];
+      for (const key of plan.closes) {
+        const slot = await slots.read(key, chatId);
+        if (slot) open.push([key, slot]);
+      }
+      return open;
+    };
+    // One that rings never waits for a slower message of its episode.
+    if (!plan.rewrite) {
+      await send();
+      await slots.inTurn(keys, async () => settle(await openOf()));
+      return;
+    }
+    await slots.inTurn(keys, async () => {
+      const open = await openOf();
+      const at = d.now();
+      const target = open.find(([key, slot]) => slotRewritable(key, slot, at));
+      if (!(await rewrite(target?.[1].messageId))) await send();
+      await settle(open);
+    });
+  }
+  /** The movement under way, said over its own open message ("1 de 2 blocos
+   * prontos"): Telegram only, without a message to rewrite nothing goes out,
+   * and it is not a notice (no history, dedupe or rate slot). */
+  async function progress(input: NotificationEvent) {
+    const settings = d.settings();
+    const key = moveSlot(input);
+    if (!key || !configuredChannels(settings).includes("telegram"))
+      return false;
+    const event = sanitize(input, settings);
+    const plan = await telegramPlan(event, settings);
+    if (plan.muted) return false;
+    const html = formatTelegramNotification(
+      event,
+      d.network(),
+      await resolvePair(event),
+    );
+    return slots.inTurn([key], async () => {
+      const open = await slots.read(key, settings.telegramChatId);
+      if (!open || !slotRewritable(key, open, d.now())) return false;
+      if (
+        !(await rewriteTelegram(settings, open.messageId, html, plan.keyboard))
+      )
+        return false;
+      await slots.write(key, event.wallet || "", { ...open, at: d.now() });
+      return true;
+    });
+  }
   async function sendNow(
     event: NotificationEvent,
     settings: Settings,
@@ -1566,6 +1786,12 @@ export function createNotifier(d: NotifierDependencies) {
     const critical = urgent(event);
     const report: Partial<Record<Channel, string>> = {};
     const startedAt = d.now();
+    // A notice that leaves late says when it is from: one kept through an
+    // outage counts from its first attempt, any other from this send's
+    // start. Asked by each try, at the time it leaves: the retries of one
+    // send run for minutes.
+    const since = attempt?.firstAt ?? startedAt;
+    const lateNow = () => lateNoticeLine(since, d.now(), attempt?.final);
     /** Per channel: what was sent, the failed attempts on the way. */
     const facts: Partial<
       Record<
@@ -1576,6 +1802,9 @@ export function createNotifier(d: NotifierDependencies) {
           html?: string;
           buttons?: string[][];
           muted?: Record<string, unknown>;
+          /** Arrived without sound; over the message it says it rewrote. */
+          silent?: boolean;
+          rewrote?: boolean;
         }
       >
     > = {};
@@ -1583,17 +1812,21 @@ export function createNotifier(d: NotifierDependencies) {
       const fact = (facts[channel] = { tries: [] as unknown[] });
       if (channel !== "telegram") {
         const result = await retrying(
-          () =>
-            deliver(
+          () => {
+            const late = lateNow();
+            return deliver(
               channel,
               settings,
               event,
               formatNotification(
-                event,
+                late
+                  ? { ...event, details: [late, ...(event.details || [])] }
+                  : event,
                 network,
                 channel === "discord" ? escapeDiscord : undefined,
               ),
-            ),
+            );
+          },
           critical,
           (failure) => fact.tries.push(retryFields(failure, settings)),
           attempt?.final,
@@ -1613,13 +1846,20 @@ export function createNotifier(d: NotifierDependencies) {
         return;
       }
       const name = await resolvePair(event);
-      const html = formatTelegramNotification(
+      const ranged = await withRange(
         plan.keyboard && event.buttonDetails
           ? { ...event, details: event.buttonDetails }
           : event,
-        network,
-        name,
       );
+      // "Este aviso é de…" among the lines read without opening the message
+      // (never folded), on a line of its own after the range's.
+      const written = (late: string | undefined) =>
+        formatTelegramNotification(
+          late ? { ...ranged, brief: [...(ranged.brief || []), late] } : ranged,
+          network,
+          name,
+        );
+      let html = written(lateNow());
       if (plan.digest) {
         const key = event.wallet || "global";
         const entries = digests.get(key) ?? [];
@@ -1629,6 +1869,7 @@ export function createNotifier(d: NotifierDependencies) {
           name: name || (event.position ? short(event.position) : "?"),
           ...(plan.keyboard ? { keyboard: plan.keyboard } : {}),
           urgent: critical,
+          rings: plan.rings,
           ...(attempt ? { attempt } : {}),
           ...(event.position ? { position: event.position } : {}),
         });
@@ -1643,32 +1884,42 @@ export function createNotifier(d: NotifierDependencies) {
       });
       const earlier = takeRewritable(event);
       const answered = takeRewritable(event, ANSWERS);
-      if (
-        earlier &&
-        (await rewriteTelegram(
-          settings,
-          earlier.messageId,
-          html,
-          plan.keyboard,
-        ))
-      )
-        messageId = earlier.messageId;
-      else if (
-        (await retrying(
+      const rewrite = async (id: number | undefined) => {
+        if (
+          id === undefined ||
+          !(await rewriteTelegram(settings, id, html, plan.keyboard))
+        )
+          return false;
+        messageId = id;
+        Object.assign(fact, { rewrote: true });
+        return true;
+      };
+      const send = async () => {
+        const result = await retrying(
           async () => {
-            messageId = await deliverTelegram(
-              settings,
-              html,
-              plan.keyboard,
-              answered?.messageId,
-            );
+            // The words of the try that leaves (see `lateNow`).
+            html = written(lateNow());
+            Object.assign(fact, { html });
+            messageId = await deliverTelegram(settings, html, plan.keyboard, {
+              replyTo: answered?.messageId,
+              silent: !plan.rings,
+            });
           },
           critical,
           (failure) => fact.tries.push(retryFields(failure, settings)),
           attempt?.final,
-        )) === "uncertain"
-      )
-        report.telegram = POSSIBLY_DELIVERED;
+        );
+        if (result === "uncertain") report.telegram = POSSIBLY_DELIVERED;
+        else if (!plan.rings) Object.assign(fact, { silent: true });
+      };
+      // The exit this return answers (CLOSES), else a message of its own.
+      const fresh = async () => {
+        if (!(await rewrite(earlier?.messageId))) await send();
+      };
+      const slot = slotPlan(event, plan.rings);
+      if (slot)
+        await inSlot(settings, event, slot, rewrite, fresh, () => messageId);
+      else await fresh();
       Object.assign(fact, { messageId });
       // Words that must reach the owner (`noDigest`) are not rewritten away.
       if (!event.noDigest) rememberSent(event.type, event.position, messageId);
@@ -1740,6 +1991,8 @@ export function createNotifier(d: NotifierDependencies) {
         attempts: (fact?.tries.length ?? 0) + (outcome === "sent" ? 1 : 0),
         ...(fact?.tries.length ? { failedAttempts: fact.tries } : {}),
         ...(fact?.messageId !== undefined ? { messageId: fact.messageId } : {}),
+        ...(fact?.silent ? { silent: true } : {}),
+        ...(fact?.rewrote ? { rewrote: true } : {}),
         ...(fact?.html ? { text: fact.html.split("\n").slice(0, 60) } : {}),
         ...(fact?.buttons ? { buttons: fact.buttons } : {}),
         ...(fact?.muted ?? {}),
@@ -2203,6 +2456,19 @@ export function createNotifier(d: NotifierDependencies) {
         });
       return outboxPass;
     },
+    progress,
+    /** A movement of this position has its message open: its end rewrites it,
+     * so it is never held back for a digest. */
+    async moveOpen(event: NotificationEvent) {
+      const settings = d.settings();
+      const key = moveSlot(event);
+      if (!key || !configuredChannels(settings).includes("telegram"))
+        return false;
+      return slots.inTurn([key], async () => {
+        const open = await slots.read(key, settings.telegramChatId);
+        return !!open && slotRewritable(key, open, d.now());
+      });
+    },
     /** Pending digests and queued notices (tests, shutdown). */
     pending: () => ({
       queued: queue.length,
@@ -2223,6 +2489,9 @@ const notifier = () =>
     log: (message) => console.error(message),
     network: () => serverEnv().SOLANA_NETWORK,
     pairName: storedPairName,
+    // Loaded when a notice asks: the market cap lookup imports this module.
+    rangeText: async (range) =>
+      (await import("./notice-range")).noticeRangeText(range),
     telegram: () => telegramNotifyContext(),
     telegramCommands: () => telegramCommandSettings().enabled,
     trail: (event, fields) => telegramTrail().record(event, fields),
@@ -2274,6 +2543,27 @@ export async function notifyDelivered(event: NotificationEvent) {
     );
     return false;
   }
+}
+/** The movement under way over its own message (Telegram only). Fire and
+ * forget: never throws, and says nothing without a message to rewrite. */
+export function notifyProgress(event: NotificationEvent) {
+  try {
+    void notifier()
+      .progress(event)
+      .catch((error) => logSwallowed("notify:notifyProgress", error));
+  } catch (error) {
+    logSwallowed("notify:notifyProgress#2", error);
+  }
+}
+/** The position's movement has its message open on Telegram. Never throws. */
+export async function moveMessageOpen(event: NotificationEvent) {
+  let open = false;
+  try {
+    open = await notifier().moveOpen(event);
+  } catch (error) {
+    logSwallowed("notify:moveMessageOpen", error);
+  }
+  return open;
 }
 export const sendTestNotification = () => notifier().test();
 /** From the engine's one-minute tick: the one-shot protective notices that

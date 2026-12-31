@@ -245,6 +245,7 @@ export function withDualAlerts(deps: DualDeps): DualDeps {
           completesHalf: !!before.halfRebalance,
         }),
         raw.subject ?? "",
+        { move: "end" },
       ),
       ...(raw.signature ? { signature: raw.signature } : {}),
     });
@@ -275,6 +276,8 @@ export function withDualAlerts(deps: DualDeps): DualDeps {
             // subject and drops an identical notice for 24 h, so a second
             // episode with the same words must not share one.
             `${saved.position}:dual-half:${saved.halfRebalance.since}:${saved.halfRebalance.tries}`,
+            // Finished by itself, unless the owner asked otherwise.
+            dualRequestedHalf(saved) ? {} : { move: "step", quiet: true },
           ),
         );
       }
@@ -350,6 +353,7 @@ export function withDualAlerts(deps: DualDeps): DualDeps {
                 "follow-moved",
                 dualMovedAlert(kind, facts),
                 raw.subject ?? "",
+                { move: "end" },
               ),
               ...(raw.signature ? { signature: raw.signature } : {}),
             });

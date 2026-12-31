@@ -1,3 +1,4 @@
+import { HEADROOM_MAX_PERCENT } from "./headroom";
 import { DEFAULT_PRIORITY_FEE_LAMPORTS } from "./operation-defaults";
 import { z } from "zod";
 import type { NotificationType } from "./notify";
@@ -35,6 +36,8 @@ export const OPEN_WIDTH_CHOICES = [20, 50, 70, 80] as const;
 /** Fixed SOL amounts: the Ajustes default and the wizard's amount chips. */
 export const OPEN_AMOUNT_CHOICES = ["1", "2", "4", "5"] as const;
 export const DAILY_HOURS = [8, 9, 12, 18, 21] as const;
+/** The hour a daily summary switched on in 🔔 Avisos starts with. */
+export const DAILY_HOUR_SUGGESTED = 9;
 export const PNL_ALERT_CHOICES = [5, 10, 20] as const;
 /** "⏰ Aberta há mais de": the age (hours) a position is told at. */
 export const HOLD_ALERT_HOURS = [6, 12, 24, 48] as const;
@@ -76,28 +79,47 @@ export const NOTIFY_GROUPS: {
 }[] = [
   {
     key: "range",
-    label: "🔴 Faixa",
+    label: "Saiu da faixa",
     types: ["range-exit", "range-enter", "accumulate-below"],
   },
-  { key: "pnl", label: "📊 PnL", types: ["pnl-alert", "hold-time"] },
+  { key: "pnl", label: "Alerta de PnL", types: ["pnl-alert", "hold-time"] },
   {
     key: "tpsl",
-    label: "🎯 TP/SL",
+    label: "TP/SL",
     types: ["exit-triggered", "exit-completed"],
   },
-  { key: "follow", label: "📈 Acompanhar", types: ["follow-moved"] },
-  { key: "engine", label: "⚙️ Engine", types: ["engine-lifecycle"] },
+  { key: "follow", label: "Movimentos", types: ["follow-moved"] },
+  { key: "engine", label: "Engine", types: ["engine-lifecycle"] },
   // Only the general notices: the quota holding a protective exit back is
   // an error and always arrives (jupiter-budget.ts).
-  { key: "jupiter", label: "🚦 Cota Jupiter", types: ["jupiter-quota"] },
+  { key: "jupiter", label: "Cota Jupiter", types: ["jupiter-quota"] },
   // Last: a chip carries the group's index, and an older screen's taps must
   // keep toggling the group they showed.
-  { key: "volume", label: "📉 Volume", types: ["volume-drop"] },
-  { key: "sweep", label: "🧹 Varredura", types: ["wallet-sweep"] },
-  { key: "feesAbove", label: "💸 Taxas ao sair", types: ["fees-above"] },
+  { key: "volume", label: "Volume", types: ["volume-drop"] },
+  { key: "sweep", label: "Varredura", types: ["wallet-sweep"] },
+  { key: "feesAbove", label: "Taxas ao sair", types: ["fees-above"] },
   // The trigger advisor's suggestions (trigger-advice.ts).
-  { key: "triggerAdvice", label: "💡 Gatilho", types: ["trigger-advice"] },
+  { key: "triggerAdvice", label: "Gatilho", types: ["trigger-advice"] },
+  // "Bot atualizado" (update-notice.ts). A version that failed is an error
+  // and always arrives.
+  { key: "updates", label: "Atualizações", types: ["engine-updated"] },
 ];
+/** Groups that arrive without sound until the owner asks for one: what the
+ * bot did by itself, nothing to act on (notice-sound.ts). */
+export const NOTIFY_QUIET: ReadonlySet<string> = new Set([
+  "follow",
+  "engine",
+  "sweep",
+  "feesAbove",
+  "triggerAdvice",
+  "updates",
+]);
+const GROUP_OF = new Map(
+  NOTIFY_GROUPS.flatMap((group) =>
+    group.types.map((type) => [type, group] as const),
+  ),
+);
+export const groupOfType = (type: NotificationType) => GROUP_OF.get(type);
 
 const strategy = z.enum(["spot", "curve", "bidask", "bidask-spot"]);
 const percent = z.number().finite().positive().max(1_000_000);
@@ -155,11 +177,16 @@ export const prefsSchema = z.object({
     .catch(undefined),
   /** Silenced NOTIFY_GROUPS keys. */
   muted: z.array(z.string().max(16)).max(16).catch([]),
+  /** NOTIFY_GROUPS key → with sound (true) or without (false), once the owner
+   * chose; absent = the group's own (NOTIFY_QUIET). */
+  sound: z.record(z.string().max(16), z.boolean()).catch({}),
   /** "⚙️ Engine": started and stopped, off until the owner asks for them (a
    * fifth of what the bot sent). A crash always arrives. */
   engineNotices: z.boolean().catch(false),
   /** Daily summary hour (America/Sao_Paulo); absent = off. */
   dailyHour: z.number().int().min(0).max(23).optional().catch(undefined),
+  /** It arrives with sound; absent = without. */
+  dailySound: z.boolean().optional().catch(undefined),
   /** "⏰ Aberta há mais de X h": a notice when a position passes this age
    * (hold-time-alert.ts); absent = off. */
   holdAlertHours: z.number().int().min(1).max(720).optional().catch(undefined),
@@ -221,6 +248,12 @@ export const prefsSchema = z.object({
       amountSol: z.string().regex(/^\d+(\.\d{1,9})?$/),
       tpsl: z.boolean().optional(),
       feesAbove: z.boolean().optional(),
+      abovePercent: z
+        .number()
+        .int()
+        .min(1)
+        .max(HEADROOM_MAX_PERCENT)
+        .optional(),
     })
     .optional()
     .catch(undefined),
@@ -266,6 +299,34 @@ type MutePrefs = Pick<TelegramPrefs, "muted"> &
   Partial<Pick<TelegramPrefs, "engineNotices">>;
 export const groupMuted = (prefs: MutePrefs, key: string) =>
   key === "engine" ? !prefs.engineNotices : prefs.muted.includes(key);
+/** What a group of 🔔 Avisos does: rings, arrives without sound, or is off.
+ * TP/SL is only on or off: what a protection did always rings. */
+export type NoticeMode = "sound" | "silent" | "off";
+type ModePrefs = MutePrefs & Partial<Pick<TelegramPrefs, "sound">>;
+export const groupMode = (prefs: ModePrefs, key: string): NoticeMode =>
+  groupMuted(prefs, key)
+    ? "off"
+    : key === "tpsl" || (prefs.sound?.[key] ?? !NOTIFY_QUIET.has(key))
+      ? "sound"
+      : "silent";
+export const nextNoticeMode = (key: string, mode: NoticeMode): NoticeMode =>
+  mode === "sound"
+    ? key === "tpsl"
+      ? "off"
+      : "silent"
+    : mode === "silent"
+      ? "off"
+      : "sound";
+/** The same of "🗓 Resumo diário", which the bot itself sends. */
+export const dailyMode = (
+  prefs: Pick<TelegramPrefs, "dailyHour" | "dailySound">,
+): NoticeMode =>
+  prefs.dailyHour === undefined ? "off" : prefs.dailySound ? "sound" : "silent";
+export const NOTICE_MODE_EMOJI: Record<NoticeMode, string> = {
+  sound: "🔔",
+  silent: "🔕",
+  off: "✖",
+};
 export const mutedTypes = (prefs: MutePrefs) =>
   new Set(
     NOTIFY_GROUPS.filter((g) => groupMuted(prefs, g.key)).flatMap(

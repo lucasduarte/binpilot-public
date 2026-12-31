@@ -724,6 +724,17 @@
 .bar.yellow {
   background: var(--side-x);
 }
+/* The price's own bin holds both tokens. */
+.bar.both {
+  background: linear-gradient(90deg, var(--side-y) 50%, var(--side-x) 50%);
+}
+/* A bin born empty: the side of the price that gets no token. */
+.distribution .bar.empty {
+  height: 22%;
+  border: 1px solid var(--rule-strong);
+  border-bottom: 0;
+  background: transparent;
+}
 .price-marker {
   position: absolute;
   top: 6px;
@@ -815,10 +826,6 @@
 }
 
 /* Wizard: in-place management shortcuts */
-.wizard-body .wizard-create-pool {
-  align-self: flex-start;
-  margin-top: var(--s-3);
-}
 .wizard-body .wizard-repeat {
   gap: var(--s-2);
   width: 100%;
@@ -974,6 +981,12 @@
 .opening-range .preset-row {
   margin: 0;
 }
+.opening-room-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+}
 .opening-range-fields {
   display: grid;
   grid-template-columns: 132px 132px minmax(0, 1fr);
@@ -1017,6 +1030,30 @@
 }
 .opening-range-fields > .preset-row {
   align-self: end;
+}
+/* "Mínimo e máximo de 1h · 4h · 24h · 7d": the price's own past as a range. */
+.opening-price-spans {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 6px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.opening-price-spans > span {
+  grid-column: 1 / -1;
+}
+.opening-price-spans .chip {
+  padding-inline: 4px;
+}
+.opening-price-spans small {
+  display: inline-flex;
+  gap: 6px;
+  color: var(--muted);
+  font: var(--fs-12) / 1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.opening-price-spans .selected small {
+  color: inherit;
 }
 /* "Estratégias salvas" above the opening's tabs and the summary under them. */
 .saved-strategies {
@@ -1090,6 +1127,9 @@
   }
   .opening-range-fields .preset-row {
     grid-column: 1 / -1;
+  }
+  .opening-price-spans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .opening-tablist {
     flex-direction: row;
@@ -1652,6 +1692,64 @@
   justify-content: flex-end;
   gap: var(--s-2);
   margin-top: var(--s-4);
+}
+
+/* What a preview changes (before-after-chart.tsx): now, faded, behind. */
+.before-after {
+  margin: var(--s-3) 0 0;
+}
+.before-after svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-ctl);
+  background: var(--well);
+}
+.before-after .before {
+  fill: var(--quiet);
+  opacity: 0.4;
+}
+.before-after .side-y {
+  fill: var(--side-y);
+}
+.before-after .side-x {
+  fill: var(--side-x);
+}
+.before-after .base {
+  stroke: var(--rule-strong);
+}
+.before-after .price {
+  stroke: var(--text);
+  stroke-dasharray: 3 3;
+}
+.before-after text {
+  fill: var(--text);
+  font: 11px var(--font-ui);
+}
+.before-after figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--s-4);
+  margin-top: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.before-after i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--quiet);
+}
+.before-after i.before {
+  opacity: 0.6;
+}
+.before-after i.side-y {
+  background: var(--side-y);
+}
+.before-after i.side-x {
+  background: var(--side-x);
 }
 
 /* Próximo andar: the floor under a position and its confirm. */

@@ -12,7 +12,7 @@ import {
   AUTO_GRID_REBUILD_PERCENT_MAX,
   AUTO_GRID_REBUILD_PERCENT_MIN,
   AUTO_GRID_PRICE_TRIGGERS,
-  autoGridBins,
+  autoGridTotalBins,
   autoGridBlockRetryText,
   autoGridCostEstimateText,
   autoGridDefaultTrigger,
@@ -39,6 +39,7 @@ import {
   autoGridStrategy,
   type AutoGridSettings,
 } from "@/lib/auto-grid-policy";
+import { HEADROOM_MAX_PERCENT, headroomPercent } from "@/lib/headroom";
 
 /** The settings an Auto Grid opening starts with in this bin step: the
  * plan's defaults (or a preset), the width fitted to what the pool accepts
@@ -63,7 +64,7 @@ export function autoGridOpeningDefaults(
 /** The line of the opening: on, with what it will do, or off. */
 export const autoGridSummary = (value: AutoGridSettings | null) =>
   value
-    ? `Ligado · −${value.widthPercent}% · gatilho ${value.triggerPercent}%${value.shape ? ` · ${autoGridShapeLabel(value)}` : ""}`
+    ? `Ligado · −${value.widthPercent}%${headroomPercent(value) ? ` e +${headroomPercent(value)}%` : ""} · gatilho ${value.triggerPercent}%${value.shape ? ` · ${autoGridShapeLabel(value)}` : ""}`
     : "Desligado";
 
 /** What stops or cautions the owner about these settings, for the closed
@@ -78,7 +79,7 @@ export function autoGridWarnings(
   const caveat = autoGridTriggerCaveat(value);
   const bins =
     value.widthPercent > 0 && value.widthPercent < 100 && binStep > 0
-      ? autoGridBins(value.widthPercent, binStep)
+      ? autoGridTotalBins(value, binStep)
       : 0;
   return [
     "Sem TP/SL e sem Zap Out: sair é só sacar. O token entra na lista “Não vender”.",
@@ -239,8 +240,9 @@ export function AutoGridOpening({
   const problem = value ? autoGridSettingsProblem(value, binStep) : undefined;
   const bins =
     value && value.widthPercent > 0 && value.widthPercent < 100
-      ? autoGridBins(value.widthPercent, binStep)
+      ? autoGridTotalBins(value, binStep)
       : undefined;
+  const above = headroomPercent(value);
   const set = (patch: Partial<AutoGridSettings>) =>
     value && onChange({ ...value, ...patch });
   // A new width keeps the trigger when it still fits it; else the trigger
@@ -307,7 +309,7 @@ export function AutoGridOpening({
               onChange={(e) => setWidth(Math.round(Number(e.target.value)))}
             />
             <small>
-              {bins ? uiText(`${bins} bins · `) : ""}
+              {bins && !above ? uiText(`${bins} bins · `) : ""}
               {min !== undefined && max !== undefined && min < 5
                 ? uiText(
                     `neste passo a faixa vai de ${min}% a ${max}% (até ${AUTO_GRID_MAX_BINS} bins rebalanceiam numa transação)`,
@@ -326,6 +328,30 @@ export function AutoGridOpening({
                 )}
               </WarnNote>
             )}
+          </label>
+          <label className="field-label">
+            {uiText("Espaço acima do preço (%)")}
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={HEADROOM_MAX_PERCENT}
+              step={5}
+              value={value.abovePercent ?? 0}
+              disabled={disabled}
+              onChange={(e) => {
+                const percent = Math.round(Number(e.target.value));
+                // 0 leaves the setting out: the grid of always.
+                set({ abovePercent: percent || undefined });
+              }}
+            />
+            <small>
+              {uiText(
+                above
+                  ? `Os bins acima nascem vazios; depois de comprar na queda, o token vai do preço até ${above}% acima da entrada.${bins ? ` ${bins} bins no total.` : ""}`
+                  : "0 = a faixa para logo abaixo do preço. Com espaço, o que comprar na queda é vendido até acima da entrada.",
+              )}
+            </small>
           </label>
           <AutoGridRuleFields
             value={value}
@@ -435,7 +461,7 @@ export function AutoGridRuleFields({
               value,
               priorityFeeLamports,
               binStep && value.widthPercent > 0 && value.widthPercent < 100
-                ? autoGridBlockCount(autoGridBins(value.widthPercent, binStep))
+                ? autoGridBlockCount(autoGridTotalBins(value, binStep))
                 : 1,
               tipLamports,
             ),

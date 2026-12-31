@@ -1,3 +1,4 @@
+import { logSwallowed } from "./diagnostic-log";
 import type { MenuAction } from "./telegram-menu";
 import { textScreen } from "./telegram-menu";
 import { telegramRef } from "./telegram-store";
@@ -37,7 +38,7 @@ export const LADDER_REDRAWN =
 
 export async function runLadderTap(
   run: MenuRun,
-  tap: LadderTap,
+  tap: LadderTap & { refresh?: boolean },
 ): Promise<string | void> {
   const { bot, chatId, render } = run;
   const ladders = bot.d.ladders;
@@ -54,7 +55,12 @@ export async function runLadderTap(
   const draw = async (rule: SplitLadderRule, tab: number) => {
     const [pool, positions, secret] = await Promise.all([
       ladders.pool(rule.pool).catch(() => undefined),
-      bot.readPositions(wallet).catch(() => []),
+      bot.readPositions(wallet).catch((error) => {
+        // A 🔄 keeps the card it was tapped on.
+        if (tap.refresh) throw error;
+        logSwallowed("telegram-bot:ladder", error);
+        return null;
+      }),
       bot.refSecret(),
     ]);
     return render(
@@ -68,7 +74,7 @@ export async function runLadderTap(
               decimals: { x: pool.x.decimals, y: pool.y.decimals },
             }
           : {}),
-        positions: new Map(positions.map((p) => [p.address, p])),
+        positions: positions && new Map(positions.map((p) => [p.address, p])),
         positionRef: (address) => telegramRef(secret, chatId, address),
         tab,
       }),
@@ -109,7 +115,7 @@ export async function runLadderTap(
         wallet,
       );
       await draw(result.ladder ?? rule, 0);
-      return result.message.slice(0, 190);
+      return result.message;
     }
     case "ladderEnd": {
       const rule = await find(tap.ladder);
@@ -129,7 +135,7 @@ export async function runLadderTap(
         wallet,
       );
       await draw(result.ladder ?? rule, 0);
-      return result.message.slice(0, 190);
+      return result.message;
     }
     case "ladderOpen": {
       const rule = await find(tap.ladder);

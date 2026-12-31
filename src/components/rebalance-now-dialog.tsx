@@ -6,6 +6,7 @@ import {
   rebalancePreviewLines,
   type RebalancePreview,
 } from "@/lib/rebalance-now";
+import { BeforeAfterChart } from "./before-after-chart";
 import { Modal } from "./modal";
 
 /** Where the dialog of "Rebalancear agora" is: reading the position and
@@ -97,6 +98,16 @@ export function RebalanceNowDialog({
               "desde esta prévia, nada sai e você vê a prévia de novo). Um pedido vale um envio: se a rede recusar porque o preço andou, nada é repetido sozinho.",
             )}
           </p>
+          {preview.drawing && (
+            <BeforeAfterChart
+              drawing={preview.drawing}
+              quote={preview.quote ?? "SOL"}
+              token={preview.symbolX}
+              before="Agora"
+              after="Depois"
+              label={`A liquidez de cada bin agora e depois do rebalanceamento, do preço mais baixo ao mais alto. ${preview.symbolX} e ${preview.quote ?? "SOL"}.`}
+            />
+          )}
           <ul className="rebalance-now-lines">
             {rebalancePreviewLines(preview, { hideAmounts: hidden }).map(
               (line) => (

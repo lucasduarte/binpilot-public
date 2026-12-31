@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/terminal-api";
 import type { DualRuleView } from "@/lib/auto-grid-dual-control";
+import { pollRules, type RulesRead } from "@/lib/rules-read";
 import { createPoll, usePoll, type Poll, type PollEnv } from "./shared-poll";
 
 /** What the panel reads of the Auto Grid dual, every 10 s while the tab is
@@ -91,7 +92,13 @@ export function useAutoGridDual(wallet: string | undefined) {
       };
     }
   };
-  return { ...dualViewOf(wallet, state.data), run, refresh: poll.refresh };
+  return {
+    ...dualViewOf(wallet, state.data),
+    /** Nothing is asked without a vault wallet: nothing is missing either. */
+    read: wallet ? pollRules(state) : ({ kind: "fresh" } as RulesRead),
+    run,
+    refresh: poll.refresh,
+  };
 }
 
 /** What the screens see of a read: nothing at all (no switch, no rules) while

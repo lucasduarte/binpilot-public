@@ -15,7 +15,6 @@ import {
   FEES_ABOVE_REARM_MS,
   feesAboveAlready,
   feesAboveToast,
-  positionScreen,
   type MenuTap,
   FEES_IN_RANGE_SAME,
   FEES_IN_RANGE_REINVEST_FIRST,
@@ -38,7 +37,6 @@ import {
   type SweepKeepToken,
 } from "./wallet-sweep";
 import { SOL } from "./tokens";
-import { usdcWorldState } from "./usdc-flag";
 import { MENU_EXPIRED } from "./telegram-bot-texts";
 import { type MenuRun, goneScreen } from "./telegram-bot-menu-run";
 
@@ -176,31 +174,10 @@ export async function runSwitchTap(
           located!.wallet,
         );
       }
-      const [rules, blocking, marketCapUsd] = await Promise.all([
-        bot.rulesFor(located!.wallet),
-        bot.blockingOf(located!.wallet, located!.position.address),
-        bot.capOf(located!.position.pool),
-      ]);
       await render(
-        positionScreen({
-          index: located!.index,
-          position: located!.position,
-          rules,
-          ref,
-          marketCapUsd,
-          keep,
-          feesAbove: !!d.feesAbove,
-          feesInRange: !!d.feesInRange,
-          rebalanceNow: !!d.followers.rebalanceNow,
-          exitSell: !!d.followers.exitSell,
-          gridActivation: !!d.followers.gridActivation,
-          nextFloor: !!d.floors,
-          ...(usdcWorldState().sell ? { dollarSell: true } : {}),
-          ...((await bot.fastOpenOn(located!.wallet)) ? { fast: true } : {}),
+        await bot.positionView(chatId, located!, ref, {
           section: "more",
-          ...(blocking
-            ? { blocking: await bot.commandRef(chatId, blocking.id) }
-            : {}),
+          keep,
         }),
       );
       const symbol = keepSymbol(
@@ -276,34 +253,12 @@ export async function runSwitchTap(
         "info",
         owner,
       );
-      const [rules, blocking, marketCapUsd] = await Promise.all([
-        bot.rulesFor(owner),
-        bot.blockingOf(owner, position.address),
-        bot.capOf(position.pool),
-      ]);
+      // The section the switch is in: "💸 Taxas" for an Auto Grid dual (only
+      // to switch it off), "🤖 Automações" for any other.
+      const dual = dualRuleOf(await bot.rulesFor(owner), position.address);
       await render(
-        positionScreen({
-          index: located!.index,
-          position,
-          rules,
-          ref,
-          marketCapUsd,
-          keep: await bot
-            .keepOf(located!.wallet)
-            .catch(
-              (error) => (logSwallowed("telegram-bot:runMenu#3", error), null),
-            ),
-          feesAbove: true,
-          feesInRange: !!d.feesInRange,
-          gridActivation: !!d.followers.gridActivation,
-          ...(usdcWorldState().sell ? { dollarSell: true } : {}),
-          ...((await bot.fastOpenOn(located!.wallet)) ? { fast: true } : {}),
-          // The section the switch is in: "💸 Taxas" for an Auto Grid dual
-          // (only to switch it off), "🤖 Automações" for any other.
-          section: dualRuleOf(rules, position.address) ? "fees" : "auto",
-          ...(blocking
-            ? { blocking: await bot.commandRef(chatId, blocking.id) }
-            : {}),
+        await bot.positionView(chatId, located!, ref, {
+          section: dual ? "fees" : "auto",
         }),
       );
       return refused ?? feesAboveToast(tap.on);

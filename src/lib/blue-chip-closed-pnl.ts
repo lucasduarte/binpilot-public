@@ -3,6 +3,7 @@ import { percentText } from "./portfolio-pnl-totals";
 import type { Quote } from "./quote";
 import type { ClosedPositionPnl } from "./types";
 import { filterClosedWorld, type ClosedWorldCarrier } from "./portfolio-world";
+import { closedResultPnl } from "./position-unit";
 
 /** A closed record as the card reads it: its PnL and close time, plus what
  * says its world (`pnl.quote`, `quote` or `pool`; none = SOL). */
@@ -50,7 +51,7 @@ export function blueChipClosedPnl(
   const cutoff = Date.parse(since);
   let sol = 0;
   let usd = 0;
-  let usdKnown = true;
+  let usdCovered = 0;
   let deposits = 0;
   let withDeposits = 0;
   let covered = 0;
@@ -66,15 +67,21 @@ export function blueChipClosedPnl(
       deposits += pnl.depositsSol;
       withDeposits++;
     }
-    if (known(pnl.usd)) usd += pnl.usd;
-    else usdKnown = false;
+    const dollars = closedResultPnl(pnl).usd;
+    if (known(dollars)) {
+      usd += dollars;
+      usdCovered++;
+    }
     covered++;
   }
   return {
     sol: covered ? sol : undefined,
-    /** Sum of the positions' own USD PnL (at their own prices), only when
-     * every covered position has it. */
-    usd: covered && usdKnown ? usd : undefined,
+    /** Sum of the positions' results in real dollars (closedResultPnl), only
+     * when every covered position has one. */
+    usd: covered && usdCovered === covered ? usd : undefined,
+    /** The same over the `usdCovered` positions that have one. */
+    usdKnown: usdCovered ? usd : undefined,
+    usdCovered,
     deposits: covered && withDeposits === covered ? deposits : undefined,
     /** Only over a complete base: a percent over some of the positions would
      * not match the SOL figure beside it. */
@@ -97,6 +104,14 @@ export type ClosedPnlCard = {
 
 const TITLE =
   "Resultado em SOL das posições encerradas com histórico disponível. O percentual usa o total aportado em SOL. O aluguel das contas fica fora da soma.";
+
+/** The wallet's history did not answer (yet): the card counts only what the
+ * bot closed, and says it. */
+export const partialClosedCard = <C extends { countLine: string }>(
+  card: C,
+  partial: boolean,
+): C =>
+  partial ? { ...card, countLine: `${card.countLine} · parcial` } : card;
 
 /** The "PnL fechadas" card. World: SOL only (the dollar world has
  * blueChipClosedUsdCard). */

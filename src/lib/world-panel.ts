@@ -14,6 +14,7 @@ import { usdWorldVisible } from "./portfolio-usd-totals";
 import {
   allManual,
   type KindOf,
+  type ListedKind,
   type PanelKind,
   type PositionKind,
 } from "./position-kind";
@@ -69,7 +70,8 @@ export function dollarTabVisible(
 }
 
 /** A tab of the board: a world and a type ("SOL · Auto Grid"), the manual
- * positions of both worlds ("Manuais", id "manual") or every position of
+ * positions of both worlds ("Manuais", id "manual"), those of the saved
+ * wallets shown from outside ("De fora", id "outside") or every position of
  * both worlds ("Todas", id "all"). */
 export type PanelTabId =
   | "all"
@@ -77,16 +79,20 @@ export type PanelTabId =
   | "SOL:dual"
   | "USDC:auto-grid"
   | "USDC:dual"
-  | "manual";
-export const panelTabId = (world: Quote, kind: PanelKind): PanelTabId =>
-  kind === "manual" || kind === "all" ? kind : `${world}:${kind}`;
+  | "manual"
+  | "outside";
 /** A tab that spans both worlds (no world of its own). */
-export const bothWorldsKind = (kind: PanelKind) =>
-  kind === "manual" || kind === "all";
+export const bothWorldsKind = (
+  kind: PanelKind,
+): kind is "manual" | "all" | "outside" =>
+  kind === "manual" || kind === "all" || kind === "outside";
+export const panelTabId = (world: Quote, kind: PanelKind): PanelTabId =>
+  bothWorldsKind(kind) ? kind : `${world}:${kind}`;
 
 export type WorldTabItem = {
   id: PanelTabId;
-  /** The world of the tab; none for "Manuais" and "Todas" (both worlds). */
+  /** The world of the tab; none for "Manuais", "De fora" and "Todas" (both
+   * worlds). */
   world?: Quote;
   kind: PanelKind;
   label: string;
@@ -97,6 +103,7 @@ export type WorldTabItem = {
   outside: number | undefined;
 };
 
+export const OUTSIDE_LABEL = "De fora";
 export const KIND_LABEL = {
   "auto-grid": "Auto Grid",
   dual: "Auto Grid dual",
@@ -108,7 +115,7 @@ export function panelPositions(
   positions: readonly Position[],
   world: Quote | undefined,
   kind: PanelKind,
-  kindOf: KindOf = allManual,
+  kindOf: KindOf<ListedKind> = allManual,
 ): Position[] {
   const listed = world ? filterWorld(positions, world) : [...positions];
   return kind === "all"
@@ -122,7 +129,7 @@ export function panelPositions(
 export function tabShowing(
   position: Position,
   open: { world: Quote; kind: PanelKind },
-  kindOf: KindOf = allManual,
+  kindOf: KindOf<ListedKind> = allManual,
 ): { world: Quote; kind: PanelKind } {
   const listed = panelPositions(
     [position],
@@ -139,16 +146,26 @@ export function tabShowing(
  * Auto Grid always and SOL · Auto Grid dual while the dual is on
  * (`dualEnabled`; off, only when a dual position is still listed); the
  * Dólar pair only when the dollar panel exists; "Manuais" (both worlds)
- * only once read and with at least one manual position. */
+ * only once read and with at least one manual position; "De fora" while a
+ * saved wallet is shown (`outside`; its positions count in "Todas" too). */
 export function worldTabs(
   positions: readonly Position[],
   dollarVisible: boolean,
   loaded: boolean,
   kindOf: KindOf = allManual,
   dualEnabled = true,
+  outside?: { positions: readonly Position[]; loaded: boolean },
 ): WorldTabItem[] {
   const listed = (world: Quote | undefined, kind: PanelKind) =>
-    loaded ? panelPositions(positions, world, kind, kindOf) : undefined;
+    kind === "outside"
+      ? outside?.loaded
+        ? [...outside.positions]
+        : undefined
+      : !loaded
+        ? undefined
+        : kind === "all" && outside
+          ? [...positions, ...outside.positions]
+          : panelPositions(positions, world, kind, kindOf);
   const tab = (
     id: PanelTabId,
     kind: PanelKind,
@@ -182,6 +199,7 @@ export function worldTabs(
     ...pair("SOL"),
     ...(dollarVisible ? pair("USDC") : []),
     ...(manual ? [manualTab] : []),
+    ...(outside ? [tab("outside", "outside", OUTSIDE_LABEL)] : []),
   ];
   return own.length >= 2 ? [tab("all", "all", "Todas"), ...own] : own;
 }
@@ -191,7 +209,8 @@ export function worldTabs(
  * visit) also needs a position there, so a new visit never opens on an
  * empty tab while the positions are in another. Without one: Auto Grid of
  * the open world if it has any, else its Auto Grid dual if it has any, else
- * Manuais if it exists, else Auto Grid (the empty tab says so). */
+ * Manuais if it exists, else De fora if it has any, else Auto Grid (the
+ * empty tab says so). */
 export function activeKind(input: {
   choice: PanelKind | undefined;
   world: Quote;
@@ -206,6 +225,13 @@ export function activeKind(input: {
     return "auto-grid";
   if ((tab(panelTabId(input.world, "dual"))?.count ?? 0) > 0) return "dual";
   if (tab("manual")) return "manual";
+  // Only once his own were read: a read of his that is late or failed keeps
+  // his tab, where that is said.
+  if (
+    (tab("outside")?.count ?? 0) > 0 &&
+    input.tabs.some((t) => t.id !== "outside" && t.count !== undefined)
+  )
+    return "outside";
   return "auto-grid";
 }
 
@@ -356,9 +382,9 @@ export function worldListing(
   filter: PositionFilter,
   sort: PositionSort,
   previous: readonly string[] = [],
-  /** The open type tab: its positions only ("manual", "all": both
-   * worlds'). */
-  type?: { kind: PanelKind; kindOf: KindOf },
+  /** The open type tab: its positions only ("manual", "outside", "all":
+   * both worlds'). */
+  type?: { kind: PanelKind; kindOf: KindOf<ListedKind> },
 ) {
   const own = type
     ? panelPositions(
@@ -379,6 +405,7 @@ export function emptyWorldTitle(
   state: { monitored: boolean; loaded: boolean },
   kind?: PanelKind,
 ): string {
+  if (kind === "outside") return "Sem posições abertas";
   if (!state.monitored) return "Sem carteira conectada";
   if (!state.loaded) return "Consultando posições…";
   if (kind === "all") return "Sem posições abertas";

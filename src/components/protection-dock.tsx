@@ -1,4 +1,5 @@
 "use client";
+import { exitMonitor } from "@/lib/rules-read";
 import { uiText } from "@/lib/i18n";
 import { EXIT_ACTIVE_STATES } from "@/lib/rule-state";
 import { useCallback, useEffect, useState } from "react";
@@ -133,16 +134,30 @@ export function ProtectionDockView({
       data?.vaultUnlocked &&
       !exitDistances(rule, now).fresh,
   ).length;
+  // A sale under way comes first, then a check that is late or keeps
+  // failing (one error in a row is no news): the closed pill says it too.
+  const leaving = rules.filter(({ rule }) => rule.state === "exiting").length;
+  const late = rules.filter(
+    ({ rule, job }) =>
+      EXIT_ACTIVE_STATES.includes(rule.state) &&
+      job.attached &&
+      data?.vaultUnlocked &&
+      exitMonitor(rule, job, now),
+  ).length;
   const summary = error
     ? "Sem conexão"
     : data
       ? data.authenticated
-        ? `${active - waiting} ativos${waiting ? ` · ${waiting} aguardando PnL` : ""}`
+        ? leaving
+          ? `${leaving} saindo agora`
+          : late
+            ? `${late} com verificação atrasada`
+            : `${active - waiting} ativos${waiting ? ` · ${waiting} aguardando PnL` : ""}`
         : "Conectar carteira"
       : "Carregando…";
   return (
     <section
-      className={`protection-dock monitor-tray${minimized ? "" : " is-open"}${error ? " is-warning" : ""}${minimized && !error && !!data?.authenticated && rules.length === 0 ? " is-idle" : ""}`}
+      className={`protection-dock monitor-tray${minimized ? "" : " is-open"}${error || (data?.authenticated && (leaving || late)) ? " is-warning" : ""}${minimized && !error && !!data?.authenticated && rules.length === 0 ? " is-idle" : ""}`}
       aria-label={uiText("TP e SL em acompanhamento")}
     >
       <button

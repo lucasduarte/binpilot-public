@@ -1,6 +1,11 @@
 import { uiLocale, uiText } from "./i18n";
 import { pnlDuration, pnlPercent, type PnlShareModel } from "./pnl-share-card";
 import { formatNumber } from "./display-format";
+import {
+  cardChartCaption,
+  drawCardChart,
+  type PnlCardChart,
+} from "./render-card-chart";
 
 export const PNL_CARD_WIDTH = 1920;
 export const PNL_CARD_HEIGHT = 1080;
@@ -53,6 +58,9 @@ export function renderPnlCard<Image>(
   unit: "usd" | "sol",
   hidden: boolean,
   meme?: { image: Image & PnlCardImage; caption: string },
+  /** The price while it was open, in the meme's place; like it, never with
+   * the values hidden. */
+  chart?: PnlCardChart,
 ) {
   canvas.width = PNL_CARD_WIDTH;
   canvas.height = PNL_CARD_HEIGHT;
@@ -64,7 +72,8 @@ export function renderPnlCard<Image>(
   const percentage = unit === "usd" ? model.usdPercent : model.solPercent;
   const green = pnl !== undefined && pnl < 0 ? "#f6465d" : "#0ecb81";
   const veil = (s: string) => (hidden ? "••••••" : s);
-  const hasMeme = !!meme;
+  const drawnChart = hidden ? undefined : chart;
+  const hasMeme = !!meme || !!drawnChart;
   const number = (n?: number, digits = 2) =>
     n === undefined ? "—" : formatNumber(n, { maximumFractionDigits: digits });
   const amount = (n?: number, currency: "usd" | "sol" = unit) =>
@@ -202,6 +211,9 @@ export function renderPnlCard<Image>(
         ? model.feesUsd
         : model.feesSol
       : undefined;
+  // A period's result: what the winning closes made, what the losing took.
+  const gross =
+    pnl !== undefined ? model.consolidated?.gross?.[unit] : undefined;
   const split =
     pnl !== undefined && fees !== undefined
       ? (y: number, size: number) =>
@@ -217,7 +229,21 @@ export function renderPnlCard<Image>(
             size,
             hasMeme ? 1050 : 1780,
           )
-      : undefined;
+      : gross
+        ? (y: number, size: number) =>
+            parts(
+              [
+                [uiText("LUCRO BRUTO "), muted],
+                [veil(amount(gross.profit)), hidden ? white : "#0ecb81"],
+                [uiText("  ·  PERDA BRUTA "), muted],
+                [veil(amount(gross.loss)), hidden ? white : "#f6465d"],
+              ],
+              68,
+              y,
+              size,
+              hasMeme ? 1050 : 1780,
+            )
+        : undefined;
   const other = unit === "usd" ? model.sol : model.usd;
   // The other currency's figure, when there is one; the split takes its
   // place in a card without it (a dollar pool has no SOL figure).
@@ -231,7 +257,20 @@ export function renderPnlCard<Image>(
       hasMeme ? 1050 : 1780,
     );
   split?.(other === undefined ? 642 : 688, other === undefined ? 36 : 26);
-  if (hasMeme) {
+  if (drawnChart) {
+    drawCardChart(c, drawnChart, { x: 1170, y: 335, width: 685, height: 520 });
+    // Its own words: the prices are figures, the reason is translated there.
+    text(
+      cardChartCaption(drawnChart),
+      1170,
+      908,
+      25,
+      muted,
+      685,
+      display,
+      false,
+    );
+  } else if (meme) {
     const image = meme.image;
     const scale = Math.min(650 / image.naturalWidth, 570 / image.naturalHeight);
     const width = image.naturalWidth * scale,

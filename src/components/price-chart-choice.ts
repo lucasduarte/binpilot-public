@@ -9,6 +9,7 @@ import {
   CANDLE_FRAMES,
   DEFAULT_CANDLE_FRAME,
   type CandleFrame,
+  type PriceChartBars,
   type PriceChartFit,
 } from "@/lib/price-chart-model";
 
@@ -18,6 +19,7 @@ import {
  * closed (it is open unless closed by hand). */
 const FRAME_KEY = "binpilot-community:price-chart-frame:v1";
 const FIT_KEY = "binpilot-community:price-chart-fit:v1";
+const BARS_KEY = "binpilot-community:price-chart-bars:v1";
 const CLOSED_KEY = "binpilot-community:price-chart-closed:v1";
 /** Closed charts kept, the newest: a position that ended is forgotten. */
 const MAX_CLOSED = 60;
@@ -45,6 +47,7 @@ function subscribe(callback: () => void) {
       event.key === null ||
       event.key === FRAME_KEY ||
       event.key === FIT_KEY ||
+      event.key === BARS_KEY ||
       event.key === CLOSED_KEY
     )
       callback();
@@ -81,6 +84,15 @@ export const storedFit = (value: string): PriceChartFit =>
 export function usePriceChartFit() {
   const fit = storedFit(useStored(FIT_KEY));
   return [fit, (next: PriceChartFit) => write(FIT_KEY, next)] as const;
+}
+
+/** The remembered strip under the candles; the volume unless "Taxas". */
+export const storedBars = (value: string): PriceChartBars =>
+  value === "fees" ? "fees" : "volume";
+
+export function usePriceChartBars() {
+  const bars = storedBars(useStored(BARS_KEY));
+  return [bars, (next: PriceChartBars) => write(BARS_KEY, next)] as const;
 }
 
 /** The positions whose chart was closed by hand, oldest first. */

@@ -16,6 +16,8 @@ import {
   pairName,
   quote,
   shortAddress,
+  stopLossOn,
+  tokenName,
 } from "./telegram-format";
 import { readKeepList, readSellKeepList } from "./keep-list";
 import { readVolumeAlert } from "./volume-alert";
@@ -48,7 +50,18 @@ import type {
 } from "./types";
 import { type Located, UserError } from "./telegram-bot-types";
 import { FOLLOW_NAME, TPSL_FEE_GLOBAL_PAUSE } from "./telegram-bot-texts";
-import { tpslFeeAppliedText, ticker, hookText } from "./telegram-bot-lines";
+import {
+  hookText,
+  ladderParts,
+  ticker,
+  tpslFeeAppliedText,
+} from "./telegram-bot-lines";
+import {
+  outSinceOf,
+  RANGE_ALERT_KIND,
+  type RangeAlertState,
+} from "./range-alerts";
+import { outForShort } from "./range-out";
 import type { BotContext } from "./telegram-bot-context";
 
 /** What the Telegram bot's screens read (telegram-bot.ts): refs, the owner's
@@ -397,12 +410,79 @@ export function createBotReads(bot: BotContext) {
       sameRef(ref, telegramRef(secret, chatId, p.address)),
     );
     if (index < 0) return undefined;
-    const listed = listedNumber(await listingStateOf(chatId), positions[index]);
+    const position = positions[index];
+    const listed = listedNumber(await listingStateOf(chatId), position);
+    // "◀ GAMA" and "BETA ▶" of its card: the home's own order.
+    const parts = ladderParts(await runningLadders(wallet));
+    const loose = positions.filter((p) => !parts.has(p.address));
+    const at = loose.indexOf(position);
+    const beside = (step: number) => {
+      const other = loose[(at + step + loose.length) % loose.length];
+      return {
+        ref: telegramRef(secret, chatId, other.address),
+        name: tokenName(other),
+      };
+    };
     return {
       wallet,
-      position: positions[index],
+      position,
       ...(listed > 0 ? { index: listed } : {}),
+      ...(at >= 0 && loose.length > 1
+        ? { around: { previous: beside(-1), next: beside(1) } }
+        : {}),
     };
+  }
+  /** The ladders not ended yet; an unreadable list has none (their parts are
+   * then listed as loose positions). */
+  async function runningLadders(wallet: string) {
+    const ladders = await d.ladders?.list(wallet).catch((error) => {
+      logSwallowed("telegram-bot:runningLadders", error);
+    });
+    return (ladders ?? []).filter((rule) => rule.state !== "ended");
+  }
+  /** How long each position has been out of its range ("há 2 dias"), as the
+   * range monitor saw it leave (range-alerts.ts); a position whose leaving it
+   * did not see is not there. Never fails: the screens only say less. */
+  async function outOf(wallet: string) {
+    const state = await d.store
+      .get<RangeAlertState>(RANGE_ALERT_KIND, wallet)
+      .catch((error) => (logSwallowed("telegram-bot:outOf", error), null));
+    return new Map(
+      [...outSinceOf(state)].flatMap(([address, since]) => {
+        const ms = d.now() - since;
+        return ms >= 60_000 ? [[address, outForShort(ms)] as const] : [];
+      }),
+    );
+  }
+  /** The positions that could have a stop loss and have none in effect, by
+   * address: for the home's "sem stop loss". An Auto Grid's position (the
+   * grid's follower, the dual) is never one of them: its strategy buys the
+   * fall and the bot offers it no TP/SL. Undefined when a list of rules
+   * could not be read: an unread rule is not a missing one, so nothing is
+   * said. */
+  async function noStopOf(wallet: string, positions: readonly Position[]) {
+    if (!positions.length) return new Set<string>();
+    const rules = await Promise.all([
+      d.exits.list(wallet),
+      d.followers.list(wallet),
+      d.duals ? d.duals.list(wallet) : [],
+    ]).catch((error) => (logSwallowed("telegram-bot:noStopOf", error), null));
+    if (!rules) return undefined;
+    const [exits, followers, duals] = rules;
+    const automatic = new Set([
+      ...followers
+        .filter((rule) => rule.grid && !rule.endedAt)
+        .map((rule) => rule.position),
+      ...duals.filter((rule) => !rule.endedAt).map((rule) => rule.position),
+    ]);
+    return new Set(
+      positions
+        .filter(
+          (position) =>
+            !automatic.has(position.address) && !stopLossOn(position, exits),
+        )
+        .map((position) => position.address),
+    );
   }
   async function resolvePosition(
     chatId: number,
@@ -629,6 +709,9 @@ export function createBotReads(bot: BotContext) {
     listingStateOf,
     listedNumber,
     locate,
+    runningLadders,
+    outOf,
+    noStopOf,
     resolvePosition,
     busyFor,
     pendingOf,

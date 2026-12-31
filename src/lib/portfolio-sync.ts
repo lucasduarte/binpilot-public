@@ -11,21 +11,21 @@ export type OperationsSnapshot = { operations: Operation[] };
 
 export const PORTFOLIO_POLL_MS = 30_000;
 
-/** The two reads fail on their own; the panel shows one message: the
- * portfolio's first, else the operations'. */
-export function createSyncErrors(show: (message: string) => void) {
-  let portfolio = "";
-  let operations = "";
-  return {
-    portfolio(message: string) {
-      portfolio = message;
-      show(portfolio || operations);
-    },
-    operations(message: string) {
-      // A success must not wipe a message that is not ours.
-      const had = operations;
-      operations = message;
-      if (message || had) show(portfolio || operations);
-    },
+/** Positions read this long ago (three polls) no longer pass for now. */
+export const PORTFOLIO_STALE_MS = 90_000;
+
+/** The message of a background read in the page's one error banner. It says
+ * a failure once (closed by the owner, the next failed try does not bring it
+ * back) and clears only its own words: a command that failed ("Pausar" of a
+ * TP/SL) stays on screen until the owner closes it. */
+export function createSyncErrors(
+  show: (change: (current: string) => string) => void,
+) {
+  let shown = "";
+  return (message: string) => {
+    if (message === shown) return;
+    const ours = shown;
+    shown = message;
+    show((current) => (!current || current === ours ? message : current));
   };
 }

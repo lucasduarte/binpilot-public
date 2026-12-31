@@ -6,9 +6,10 @@ import {
   type AutoGridSettings,
   type AutoGridShape,
 } from "@/lib/auto-grid-policy";
+import { headroomPercent, type OpeningRangeMode } from "@/lib/headroom";
 import type { Strategy } from "@/lib/types";
 
-export type RangeMode = "both" | "bid" | "ask";
+export type RangeMode = OpeningRangeMode;
 
 /** The opening wizard's fields that turning the Auto Grid on sets. */
 export type GridOpeningFields<Draft> = {
@@ -40,6 +41,19 @@ export type GridToggle<Draft> = {
   gridMode?: "ask";
 };
 
+/** The range kind the wizard shows while this grid is on: only SOL below the
+ * price ("ask" in a SOL-TOKEN pool), or, with room above the price
+ * (headroom.ts), only SOL with bins on both sides. */
+export const gridRangeMode = (
+  state: Pick<GridToggle<unknown>, "grid" | "gridMode">,
+): RangeMode =>
+  headroomPercent(state.grid) ? "room" : (state.gridMode ?? "bid");
+
+/** The width below the pool's price that spans the same bins as a rise of
+ * `percent` of the token of a SOL-TOKEN pool: 1 − 1 / (1 + p). */
+export const fallPercentOf = (percent: number) =>
+  Math.round((percent / (100 + percent)) * 10000) / 100;
+
 /** The width above the price ("ask", %) that spans the same bins as a range
  * `widthPercent` below it: 1 + u = 1 / (1 − w). */
 export const askPercentOf = (widthPercent: number) =>
@@ -61,6 +75,7 @@ export function toggleAutoGrid<Draft>(
   // A SOL-TOKEN pool: SOL is token X, so the grid is SOL only ABOVE the
   // price there (grid-mirror.ts), the same bins as its width below.
   const solFirst = state.grid ? state.gridMode === "ask" : options.solFirst;
+  const above = headroomPercent(value);
   return {
     grid: value,
     saved: state.grid && state.saved ? state.saved : state.fields,
@@ -72,13 +87,15 @@ export function toggleAutoGrid<Draft>(
       parallelOpening: false,
       ...(solFirst
         ? {
-            rangeMode: "ask" as const,
+            rangeMode: above ? ("room" as const) : ("ask" as const),
             upper: askPercentOf(value.widthPercent),
+            ...(above ? { lower: fallPercentOf(above) } : {}),
             amountY: "",
           }
         : {
-            rangeMode: "bid" as const,
+            rangeMode: above ? ("room" as const) : ("bid" as const),
             lower: value.widthPercent,
+            ...(above ? { upper: above } : {}),
             amountX: "",
           }),
     },
@@ -135,9 +152,13 @@ export function editOpening<Draft>(
     changes.map((key) => [key, edit[key]]),
   ) as OpeningEdit;
   // The width above the price is the grid's own only in a SOL-TOKEN pool
-  // (gridMode "ask"); elsewhere it does not touch the grid.
+  // (gridMode "ask") or with room above the price; elsewhere it does not
+  // touch the grid.
   const gridChanges = changes.filter(
-    (key) => key !== "upper" || state.gridMode === "ask",
+    (key) =>
+      key !== "upper" ||
+      state.gridMode === "ask" ||
+      !!headroomPercent(state.grid),
   );
   if (!state.grid || !gridChanges.length)
     return { state: { ...state, fields: { ...state.fields, ...patch } } };
@@ -153,7 +174,12 @@ export function editOpening<Draft>(
   const off = toggleAutoGrid(state, null, emptyExitDraft);
   const rangeMode =
     patch.rangeMode ??
-    (patch.lower !== undefined ? state.fields.rangeMode : off.fields.rangeMode);
+    (patch.lower !== undefined ||
+    (patch.upper !== undefined && state.fields.rangeMode === "room")
+      ? state.fields.rangeMode
+      : off.fields.rangeMode);
+  // The one token of a `room` range: SOL, token X in a SOL-TOKEN pool.
+  const roomX = rangeMode === "room" && state.gridMode === "ask";
   return {
     state: {
       ...off,
@@ -164,9 +190,11 @@ export function editOpening<Draft>(
         // The other token's field is disabled below the price: an amount of
         // it given back from a two-sided range would block the opening.
         amountX:
-          rangeMode === "bid" && off.fields.rangeMode !== "bid"
+          (rangeMode === "bid" || (rangeMode === "room" && !roomX)) &&
+          off.fields.rangeMode !== rangeMode
             ? "0"
             : off.fields.amountX,
+        ...(roomX && off.fields.rangeMode !== "room" ? { amountY: "0" } : {}),
       },
     },
     notice: gridOffNotice(

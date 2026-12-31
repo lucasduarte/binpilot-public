@@ -2,7 +2,7 @@
 
 import { uiText } from "@/lib/i18n";
 import { useMemo, useState, type ReactNode } from "react";
-import { formatNumber } from "@/lib/display-format";
+import { formatNumber, signOf } from "@/lib/display-format";
 import type { PnlUnit } from "@/lib/portfolio-performance";
 import {
   breakdownVerdict,
@@ -31,12 +31,12 @@ export function shortAmount(
   withUnit = true,
 ) {
   const abs = Math.abs(value);
-  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
   const usdDigits = abs >= 10 || (dense && abs >= 1) ? 0 : 2;
   const solDigits = abs >= 100 ? 0 : abs >= 10 || dense ? 1 : 2;
   const text = formatNumber(abs, {
     maximumFractionDigits: unit === "usd" ? usdDigits : solDigits,
   });
+  const sign = signOf(value, text);
   if (!withUnit) return `${sign}${text}`;
   if (unit === "usd") return `${sign}$${text}`;
   return dense ? `${sign}${text}` : `${sign}${text}\u00a0SOL`;
@@ -178,7 +178,7 @@ export function BreakdownChart({
   const detail = (b: BreakdownGroup["buckets"][number]) =>
     b.closes === 0
       ? `${b.label}: nenhum fechamento`
-      : `${b.label}: ${money(b.pnl)} · ${b.closes} ${b.closes === 1 ? "fechamento" : "fechamentos"} · acerto ${b.winRate === undefined ? "—" : `${formatNumber(b.winRate, { maximumFractionDigits: 0 })}%`}`;
+      : `${b.label}: ${money(b.pnl)} · ${b.closes} ${b.closes === 1 ? "fechamento" : "fechamentos"}${b.closes > 1 && b.average !== undefined ? ` · média ${money(b.average)}` : ""} · acerto ${b.winRate === undefined ? "—" : `${formatNumber(b.winRate, { maximumFractionDigits: 0 })}%`}`;
   const top = Math.max(0, ...group.buckets.map((b) => b.pnl));
   const bottom = Math.max(0, ...group.buckets.map((b) => -b.pnl));
   const span = top + bottom || 1;
@@ -262,6 +262,13 @@ export function BreakdownChart({
                       `${b.closes} · ${b.winRate === undefined ? "—" : `${formatNumber(b.winRate, { maximumFractionDigits: 0 })}%`}`,
                     )
                   : "—"}
+              </small>
+            )}
+            {!dense && b.closes > 1 && b.average !== undefined && (
+              <small className="average">
+                {uiText(
+                  `${hidden ? "••" : shortAmount(b.average, unit, false, unit === "usd")} cada`,
+                )}
               </small>
             )}
           </div>

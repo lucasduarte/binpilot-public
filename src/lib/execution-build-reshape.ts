@@ -18,8 +18,10 @@ import {
   belowFloorLeftoverTooBig,
   rebalanceNowDriftRefusal,
 } from "./rebalance-now";
+import { headroomEdge } from "./headroom";
 import {
   buildPositionReshape,
+  headroomDeposits,
   reshapeMovedBps,
   reshapeUnchanged,
 } from "./position-reshape";
@@ -69,6 +71,7 @@ export async function buildReshapeBlockAction(build: BuildContext) {
   let episode: BlockEpisode;
   let index: number;
   let rebuild = false;
+  let emptyEdge: "top" | "bottom" | undefined;
   let strategy: Strategy = "bidask";
   let feeTokenRefusal: string | undefined;
   let manualOf: Operation | undefined;
@@ -100,6 +103,7 @@ export async function buildReshapeBlockAction(build: BuildContext) {
     episode = gridEpisode;
     index = input.gridBlock.step;
     rebuild = gridEpisode.kind === "rebuild";
+    if (rebuild) emptyEdge = headroomEdge(rule);
     // Its label: the episode's target was planned in the grid's shape.
     strategy = autoGridStrategy(rule.grid.settings);
     feeTokenRefusal =
@@ -160,6 +164,7 @@ export async function buildReshapeBlockAction(build: BuildContext) {
       y: BigInt(episode.transit.y || "0"),
     },
     rebuild,
+    ...(emptyEdge ? { emptyEdge } : {}),
     // The plan capped it, or no block after it takes that token: it may
     // take all the episode has in the wallet, scaled down, never more.
     cap: (() => {
@@ -522,7 +527,19 @@ export async function buildReshapeAction(build: BuildContext) {
               y: BN,
             ) => dualDeposits(range, active, binStep, x, y, dualShape),
           }
-        : {}),
+        : // A grid with room above the price (headroom.ts): while it holds only
+          // SOL, that goes only under the price.
+          headroomEdge(gridRule)
+          ? {
+              depositsFor: (
+                range: { minBin: number; maxBin: number },
+                active: number,
+                binStep: number,
+                x: BN,
+                y: BN,
+              ) => headroomDeposits(range, active, binStep, x, y, strategy),
+            }
+          : {}),
     },
     user,
   );

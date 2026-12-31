@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SOL, MAJOR_MINTS } from "./tokens";
+import { singleTokenFees } from "./pool-fee-mode";
 import {
   volumeWindows,
   meetsVolumeMinimum,
@@ -18,6 +19,9 @@ import type { Pool, PoolWindow } from "./types";
 export { MAJOR_MINTS };
 export const scannerFiltersSchema = z.object({
   solOnly: z.boolean().default(false),
+  /** Pools that charge every swap in SOL (pool-fee-mode.ts). One whose mode
+   * was not read does not pass. */
+  feeInSolOnly: z.boolean().default(false),
   hideMajors: z.boolean().default(false),
   minTvl: z.number().finite().min(0).max(1e15).default(0),
   minVolume: z.number().finite().min(0).max(1e15).default(0),
@@ -94,6 +98,7 @@ export function matchesScannerPool(
     within(poolAgeHours(pool, now), filters.minAgeHours, filters.maxAgeHours) &&
     within(pool.fee, filters.minFee, filters.maxFee) &&
     (!filters.solOnly || [pool.x.mint, pool.y.mint].includes(SOL)) &&
+    (!filters.feeInSolOnly || !!singleTokenFees(pool)?.sol) &&
     (!filters.hideMajors ||
       ![pool.x.mint, pool.y.mint].every((m) => MAJOR_MINTS.includes(m))) &&
     (!filters.binStep || pool.binStep === filters.binStep) &&
@@ -140,6 +145,7 @@ export function scannerFilterProblems(filters: ScannerFilters): string[] {
 export function activeFilterCount(filters: ScannerFilters) {
   return (
     Number(filters.solOnly) +
+    Number(filters.feeInSolOnly) +
     Number(filters.hideMajors) +
     Number(filters.minTvl > 0 || filters.maxTvl > 0) +
     Number(filters.minVolume > 0) +
@@ -184,6 +190,9 @@ export function activeFilterChips(filters: ScannerFilters): FilterChip[] {
   const usd = (value: number) => compactUsd(value);
   const percent = (value: number) => `${formatNumber(value)}%`;
   add("solOnly", filters.solOnly, "Pares com SOL", { solOnly: false });
+  add("feeInSolOnly", filters.feeInSolOnly, "Taxa só em SOL", {
+    feeInSolOnly: false,
+  });
   add("hideMajors", filters.hideMajors, "Sem pares entre majors", {
     hideMajors: false,
   });
@@ -318,6 +327,7 @@ export const scannerFilterIds = [
   "maxBundles",
   "binStep",
   "solOnly",
+  "feeInSolOnly",
   "hideMajors",
   "hideSuspicious",
 ] as const;
@@ -336,6 +346,7 @@ export const scannerFilterLabel: Record<ScannerFilterId, string> = {
   maxBundles: "Bundles",
   binStep: "Bin step",
   solOnly: "Sem SOL",
+  feeInSolOnly: "Taxa",
   hideMajors: "Majors",
   hideSuspicious: "Suspeita",
 };
@@ -522,6 +533,13 @@ export function scannerFilterReasons(
     );
   if (filters.solOnly && ![pool.x.mint, pool.y.mint].includes(SOL))
     add("solOnly", "Sem SOL");
+  if (filters.feeInSolOnly && !singleTokenFees(pool)?.sol)
+    add(
+      "feeInSolOnly",
+      pool.collectFeeMode === undefined
+        ? "Token da taxa indisponível"
+        : "Taxa também em token",
+    );
   if (
     filters.hideMajors &&
     [pool.x.mint, pool.y.mint].every((m) => MAJOR_MINTS.includes(m))

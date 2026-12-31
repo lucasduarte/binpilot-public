@@ -7,6 +7,7 @@ import type { Pool, Token } from "./types";
 import { tokenTransferTax } from "./token-transfer-tax";
 import { cachedTokenMetadata, tokenMetadata } from "./token-images";
 import { logSwallowed } from "./diagnostic-log";
+import { feeModeOf } from "./pool-fee-mode";
 
 /** Cached ticker or, on a miss, warm the off-chain metadata cache for the
  * next read (never blocks the snapshot; `paid: false` without the Jupiter
@@ -82,6 +83,7 @@ export function poolFromPositionSnapshot(
       .mul(100)
       .div(FEE_PRECISION.toString())
       .toNumber(),
+    ...feeModeOf(group.lbPair.parameters?.collectFeeMode),
     // Without an index record these are placeholders (unknown, not zero).
     // Their readers (TVL drain, follower fee pace, liquidity alert) already
     // skip a TVL of 0; poolTvl/poolVolume/poolFees go by `unindexed`.

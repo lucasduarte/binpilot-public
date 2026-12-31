@@ -10,6 +10,7 @@ import { cancelOperation, isRecoveryActive } from "./operation-recovery";
 import { FollowMoveSimulationRejected } from "./follow-rebalance";
 import {
   followAmountRefusalRaced,
+  gridHalfOpen,
   type FollowSnapshot,
 } from "./range-follow-policy";
 import { episodeAfterUnlanded } from "./auto-grid-episode";
@@ -48,6 +49,7 @@ import {
   UNSIGNED_MOVE_STOPPED,
   VAULT_WAIT_MESSAGE,
   followNotice,
+  RETRIES_ALONE,
   priceRaceDelayMs,
   retryPending,
   retryText,
@@ -213,6 +215,32 @@ export const blockStepReleased = (
         },
       }
     : {};
+/** The owner asked for the rebalance in blocks and was told that nothing went
+ * out: its episode, already on the rule, ends there. Left behind, its first
+ * block would leave by itself seconds later. An episode with any block sent,
+ * landed or in the wallet goes on (rebalanceUnderWay). */
+export async function dropUnsentManualEpisode(id: string, wallet: string) {
+  const rule = await get<RangeFollowRule>("range-follow", id, wallet);
+  if (
+    !rule?.grid?.episode ||
+    rule.grid.episode.reason !== "manual" ||
+    !["watching", "paused"].includes(rule.state) ||
+    rebalanceUnderWay({ grid: rule.grid })
+  )
+    return null;
+  const { episode, ...grid } = rule.grid;
+  noteMark("grid-episode-dropped", { rule: id, episode: episode.id });
+  return update(rule, {
+    grid,
+    // A paused rule keeps the words (and the author) of its pause.
+    ...(rule.state === "watching"
+      ? { message: manualRebalanceRefused(rule) }
+      : {}),
+  });
+}
+/** What the rule says after a rebalance the owner asked for sent nothing. */
+export const manualRebalanceRefused = (rule: Pick<RangeFollowRule, "grid">) =>
+  `O rebalanceamento pedido por você não saiu; nada foi assinado nem enviado. O ${gridName(rule.grid)} segue vigiando a posição.`;
 /** What gives the exit below the floor back to the follower: nothing of its
  * redistribution was signed and the cause was not the transaction's. */
 export const reopenedBelowFloorExit = (
@@ -400,7 +428,8 @@ export const rebalanceUnderWay = ({
   halfRebalance,
   grid,
 }: Pick<RangeFollowRule, "halfRebalance" | "grid">) =>
-  !!halfRebalance ||
+  // Past its window and tries nothing finishes the half any more.
+  gridHalfOpen(halfRebalance, Date.now()) ||
   (!!grid?.episode &&
     (grid.episode.sends > 0 ||
       episodeHasTransit(grid.episode) ||
@@ -497,6 +526,9 @@ export async function priceRaced(
       {
         level: "warning",
         subject: `${rule.position}:price-race:${race.since}`,
+        // It keeps trying by itself; only the wallet short of SOL waits for
+        // the owner, and rings.
+        ...(kind === "sol" ? {} : RETRIES_ALONE),
       },
     );
   }

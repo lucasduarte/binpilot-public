@@ -22,7 +22,12 @@ import {
 import DLMM, { RebalancePosition } from "./sdk";
 import { rpc, opt, programId } from "./meteora";
 import { buildCheckedMove } from "./dlmm-minimum-liquidity";
-import { reshapeDeposits, reshapeResidualTransfer } from "./position-reshape";
+import { headroomEdge } from "./headroom";
+import {
+  headroomDeposits,
+  reshapeDeposits,
+  reshapeResidualTransfer,
+} from "./position-reshape";
 import { noteMark } from "./operation-log";
 import {
   FOLLOW_BASE_TOLERANCE_BINS,
@@ -543,14 +548,11 @@ async function buildRebalance(
       throw new Error("A posição já negociou ou não possui SOL.");
     // The range in real bins (the plan above is in the rule's view).
     const realBins = viewRange(side, range);
-    const deposits = reshapeDeposits(
-      realBins,
-      active,
-      client.lbPair.binStep,
-      x,
-      y,
-      followStrategy(rule),
-    );
+    const deposits = (
+      headroomEdge(manual ? undefined : rule)
+        ? headroomDeposits
+        : reshapeDeposits
+    )(realBins, active, client.lbPair.binStep, x, y, followStrategy(rule));
     const response = await client.simulateRebalancePosition(
       position.publicKey,
       position.positionData,

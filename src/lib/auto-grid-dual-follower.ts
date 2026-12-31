@@ -1,6 +1,7 @@
 import { countOf } from "./plural";
 import Decimal from "decimal.js";
 import {
+  DUAL_ABOVE_SEEN_EVERY_MS,
   DUAL_DAILY_BUDGET_DEFAULT_SOL,
   DUAL_MAX_SIDE_BINS,
   dualAfterMovement,
@@ -33,7 +34,12 @@ import {
   dualRebalanceDecision,
   dualRebalanceTriggerText,
 } from "./auto-grid-dual-auto-rebalance";
-import { FOLLOW_REPEAT_FREE, FOLLOW_REPEAT_NOTICE_MS } from "./follow-repeat";
+import {
+  FOLLOW_REPEAT_FREE,
+  FOLLOW_REPEAT_GROW_AFTER_MS,
+  FOLLOW_REPEAT_NOTICE_MS,
+  FOLLOW_STUCK_MS,
+} from "./follow-repeat";
 import {
   FOLLOW_REFUSED_STREAK_ALERT,
   GRID_UNLANDED_PAUSE_AT,
@@ -144,17 +150,30 @@ const stamp = (d: DualDeps) => new Date(d.now()).toISOString();
 const text = (error: unknown) =>
   (error instanceof Error ? error.message : String(error ?? "")).split("\n")[0];
 
+/** Another operation of the position still holds it: one that is executing,
+ * whose recovery runs, or with a signature that can still land. The rule's
+ * own pending operation is not "another", nor its opening WHILE IT ARMS on
+ * it: a rule back to watching with its opening still sending (resumed before
+ * the opening it paused on, or paused during the arming and resumed) would
+ * move the position under deposits still going to the old bins. An operation that
+ * ended PARTIAL (one side of a rebalance in two sides landed, the other was
+ * refused) with nothing in flight holds nothing: nothing of it can land any
+ * more, and counting it as busy forever would leave the other half unfinished,
+ * every attempt silently held. */
 export function dualOperationHoldsPosition(
   op: Operation,
   rule: Pick<
     AutoGridDualRule,
-    "network" | "position" | "pendingOperation" | "openingOperation"
+    "network" | "position" | "pendingOperation" | "openingOperation" | "state"
   >,
 ) {
   if (op.network !== rule.network) return false;
   if (op.input.position !== undefined && op.input.position !== rule.position)
     return false;
-  if (op.id === rule.pendingOperation || op.id === rule.openingOperation)
+  if (
+    op.id === rule.pendingOperation ||
+    (op.id === rule.openingOperation && rule.state === "arming")
+  )
     return false;
   if (op.cancelledAt || operationTerminal(op)) return false;
   return (
@@ -727,6 +746,10 @@ async function settleBudget(rule: AutoGridDualRule, d: DualDeps) {
 // Events
 // ---------------------------------------------------------------------------
 
+/** It goes on by itself: a step of the movement on Telegram, over its
+ * message and without sound (range-follow-notices.ts). */
+const RETRIES_ALONE = { move: "step", quiet: true } as const;
+
 function event(
   rule: AutoGridDualRule,
   type: "follow-moved" | "follow-failed" | "follow-stopped",
@@ -736,9 +759,12 @@ function event(
     level?: "info" | "warning" | "error";
     subject?: string;
     signature?: string;
-  } = {},
+  } & Pick<NotificationEvent, "headline" | "move" | "quiet"> = {},
 ): NotificationEvent {
   return {
+    ...(options.headline ? { headline: options.headline } : {}),
+    ...(options.move ? { move: options.move } : {}),
+    ...(options.quiet ? { quiet: true } : {}),
     type,
     wallet: rule.wallet,
     pool: rule.pool,
@@ -1070,7 +1096,10 @@ const plainRefusal = (reason: string) =>
       : "A rede recusou a simulação. Nada foi assinado.";
 /** When each rule last told the owner of a failure (in memory, as the Auto
  * Grid's job): at most one notice every DUAL_FAILURE_NOTICE_MS. */
-const failureNoticesOf = new WeakMap<DualDeps, Map<string, number>>();
+const failureNoticesOf = new WeakMap<
+  DualDeps,
+  Map<string, { at: number; since: number; rangAt?: number }>
+>();
 /** The rules whose owner was WARNED in this episode that something did not go
  * (a failure told, a send refused by the price told with "vou tentar de
  * novo", the price-run notice): only they hear "não há mais o que mover" when
@@ -1094,7 +1123,12 @@ export const dualFailureNoticeSpacingMs = (failures: number) =>
 
 /** A failure that is not the price (the Auto Grid's retryFailure): counted,
  * backed off (10 s doubling to 120 s), never a pause; the rule keeps trying
- * and the owner hears of it at most every 10 minutes. */
+ * and the owner hears of it at most every 10 minutes. The first ones are a
+ * step of the movement, without sound; one that stands (the wallet short of
+ * SOL, or FOLLOW_REPEAT_GROW_AFTER_MS of failures in a row) may be waiting
+ * for the owner: it is told at once, and rings, never twice within
+ * FOLLOW_STUCK_MS (the price in and out of the trigger starts another run of
+ * failures each time). */
 async function failure(
   rule: AutoGridDualRule,
   d: DualDeps,
@@ -1130,11 +1164,25 @@ async function failure(
   let notices = failureNoticesOf.get(d);
   if (!notices) failureNoticesOf.set(d, (notices = new Map()));
   const last = notices.get(rule.id);
+  const since = failures > 1 ? (last?.since ?? d.now()) : d.now();
+  const stands =
+    failures > FOLLOW_REPEAT_FREE &&
+    (classifyFollowFailure(error)?.kind === "sol-short" ||
+      d.now() - since >= FOLLOW_REPEAT_GROW_AFTER_MS);
+  const rangAt = last?.rangAt;
+  const mayRing = rangAt === undefined || d.now() - rangAt >= FOLLOW_STUCK_MS;
+  const rangNow = rangAt !== undefined && rangAt >= since;
+  if (last) notices.set(rule.id, { ...last, since });
   if (
     last === undefined ||
-    d.now() - last >= dualFailureNoticeSpacingMs(failures)
+    d.now() - last.at >= dualFailureNoticeSpacingMs(failures) ||
+    (stands && !rangNow && mayRing)
   ) {
-    notices.set(rule.id, d.now());
+    notices.set(rule.id, {
+      at: d.now(),
+      since,
+      rangAt: stands ? d.now() : rangAt,
+    });
     warned(d).add(rule.id);
     if (notices.size > 200) notices.delete(notices.keys().next().value!);
     const refused =
@@ -1144,9 +1192,11 @@ async function failure(
       event(
         saved,
         "follow-failed",
-        refused
-          ? "Auto Grid dual: o movimento não saiu"
-          : "Auto Grid dual: conferindo de novo",
+        stands
+          ? "Auto Grid dual: sigo sem conseguir mover"
+          : refused
+            ? "Auto Grid dual: o movimento não saiu"
+            : "Auto Grid dual: conferindo de novo",
         [
           plainRefusal(reason),
           `Vou tentar de novo sozinho em ${seconds} s (${failures} ${failures === 1 ? "falha" : "falhas seguidas"}). O Auto Grid dual segue ativo; não precisa retomar.`,
@@ -1154,6 +1204,7 @@ async function failure(
         {
           level: "warning",
           subject: `${rule.position}:dual-retry:${Math.floor(d.now() / DUAL_FAILURE_NOTICE_MS)}`,
+          ...(stands ? { move: "end" as const } : RETRIES_ALONE),
         },
       ),
     );
@@ -1399,6 +1450,11 @@ async function priceRace(
         {
           level: "warning",
           subject: `${rule.position}:dual-refused:${sent.id}`,
+          // As the Auto Grid's: only what it does not repeat by itself, or
+          // a long streak, rings.
+          ...(manual || outside || refusedSends >= FOLLOW_REFUSED_STREAK_ALERT
+            ? { move: "end" as const }
+            : RETRIES_ALONE),
           signature: [...sent.steps].reverse().find((s) => s.signature)
             ?.signature,
         },
@@ -1668,6 +1724,7 @@ async function alreadyShaped(
         {
           level: "info",
           subject: `${rule.position}:dual-half-done:${rule.halfRebalance.since}`,
+          move: "end",
         },
       ),
     );
@@ -2182,6 +2239,9 @@ async function settlePending(
           {
             level: "warning",
             subject: `${rule.position}:dual-half-try:${op.id}`,
+            ...(asked || (run?.count ?? 0) >= FOLLOW_REFUSED_STREAK_ALERT
+              ? {}
+              : RETRIES_ALONE),
             signature: op.steps.find(
               (s) => s.signature && s.status === "confirmed",
             )?.signature,
@@ -2575,7 +2635,11 @@ async function calm(rule: AutoGridDualRule, d: DualDeps, binStep?: number) {
             : "O preço recuou e ficou abaixo do gatilho; não há mais o que mover.",
           "Segue vigiando. Não precisa fazer nada.",
         ],
-        { level: "info", subject: `${rule.position}:dual-unneeded` },
+        {
+          level: "info",
+          subject: `${rule.position}:dual-unneeded`,
+          move: "end",
+        },
       ),
     );
 }
@@ -2828,8 +2892,14 @@ async function watch(rule: AutoGridDualRule, grant: string, d: DualDeps) {
     return;
   }
   if (decision.kind === "above") {
-    if (rule.aboveSince !== decision.since)
-      await d.save(rule, { aboveSince: decision.since });
+    // The clock, and that the price was seen above now (at most once a
+    // minute): the minutes count only time somebody watched.
+    if (
+      rule.aboveSince !== decision.since ||
+      rule.aboveSeenAt === undefined ||
+      now - rule.aboveSeenAt >= DUAL_ABOVE_SEEN_EVERY_MS
+    )
+      await d.save(rule, { aboveSince: decision.since, aboveSeenAt: now });
     return;
   }
   if (decision.kind === "wait") {
@@ -2861,6 +2931,20 @@ async function watch(rule: AutoGridDualRule, grant: string, d: DualDeps) {
     }
     await calm(rule, d, binStep);
     return;
+  }
+  // A move by the minutes' clock that is not sent yet (act waits: the hold
+  // after a transaction, the backoff of a failure, another operation on the
+  // position) is still the price seen above: the sighting is kept fresh, or
+  // a wait longer than DUAL_ABOVE_BLIND_MS would itself start the clock
+  // over and cost the owner the whole minutes again.
+  if (
+    decision.reason === "time" &&
+    (rule.aboveSeenAt === undefined ||
+      now - rule.aboveSeenAt >= DUAL_ABOVE_SEEN_EVERY_MS)
+  ) {
+    const seen = await d.save(rule, { aboveSeenAt: now });
+    if (!seen) return;
+    rule = seen;
   }
   await act(
     rule,

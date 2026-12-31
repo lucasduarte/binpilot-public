@@ -1,4 +1,5 @@
 "use client";
+import type { OpeningRangeMode } from "@/lib/headroom";
 import { usePanelLanguage } from "./language-switch";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -53,7 +54,11 @@ import {
   autoGridFitNote,
   type AutoGridSettings,
 } from "@/lib/auto-grid-policy";
-import { toggleAutoGrid, type GridToggle } from "./auto-grid-toggle";
+import {
+  gridRangeMode,
+  toggleAutoGrid,
+  type GridToggle,
+} from "./auto-grid-toggle";
 import type { SwapReturn } from "./swap-return";
 import type { MovePlan } from "./move-reopen";
 import { createExitTriggerDraft } from "./position-exit-control";
@@ -93,7 +98,10 @@ import { useEngineStatus } from "./engine-status";
 import { vaultNotice } from "@/lib/vault-ui";
 import { restoreTransactionNotices } from "@/lib/transaction-notices";
 import { createServicesPoll, servicesRules } from "./services-snapshot";
-import { usePollSelect } from "./shared-poll";
+import { usePollRules, usePollSelect } from "./shared-poll";
+import { cardRules } from "@/lib/rules-read";
+import { fuelText, moveFuel } from "@/lib/move-fuel";
+import { refreshedText, type ReadState } from "@/lib/data-age";
 import { solPriceUsd } from "@/lib/portfolio-pnl-totals";
 import {
   parsePositionSort,
@@ -149,6 +157,7 @@ import { ScannerPage } from "./terminal/scanner-page";
 import { SimulatorPage } from "./simulator-page";
 import { useScannerWatchlist } from "./use-scanner-watchlist";
 import { LedgerPage } from "./terminal/ledger-page";
+import { useHiddenValues } from "./hidden-values";
 import { AppFooter } from "./terminal/app-footer";
 import { ShareDialogs } from "./terminal/share-dialogs";
 import { WalletDialog } from "./terminal/wallet-dialog";
@@ -172,6 +181,7 @@ import { resultPnl } from "@/lib/position-unit";
 import { useConnections } from "./terminal/use-connections";
 import { usePanelAlerts } from "./terminal/use-panel-alerts";
 import { usePanelViews } from "./terminal/use-panel-views";
+import { useOutsideWallets } from "./use-outside-wallets";
 export default function Terminal() {
   const language = usePanelLanguage();
   const router = useRouter();
@@ -184,7 +194,7 @@ export default function Terminal() {
     },
     [router],
   );
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useHiddenValues();
   const [readPositions, setPositions] = useState<Position[]>([]);
   const { positions, setChoices } = useUnitChoices(readPositions);
   // The Simulador offers the open positions' pools, one each.
@@ -225,9 +235,13 @@ export default function Terminal() {
   const [portfolioLoaded, setPortfolioLoaded] = useState(false);
   /** The operations read answered for this wallet (its alerts are listed). */
   const [operationsLoaded, setOperationsLoaded] = useState(false);
+  /** Why the last read of the operations failed ("": it worked). */
+  const [operationsFailed, setOperationsFailed] = useState("");
   const [watchedWallet, setWatchedWallet] = useState("");
   const [walletInput, setWalletInput] = useState("");
-  const [portfolioBusy, setPortfolioBusy] = useState(false);
+  /** The positions' read: when, whether one runs now, why the last failed. */
+  const [portfolioRead, setPortfolioRead] = useState<ReadState>({});
+  const portfolioBusy = !!portfolioRead.busy;
   const [portfolioUpdated, setPortfolioUpdated] = useState("");
   const [monitorClock, setMonitorClock] = useState(Date.now());
   // Cards or Tabela: the choice is remembered per browser.
@@ -357,6 +371,10 @@ export default function Terminal() {
     error: searchError,
     nextPage: scannerNextPage,
     more: loadMorePools,
+    moreError: poolsMoreError,
+    readAt: poolsReadAt,
+    triedAt: poolsTriedAt,
+    answered: poolsAnswered,
   } = usePoolSearch(
     query,
     sort,
@@ -382,6 +400,8 @@ export default function Terminal() {
   const [vaultStatus, setVaultStatus] = useState<ServerVaultStatus | null>(
     null,
   );
+  /** The vault was asked for once, answered or not. */
+  const [vaultAsked, setVaultAsked] = useState(false);
   const [replaceVault, setReplaceVault] = useState(false);
   const [sourcePath, setSourcePath] = useState("");
   const [vaultPassword, setVaultPassword] = useState("");
@@ -488,6 +508,7 @@ export default function Terminal() {
         hidden: scannerHidden,
         loading: poolsLoading,
         error: searchError,
+        answered: poolsAnswered,
       };
   const [step, setStep] = useState(0);
   const [selected, setSelected] = useState<Pool | null>(null);
@@ -615,6 +636,13 @@ export default function Terminal() {
   const dual = useAutoGridDual(
     signingMode === "vault" ? account?.address : undefined,
   );
+  const servicesRead = usePollRules(servicesPoll);
+  /** What the cards can say of their automations (rules-read.ts). */
+  const rulesRead = cardRules(servicesRead, dual.read);
+  const operationStart = (id: string | undefined) => {
+    const op = id ? operations.find((o) => o.id === id) : undefined;
+    return op && Date.parse(op.createdAt);
+  };
   const dualRuleOf = (position: string) =>
     dual.rules.find((r) => r.position === position && !r.endedAt);
   // Where each position was opened: the dual rule's own fixed mark, else the
@@ -630,6 +658,11 @@ export default function Terminal() {
       savedOpenings[position],
     );
   };
+  // How far the wallet's SOL goes in automatic moves (its button, its dialog).
+  const fuel = useMemo(
+    () => moveFuel(walletSol, operations, Date.now()),
+    [walletSol, operations],
+  );
   // The rebalances the bot made of each position, for the price charts.
   const rebalances = useMemo(
     () => rebalancesByPosition(operations),
@@ -720,13 +753,16 @@ export default function Terminal() {
     setShareOp(null);
     setShareModel(model);
   }
-  function openPositionShare(position: Position) {
+  function openPositionShare(
+    position: Position,
+    observedAt = portfolioUpdated,
+  ) {
     setWizard(null);
     setShareOp(null);
     setShareModel(null);
     setSharePosition({
       position: structuredClone({ ...position, pnl: resultPnl(position) }),
-      observedAt: portfolioUpdated,
+      observedAt,
     });
   }
   const [afterAction, setAfterAction] = useState<"reposition" | "sell" | null>(
@@ -749,6 +785,15 @@ export default function Terminal() {
   const portfolioAddress = useRef("");
   const monitoredAddress = account?.address || watchedWallet;
   portfolioAddress.current = monitoredAddress;
+  // The saved wallets he asked to see here too, read apart from his own
+  // (outside-wallet.ts): nothing but the Painel's list and the search ever
+  // gets them.
+  const outside = useOutsideWallets({
+    session: !!account,
+    active: tab === "board",
+    network: config.network,
+    own: [monitoredAddress, vaultAddress],
+  });
   // Positions closed outside the terminal (e.g. on meteora.ag) come from the
   // wallet's public Meteora history; terminal closes stay authoritative.
   const walletClosed = useWalletClosedPositions({
@@ -769,7 +814,7 @@ export default function Terminal() {
    * review it produced (`opId`): shown under "A cotação se atualiza
    * sozinha". */
   const [requoteChange, setRequoteChange] = useState<RequoteMark | null>(null);
-  const [rangeMode, setRangeMode] = useState<"both" | "bid" | "ask">("both");
+  const [rangeMode, setRangeMode] = useState<OpeningRangeMode>("both");
   gridState.current = {
     grid: autoGrid,
     // Kept only here, never in a render's state.
@@ -797,7 +842,7 @@ export default function Terminal() {
   useEffect(() => {
     const state = gridState.current;
     // The grid's own kind: "ask" in a SOL-TOKEN pool (grid-mirror.ts).
-    if (rangeMode === (state?.gridMode ?? "bid") || !state?.grid) return;
+    if (!state?.grid || rangeMode === gridRangeMode(state)) return;
     const off = toggleAutoGrid(state, null, createExitTriggerDraft());
     applyGrid({ ...off, fields: { ...off.fields, rangeMode } });
     // Only when the range kind changes; applyGrid reads the ref above.
@@ -933,6 +978,7 @@ export default function Terminal() {
     setVaultAddress,
     setVaultPassword,
     setVaultPasswordConfirm,
+    setVaultAsked,
     setVaultStatus,
     setWalletOptions,
     setWalletRevision,
@@ -1017,32 +1063,87 @@ export default function Terminal() {
     const id = setTimeout(() => setToast(""), 6000);
     return () => clearTimeout(id);
   }, [toast]);
-  const { binsSettling, refresh } = usePortfolioSync({
-    account,
-    connectedAddress,
-    dual,
-    followers,
-    monitoredAddress,
-    poolRefresh,
-    poolsLoading,
-    portfolioAddress,
-    positions,
-    scannerAutoRefresh,
-    setCurrentOp,
-    setError,
-    setMonitorClock,
-    setOperations,
-    setOperationsLoaded,
-    setPoolRefresh,
-    setPortfolioBusy,
-    setPortfolioLoaded,
-    setPortfolioUpdated,
-    setPositions,
-    setSol,
-    setUpdated,
-    tab,
-    wizard,
-  });
+  const { binsSettling, operationSettling, refresh, refreshNow } =
+    usePortfolioSync({
+      account,
+      connectedAddress,
+      dual,
+      followers,
+      monitoredAddress,
+      operations,
+      operationsLoaded,
+      poolRefresh,
+      poolsLoading,
+      poolsTriedAt,
+      portfolioAddress,
+      positions,
+      scannerAutoRefresh,
+      setCurrentOp,
+      setError,
+      setMonitorClock,
+      setOperations,
+      setOperationsLoaded,
+      setOperationsFailed,
+      setPoolRefresh,
+      setPortfolioLoaded,
+      setPortfolioRead,
+      setPortfolioUpdated,
+      setPositions,
+      setSol,
+      setUpdated,
+      tab,
+      wizard,
+    });
+  /** The Scanner's list as a read (lib/data-age.ts). */
+  const poolsRead = useMemo<ReadState>(
+    () => ({
+      ...(poolsReadAt === undefined ? {} : { at: poolsReadAt }),
+      ...(poolsLoading ? { busy: true } : {}),
+      ...(searchError ? { failed: searchError } : {}),
+    }),
+    [poolsReadAt, poolsLoading, searchError],
+  );
+  // A refresh the owner asked for says how it went; the automatic ones only
+  // show in the age beside the data.
+  const poolsAsked = useRef(false);
+  const refreshPools = useCallback(() => {
+    poolsAsked.current = true;
+    setPoolRefresh((value) => value + 1);
+  }, []);
+  useEffect(() => {
+    if (poolsTriedAt === undefined || !poolsAsked.current) return;
+    poolsAsked.current = false;
+    notify(refreshedText(searchError || undefined, poolsTriedAt));
+    // The list's try is what ends the wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [poolsTriedAt]);
+  /** "Atualizar dados" of the top bar: the open page's reads. */
+  async function refreshPage() {
+    if (tab === "scanner") {
+      refreshPools();
+      void refresh();
+      return;
+    }
+    setPoolRefresh((value) => value + 1);
+    if (tab === "performance") {
+      // Its own reads (the 90-day history, the closed positions) take longer
+      // and say their time beside the figures.
+      performance.reload();
+      walletClosed.reload();
+    }
+    if (tab === "services") {
+      void engine.reload();
+      await Promise.all([servicesPoll.refresh(), refreshNow()]);
+      const { error, at = Date.now() } = servicesPoll.getState();
+      notify(refreshedText(error, at));
+      return;
+    }
+    void outside.refresh();
+    const outcome = await refreshNow();
+    // No wallet: nothing was read, so nothing was updated.
+    if (outcome && tab !== "performance")
+      notify(refreshedText(outcome.ok ? undefined : outcome.error, Date.now()));
+  }
 
   const busyRef = useRef(busy);
   busyRef.current = busy;
@@ -1118,7 +1219,7 @@ export default function Terminal() {
       if (previous?.isConnected) previous.focus();
     };
   }, [dialogKind, shareOp, sharePosition]);
-  useOperationPolling({
+  const silentOperations = useOperationPolling({
     account,
     connectedAddress,
     currentOp,
@@ -1474,6 +1575,8 @@ export default function Terminal() {
     editOpeningFields,
     openSmartPool,
     openWizard,
+    priceReading,
+    readPriceNow,
     repeatLastOpening,
     returnToDeposit,
     setAutoGrid,
@@ -1745,6 +1848,10 @@ export default function Terminal() {
       positions,
       rules,
       rulesLoaded,
+      unread:
+        (!portfolioLoaded && portfolioRead.failed) ||
+        (!operationsLoaded && operationsFailed) ||
+        undefined,
       updated,
     });
   const {
@@ -1759,7 +1866,6 @@ export default function Terminal() {
     dollarSolUsd,
     dollarStrip,
     feesCard,
-    filteredLedger,
     inRangeSol,
     kindOf,
     ledgerIncomplete,
@@ -1800,6 +1906,7 @@ export default function Terminal() {
     openDrawerEdits,
     openPositionRow,
     operations,
+    outside,
     portfolioLoaded,
     positionFilter,
     positionQuery,
@@ -1904,32 +2011,26 @@ export default function Terminal() {
         engine={engine}
         group={group}
         hidden={hidden}
-        notify={notify}
-        portfolioBusy={portfolioBusy}
-        refresh={refresh}
+        portfolioRead={portfolioRead}
         pageBusy={
-          tab === "performance" && (performance.loading || walletClosed.loading)
+          (tab === "performance" &&
+            (performance.loading || walletClosed.loading)) ||
+          (tab === "scanner" && poolsLoading)
         }
-        onPageRefresh={() => {
-          // Resultado's own reads: the 90-day history and the closed
-          // positions (the portfolio refresh runs anyway).
-          if (tab === "performance") {
-            performance.reload();
-            walletClosed.reload();
-          }
-        }}
-        servicesPoll={servicesPoll}
+        onRefresh={() => void refreshPage()}
         setHidden={setHidden}
-        setPoolRefresh={setPoolRefresh}
         setTab={setTab}
         setWalletDialog={setWalletDialog}
         smartUnread={smartUnread}
-        tab={tab}
-        updated={updated}
         vaultAddress={vaultAddress}
         vaultEngineOpen={!!vaultStatus?.engine?.unlocked}
+        fuel={fuel}
         walletSol={walletSol}
-        searchPositions={positions}
+        searchPositions={
+          outside.positions.length
+            ? [...positions, ...outside.positions]
+            : positions
+        }
         onSearchPick={pickSearchHit}
         alertPosition={alertPosition}
         viewAlertPool={viewAlertPool}
@@ -1941,14 +2042,15 @@ export default function Terminal() {
           error={error}
           group={group}
           openWizard={openWizard}
+          read={portfolioRead}
           setError={setError}
           setTab={setTab}
           setWalletDialog={setWalletDialog}
           signedOut={signedOut}
           smartUnread={smartUnread}
           tab={tab}
-          updated={updated}
           vaultAddress={vaultAddress}
+          vaultAsked={vaultAsked}
           watchedWallet={watchedWallet}
           wizard={wizard}
         />
@@ -2044,6 +2146,13 @@ export default function Terminal() {
           watchWallet={watchWallet}
           walletFocus={walletFocus}
           onWalletFocused={walletFocused}
+          onSavedWallets={outside.saved}
+          onShownOnBoard={() => {
+            // "Todas" lists his and the one just switched on.
+            setKindChoice("all");
+            setKindStored(false);
+            savePositionKind("all");
+          }}
           watchedWallet={watchedWallet}
         />
         <BoardPage
@@ -2070,7 +2179,6 @@ export default function Terminal() {
           dollarStrip={dollarStrip}
           dual={dual}
           dualRuleOf={dualRuleOf}
-          error={error}
           exitAutoGridAndSell={exitAutoGridAndSell}
           exitBusy={exitBusy}
           exitRules={exitRules}
@@ -2096,6 +2204,10 @@ export default function Terminal() {
           openPositionShare={openPositionShare}
           openWizard={openWizard}
           openingOf={openingOf}
+          outside={outside}
+          onOutsideWallet={(address) =>
+            pickSearchHit({ kind: "wallet", address, label: "", detail: "" })
+          }
           rebalancesOf={(position) => rebalances.get(position)}
           overall={overall}
           panelKind={panelKind}
@@ -2103,8 +2215,11 @@ export default function Terminal() {
           placedPnlPercent={placedPnlPercent}
           pnlSummary={pnlSummary}
           pnlUsd={pnlUsd}
-          portfolioBusy={portfolioBusy}
+          operationSettling={operationSettling}
+          operationStart={operationStart}
+          rulesRead={rulesRead}
           portfolioLoaded={portfolioLoaded}
+          portfolioRead={portfolioRead}
           portfolioUpdated={portfolioUpdated}
           positionFilter={positionFilter}
           positionQuery={positionQuery}
@@ -2152,7 +2267,7 @@ export default function Terminal() {
         <SimulatorPage
           hidden={tab !== "simulator"}
           pools={simulatorPools}
-          onOpen={(address, chosen) => void openWithStrategy(address, chosen)}
+          onOpen={(address, chosen) => openWithStrategy(address, chosen)}
         />
         <ScannerPage
           account={account}
@@ -2162,6 +2277,8 @@ export default function Terminal() {
           openWizard={openWizard}
           poolList={poolList}
           poolsLoading={poolsLoading}
+          poolsRead={poolsRead}
+          poolsMoreError={poolsMoreError}
           query={query}
           scannerAutoRefresh={scannerAutoRefresh}
           scannerFilters={scannerFilters}
@@ -2176,7 +2293,7 @@ export default function Terminal() {
           toggleScannerWatch={scannerWatchlist.toggle}
           searchError={searchError}
           sentimentReports={sentimentReports}
-          setPoolRefresh={setPoolRefresh}
+          refreshPools={refreshPools}
           setQuery={setQuery}
           setScannerAutoRefresh={setScannerAutoRefresh}
           setScannerFilters={setScannerFilters}
@@ -2220,7 +2337,6 @@ export default function Terminal() {
           cancelPending={cancelPending}
           cancellingId={cancellingId}
           executionQueue={executionQueue}
-          filteredLedger={filteredLedger}
           ledgerIncomplete={ledgerIncomplete}
           ledgerPending={ledgerPending}
           ledgerPeriod={ledgerPeriod}
@@ -2230,8 +2346,12 @@ export default function Terminal() {
           notify={notify}
           operations={operations}
           poolList={poolList}
-          portfolioLoaded={portfolioLoaded}
+          operationsRead={{
+            ...(operationsLoaded ? { at: 1 } : {}),
+            ...(operationsFailed ? { failed: operationsFailed } : {}),
+          }}
           positions={positions}
+          hidden={hidden}
           resume={resume}
           setLedgerSearch={setLedgerSearch}
           setLedgerWindow={setLedgerWindow}
@@ -2263,6 +2383,8 @@ export default function Terminal() {
         disconnect={disconnect}
         error={error}
         externalSigner={externalSigner}
+        fuelLine={hidden ? undefined : fuelText(fuel)}
+        fuelLow={!!fuel?.low}
         rememberWalletMode={rememberWalletMode}
         replaceVault={replaceVault}
         setError={setError}
@@ -2381,6 +2503,7 @@ export default function Terminal() {
         poolList={wizardPools.pools}
         poolRead={poolRead}
         poolsLoading={wizardPools.loading}
+        poolsAnswered={wizardPools.answered}
         prepare={prepare}
         priority={priority}
         query={query}
@@ -2392,6 +2515,8 @@ export default function Terminal() {
         refresh={refresh}
         removePct={removePct}
         removePart={removePart}
+        priceReading={priceReading}
+        readPriceNow={readPriceNow}
         repeatLastOpening={repeatLastOpening}
         requoteChange={requoteChange}
         requoteExit={requoteExit}
@@ -2403,6 +2528,11 @@ export default function Terminal() {
         searchError={wizardPools.error}
         selected={selected}
         selectedPosition={selectedPosition}
+        positionNow={
+          positions.find((p) => p.address === selectedPosition?.address) ??
+          selectedPosition
+        }
+        portfolioRead={portfolioRead}
         setAfterAction={setAfterAction}
         setAmountX={setAmountX}
         setAmountY={setAmountY}
@@ -2431,7 +2561,6 @@ export default function Terminal() {
         setTab={setTab}
         setTokenX={setTokenX}
         setTokenY={setTokenY}
-        setUpper={setUpper}
         setWalletDialog={setWalletDialog}
         setWizard={setWizard}
         setZapMaxImpact={setZapMaxImpact}
@@ -2477,6 +2606,7 @@ export default function Terminal() {
         servicesPoll={servicesPoll}
         setTab={setTab}
         setToast={setToast}
+        silentOperations={silentOperations}
         setTransactionNotices={setTransactionNotices}
         smartPoll={smartPoll}
         toast={toast}

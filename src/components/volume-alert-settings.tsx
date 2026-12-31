@@ -133,7 +133,17 @@ export function VolumeAlertSettings({
   return (
     <SettingsCard
       title={uiText("Alerta de volume")}
-      status={saved?.enabled ? "Ligado" : "Desligado"}
+      status={
+        saved
+          ? saved.enabled
+            ? "Ligado"
+            : "Desligado"
+          : !wallet
+            ? undefined
+            : error
+              ? "Não lido"
+              : "Lendo…"
+      }
     >
       <form
         className="connection-settings"

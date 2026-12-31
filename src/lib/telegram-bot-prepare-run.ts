@@ -66,7 +66,7 @@ export const hookLines = (op: Operation) => {
 };
 export type PendingSpec = Pick<
   PendingBase,
-  "label" | "position" | "emoji" | "pnl" | "keep" | "settle"
+  "label" | "position" | "emoji" | "pnl" | "keep" | "settle" | "picture"
 > &
   (
     | {

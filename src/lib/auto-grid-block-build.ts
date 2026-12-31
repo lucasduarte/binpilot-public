@@ -2,6 +2,7 @@ import type DLMM from "@meteora-ag/dlmm";
 import type { LbPosition } from "@meteora-ag/dlmm";
 import type { PublicKey } from "@solana/web3.js";
 import {
+  BlockEdgeCrossed,
   BlockNothing,
   BlockRangeShrunk,
   BlockShortfall,
@@ -14,6 +15,7 @@ import {
  * own refusal of a token with a transfer fee. */
 
 export {
+  BlockEdgeCrossed as GridBlockEdgeCrossed,
   BlockNothing as GridBlockNothing,
   BlockRangeShrunk as GridBlockRangeShrunk,
   BlockShortfall as GridBlockShortfall,

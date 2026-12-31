@@ -1,3 +1,4 @@
+import { signOf } from "./display-format";
 import Decimal from "decimal.js";
 import { formatAge } from "./age-format";
 import { binText } from "./auto-grid-trigger-view";
@@ -117,8 +118,8 @@ export type OpeningView = {
 };
 
 const signed = (value: number) => {
-  const digits = Math.abs(value) < 1 ? 2 : 1;
-  return `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(digits)}%`;
+  const text = Math.abs(value).toFixed(Math.abs(value) < 1 ? 2 : 1);
+  return `${signOf(value, text)}${text}%`;
 };
 
 /** How the price of the TOKEN moved between two bins of the pool, in %. The

@@ -1,4 +1,5 @@
 "use client";
+import { depositSides, type OpeningRangeMode } from "@/lib/headroom";
 import { uiText } from "@/lib/i18n";
 import { countOf } from "@/lib/plural";
 import { Check, ArrowsLeftRight } from "@phosphor-icons/react";
@@ -63,6 +64,7 @@ import type { ExitTriggerDraft } from "../position-exit-control";
 import { createExitTriggerDraft } from "../position-exit-control";
 import { SavedStrategiesPicker } from "../saved-strategies-picker";
 import { OpeningSummary } from "../opening-summary";
+import { OpeningOutcome } from "../opening-outcome";
 import { simOfOpening, simulatorHref } from "@/lib/opening-bridge";
 import type { SavedExit } from "@/lib/saved-strategies";
 import type { SimStrategy } from "@/lib/simulator";
@@ -112,6 +114,7 @@ export function WizardDepositStep({
   rangeMode,
   rangeNotice,
   selected,
+  readPriceNow,
   selectedPosition,
   setAfterAction,
   setAmountX,
@@ -129,7 +132,6 @@ export function WizardDepositStep({
   setSwapReturn,
   setTokenX,
   setTokenY,
-  setUpper,
   setWizard,
   signingMode,
   slippage,
@@ -198,7 +200,7 @@ export function WizardDepositStep({
     minPrice: number;
     maxPrice: number;
   } | null;
-  rangeMode: "both" | "bid" | "ask";
+  rangeMode: OpeningRangeMode;
   rangeNotice: string;
   selected: Pool | null;
   selectedPosition: Position | null;
@@ -212,6 +214,8 @@ export function WizardDepositStep({
   setExitDraft: Dispatch<SetStateAction<ExitTriggerDraft>>;
   setFollowLimits: Dispatch<SetStateAction<FollowLimits>>;
   setFollowRange: Dispatch<SetStateAction<boolean>>;
+  /** Reads the pool again, keeping every field (use-opening-wizard.ts). */
+  readPriceNow: () => Promise<void>;
   setHookDialog: Dispatch<SetStateAction<boolean>>;
   setMovePlan: Dispatch<SetStateAction<MovePlan | null>>;
   setOpeningTab: Dispatch<SetStateAction<string | undefined>>;
@@ -221,7 +225,6 @@ export function WizardDepositStep({
   setSwapReturn: Dispatch<SetStateAction<SwapReturn<DepositFields> | null>>;
   setTokenX: Dispatch<SetStateAction<string>>;
   setTokenY: Dispatch<SetStateAction<string>>;
-  setUpper: Dispatch<SetStateAction<number>>;
   setWizard: Dispatch<SetStateAction<Action | null>>;
   signingMode: "vault" | "external";
   slippage: number;
@@ -244,6 +247,8 @@ export function WizardDepositStep({
     !autoGrid &&
     selected?.y.mint === SOL;
   const exitApplies = signingMode === "vault" && !autoGrid && !dollarPlain;
+  // The amounts this range takes: with one token alone the other field is off.
+  const typed = depositSides(rangeMode, selected);
   return (
     <>
       {!currentOp &&
@@ -337,7 +342,7 @@ export function WizardDepositStep({
                       inputMode="decimal"
                       autoComplete="off"
                       placeholder="0.00"
-                      disabled={wizard === "open" && rangeMode === "bid"}
+                      disabled={wizard === "open" && !typed.x}
                       value={amountX}
                       onChange={(e) => setAmountX(e.target.value)}
                     />
@@ -352,9 +357,7 @@ export function WizardDepositStep({
                           )}
                           value={amountX}
                           onChange={setAmountX}
-                          disabled={
-                            busy || (wizard === "open" && rangeMode === "bid")
-                          }
+                          disabled={busy || (wizard === "open" && !typed.x)}
                           hidden={hidden}
                           half={selected.x.decimals}
                           title={uiText(
@@ -373,9 +376,7 @@ export function WizardDepositStep({
                           )}
                           value={amountX}
                           onChange={setAmountX}
-                          disabled={
-                            busy || (wizard === "open" && rangeMode === "bid")
-                          }
+                          disabled={busy || (wizard === "open" && !typed.x)}
                           hidden={hidden}
                           half={selected.x.decimals}
                           title={uiText(
@@ -404,8 +405,8 @@ export function WizardDepositStep({
                       inputMode="decimal"
                       autoComplete="off"
                       placeholder="0.00"
-                      autoFocus={wizard === "open" && rangeMode === "bid"}
-                      disabled={wizard === "open" && rangeMode === "ask"}
+                      autoFocus={wizard === "open" && !typed.x}
+                      disabled={wizard === "open" && !typed.y}
                       value={amountY}
                       onChange={(e) => setAmountY(e.target.value)}
                     />
@@ -420,9 +421,7 @@ export function WizardDepositStep({
                           )}
                           value={amountY}
                           onChange={setAmountY}
-                          disabled={
-                            busy || (wizard === "open" && rangeMode === "ask")
-                          }
+                          disabled={busy || (wizard === "open" && !typed.y)}
                           hidden={hidden}
                           half={selected.y.decimals}
                           title={uiText(
@@ -441,9 +440,7 @@ export function WizardDepositStep({
                           )}
                           value={amountY}
                           onChange={setAmountY}
-                          disabled={
-                            busy || (wizard === "open" && rangeMode === "ask")
-                          }
+                          disabled={busy || (wizard === "open" && !typed.y)}
                           hidden={hidden}
                           half={selected.y.decimals}
                           title={uiText(
@@ -472,16 +469,18 @@ export function WizardDepositStep({
                 current={() =>
                   autoGrid
                     ? "Desligue o Auto Grid: a estratégia salva é a da posição comum."
-                    : {
-                        strategy: simOfOpening(
-                          { rangeMode, lower, upper, strategy, followRange },
-                          tokenIsInverted(selected),
-                          followApplies,
-                        ),
-                        ...(exitApplies
-                          ? { exit: exitDraft as unknown as SavedExit }
-                          : {}),
-                      }
+                    : rangeMode === "room"
+                      ? "A estratégia salva ainda não guarda um token só com faixa dos dois lados."
+                      : {
+                          strategy: simOfOpening(
+                            { rangeMode, lower, upper, strategy, followRange },
+                            tokenIsInverted(selected),
+                            followApplies,
+                          ),
+                          ...(exitApplies
+                            ? { exit: exitDraft as unknown as SavedExit }
+                            : {}),
+                        }
                 }
                 describe={(entry) =>
                   `${strategyLabels[entry.strategy.shape]} · ${entry.strategy.side === "both" ? "os dois tokens" : entry.strategy.side === "quote" ? "só SOL/USD abaixo" : "só o token acima"}`
@@ -521,19 +520,25 @@ export function WizardDepositStep({
                     upper={upper}
                     range={range}
                     maxBins={config.maxInitialBins}
+                    // The openings the engine puts at the price of the
+                    // moment (Acompanhar, Auto Grid) need no newer one here.
+                    onReadPrice={
+                      autoGrid || (followApplies && followRange)
+                        ? undefined
+                        : readPriceNow
+                    }
                     fallback={defaultRangePercent}
                     notice={rangeNotice}
                     onMode={(value) => {
                       editOpeningFields({ rangeMode: value });
-                      if (value === "bid") setAmountX("0");
-                      if (value === "ask") setAmountY("0");
+                      const takes = depositSides(value, selected);
+                      if (!takes.x) setAmountX("0");
+                      if (!takes.y) setAmountY("0");
                     }}
                     onLower={(n) => editOpeningFields({ lower: n })}
                     onUpper={(n) => editOpeningFields({ upper: n })}
-                    onPreset={(n) => {
-                      editOpeningFields({ lower: n });
-                      setUpper(n);
-                    }}
+                    onPreset={(n) => editOpeningFields({ lower: n, upper: n })}
+                    onEdges={editOpeningFields}
                   />
                 </OpeningOption>
                 <OpeningOption
@@ -648,6 +653,8 @@ export function WizardDepositStep({
                     </OpeningOption>
                   )}
                 {!autoGrid &&
+                  // One token alone always goes in independent packets.
+                  rangeMode !== "room" &&
                   range &&
                   range.maxBin - range.minBin + 1 > 70 &&
                   range.maxBin - range.minBin + 1 <= 525 && (
@@ -714,6 +721,18 @@ export function WizardDepositStep({
               </OpeningTabs>
             )}
             {wizard === "open" && !dollarFlow && selected && (
+              <OpeningOutcome
+                pool={selected}
+                range={range}
+                rangeMode={rangeMode}
+                strategy={strategy}
+                amountX={amountX}
+                amountY={amountY}
+                exit={exitApplies ? exitDraft : undefined}
+                hidden={hidden}
+              />
+            )}
+            {wizard === "open" && !dollarFlow && selected && (
               <OpeningSummary
                 pool={selected}
                 bins={range ? range.maxBin - range.minBin + 1 : undefined}
@@ -721,7 +740,9 @@ export function WizardDepositStep({
                 amountY={amountY}
                 rangeMode={rangeMode}
                 simulatorHref={
-                  range && !autoGrid
+                  // The Simulador has no opening of one token with bins on
+                  // both sides: it would run another strategy.
+                  range && !autoGrid && rangeMode !== "room"
                     ? simulatorHref(
                         selected.address,
                         simOfOpening(

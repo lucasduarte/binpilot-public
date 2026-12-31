@@ -289,4 +289,3 @@ export function createExitSell(d: ExitSellDependencies) {
   }
   return { preview, run };
 }
-export type ExitSell = ReturnType<typeof createExitSell>;

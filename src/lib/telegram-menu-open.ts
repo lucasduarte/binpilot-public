@@ -8,6 +8,7 @@ import { portfolioTotals, totalText } from "./dashboard";
 import { binPrice, priceBin } from "./math";
 import { pricedInDollars, tokenPrice } from "./token-side";
 import { zapInRange } from "./zap-in";
+import { HEADROOM_CHOICES } from "./headroom";
 import {
   FOLLOW_MINUTES_CHOICES,
   FOLLOW_PERCENT_CHOICES,
@@ -43,6 +44,7 @@ import { button, check } from "./telegram-menu-common";
 import type { Screen } from "./telegram-menu";
 import { strategyRows } from "./telegram-menu-reshape";
 import { type TpSlSelection, selectionEmpty } from "./telegram-menu-tpsl";
+import { ageShort } from "./telegram-time-exits";
 
 // ---- 🗓 daily summary --------------------------------------------------------------
 export type DailySummary = {
@@ -61,7 +63,50 @@ export type DailySummary = {
   fees24hUsd?: number;
   /** Automatic TP/SL exits in the last 24 h. */
   exits: number;
+  /** How the bot itself is doing (botHealthLine). Absent: not said. */
+  health?: BotHealth;
+  /** When the summary is made (the ages of `health`). */
+  now?: number;
 };
+/** The bot's own state in the daily summary: what runs, for how long, how
+ * its link to Telegram held and how old the newest copy of the records is. */
+export type BotHealth = {
+  /** The version in use (a short commit). */
+  version?: string;
+  uptimeMs?: number;
+  /** The times the bot lost its link to Telegram since the previous summary
+   * (or since it started), and for how long in all. */
+  drops?: { count: number; ms: number };
+  /** The newest daily copy; null: none was made. */
+  copyAt?: number | null;
+};
+/** A daily copy older than this is pointed out. */
+export const COPY_OLD_MS = 36 * 3_600_000;
+/** "🩺 Bot: versão 1a2b3c4d · no ar há 2 d 3 h · conexão sem quedas · cópia
+ * há 5 h". Undefined with nothing known. */
+export function botHealthLine(health: BotHealth | undefined, now: number) {
+  if (!health) return undefined;
+  // "2 d 3 h", "5 h 12 min", "8 min": never under a minute.
+  const span = (ms: number) =>
+    ageShort(new Date(now - Math.max(60_000, ms)).toISOString(), now);
+  const copyAge =
+    typeof health.copyAt === "number" ? Math.max(0, now - health.copyAt) : 0;
+  const parts = [
+    health.version ? `versão ${escapeHtml(health.version)}` : "",
+    health.uptimeMs !== undefined ? `no ar há ${span(health.uptimeMs)}` : "",
+    health.drops
+      ? health.drops.count
+        ? `conexão caiu ${health.drops.count}× (${span(health.drops.ms)})`
+        : "conexão sem quedas"
+      : "",
+    health.copyAt === null
+      ? "⚠️ nenhuma cópia diária"
+      : health.copyAt !== undefined
+        ? `${copyAge > COPY_OLD_MS ? "⚠️ " : ""}cópia há ${span(copyAge)}`
+        : "",
+  ].filter(Boolean);
+  return parts.length ? `🩺 Bot: ${parts.join(" · ")}` : undefined;
+}
 export function dailySummaryScreen(data: DailySummary): Screen {
   const totals = portfolioTotals(data.positions);
   const solCount = filterWorld(data.positions, "SOL").length;
@@ -120,11 +165,14 @@ export function dailySummaryScreen(data: DailySummary): Screen {
           : "",
         outside.length ? "" : "🟢 Todas na faixa",
         `🎯 ${data.exits} ${data.exits === 1 ? "saída" : "saídas"} TP/SL`,
+        (data.now !== undefined
+          ? botHealthLine(data.health, data.now)
+          : undefined) ?? "",
       ]),
     ].join("\n"),
     keyboard: [
       [
-        button("📊 Pools", menuData.fresh(menuData.pools())),
+        button("📊 Início", menuData.fresh(menuData.home())),
         button("⏳ Operações", menuData.fresh(menuData.ops())),
       ],
     ],
@@ -140,10 +188,11 @@ export function openPromptScreen(wizard: string): Screen {
   return {
     text: [
       "<b>➕ Abrir pool</b>",
-      quote(["⚡ Zap In em SOL, abaixo do preço"]),
-      "Cole o CA do token (ou o endereço/link da pool).",
+      "Cole o endereço do token ou o link da pool.",
+      "Entra em SOL, abaixo do preço.",
     ].join("\n"),
-    keyboard: [[button("✖ Cancelar", menuData.cancel(wizard))]],
+    // Nothing chosen yet: going back is the home (runMenu, "cancel").
+    keyboard: [[button("⬅ Início", menuData.cancel(wizard))]],
   };
 }
 const positive = (value: number | undefined) =>
@@ -251,6 +300,7 @@ export function openRangeLine(
   pool: Pool,
   widthPercent: number,
   marketCapUsd?: TokenValue,
+  abovePercent?: number,
 ) {
   let range: { minBin: number; maxBin: number };
   try {
@@ -258,6 +308,7 @@ export function openRangeLine(
       strategy: "spot",
       widthPercent,
       followRange: false,
+      ...(abovePercent ? { abovePercent } : {}),
     });
   } catch {
     return "";
@@ -408,7 +459,57 @@ export type OpenSelection = {
   /** "Taxas ao sair por cima" armed with the opening: it starts from the
    * Ajustes setting and the toggle changes it for this opening alone. */
   feesAbove?: boolean;
+  /** Room above the price, in percent, for this opening alone (headroom.ts);
+   * absent: the range stops under the price. */
+  abovePercent?: number;
 };
+/** The review's line of an opening with room above the price. */
+export const ROOM_ABOVE_REVIEW =
+  "⬆️ Entra só SOL: acima do preço os bins nascem vazios. Depois de uma queda, o ♻️ Reshape espalha o que você comprou até o topo.";
+const aboveFits = (
+  pool: WidthPool,
+  widthPercent: number,
+  abovePercent: number,
+) => {
+  try {
+    zapInRange(pool, {
+      strategy: "spot",
+      widthPercent,
+      followRange: false,
+      abovePercent,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** The next choice of "⬆️ Espaço acima": off, then each percent this pool
+ * can hold with that width, then off again. */
+export const nextAbove = (
+  pool: WidthPool,
+  widthPercent: number,
+  current: number | undefined,
+) =>
+  HEADROOM_CHOICES.find(
+    (percent) =>
+      percent > (current ?? 0) && aboveFits(pool, widthPercent, percent),
+  );
+/** The room above a selection keeps in this pool with that width: the one it
+ * has, or the largest choice under it the pool can hold (none when not even
+ * the smallest fits), as the width itself is capped (maxWidthPercent). */
+export const fittingAbove = (
+  pool: WidthPool,
+  widthPercent: number,
+  current: number | undefined,
+) =>
+  !current || aboveFits(pool, widthPercent, current)
+    ? current || undefined
+    : [...HEADROOM_CHOICES]
+        .reverse()
+        .find(
+          (percent) =>
+            percent < current && aboveFits(pool, widthPercent, percent),
+        );
 /** "📊 24h $9K · taxas $90 · prev. 24h 42%" (nothing without activity; an
  * unknown figure is "—", never $0). */
 function activityLine(pool: Pool) {
@@ -431,16 +532,22 @@ export function wizardTrail(
   return [
     name,
     ...(at >= 1 ? [MENU_STRATEGY_LABELS[selection.strategy]] : []),
-    ...(at >= 2 ? [`${formatNumber(selection.widthPercent)}% abaixo`] : []),
+    ...(at >= 2
+      ? [
+          `${formatNumber(selection.widthPercent)}% abaixo${selection.abovePercent ? ` e ${selection.abovePercent}% acima` : ""}`,
+        ]
+      : []),
   ].join(" · ");
 }
 type OpenChoice = {
   strategy: Strategy;
   widthPercent: number;
   amountSol: string;
+  abovePercent?: number;
 };
 const choiceText = (choice: OpenChoice) =>
-  `${SHORT_STRATEGY[choice.strategy]} · ${formatNumber(choice.widthPercent)}% · ${choice.amountSol} SOL`;
+  `${SHORT_STRATEGY[choice.strategy]} · ${formatNumber(choice.widthPercent)}%${choice.abovePercent ? ` +${choice.abovePercent}%` : ""} · ${choice.amountSol} SOL`;
+/** "⚡ Repetir: BA-Spot · 50% · 0.5 SOL". */
 export const repeatLabel = (choice: OpenChoice) =>
   `⚡ Repetir: ${choiceText(choice)}`;
 /** "⚡ Padrão: BA-Spot · 20% · 2 SOL" (the Ajustes opening defaults). */
@@ -482,7 +589,12 @@ export function wizardScreen(input: {
 }): Screen {
   const { step, pool, wizard, selection } = input;
   const trail = `🪙 ${escapeHtml(wizardTrail(pairName(pool), selection, step))}`;
-  const range = openRangeLine(pool, selection.widthPercent, input.marketCapUsd);
+  const range = openRangeLine(
+    pool,
+    selection.widthPercent,
+    input.marketCapUsd,
+    step === "amount" ? selection.abovePercent : undefined,
+  );
   const head = (lines: string[] = []) => [
     `<b>➕ ${STEP_TITLES[step]}</b>`,
     quote([trail, ...lines]),
@@ -608,6 +720,12 @@ export function wizardScreen(input: {
             ])(selection.followTrigger ?? DEFAULT_OPEN_FOLLOW),
           ]
         : []),
+      [
+        button(
+          `⬆️ Espaço acima: ${selection.abovePercent ? `+${selection.abovePercent}%` : "off"}`,
+          menuData.aboveNext(wizard),
+        ),
+      ],
       ...(input.feesAbove
         ? [
             [

@@ -440,8 +440,11 @@ body:has([aria-modal="true"]) .bottom-notices {
   color: var(--text);
   font-size: var(--fs-13);
 }
+.toast.is-failed {
+  --tone: var(--warn);
+}
 .toast > svg {
-  color: var(--info);
+  color: var(--tone);
 }
 .toast button {
   display: inline-grid;

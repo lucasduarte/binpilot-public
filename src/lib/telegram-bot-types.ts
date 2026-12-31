@@ -1,10 +1,11 @@
 import type { FollowTriggerSettings } from "./range-follow-trigger";
 import type { WriteCommand } from "./telegram-commands";
-import type { Review } from "./telegram-format";
+import type { PositionRules, Review } from "./telegram-format";
 import type {
   FollowField,
   MenuTap,
   OpenSelection,
+  PositionsAround,
   Screen,
   TokenCard,
   TpSlSelection,
@@ -16,6 +17,7 @@ import type { SweepBurnChoice } from "./telegram-sweep";
 import type { TelegramBulkMode, TelegramSweepJob } from "./telegram-store";
 import type { InlineButton } from "./telegram-api";
 import type { ExitCostSummary } from "./realizable-pnl";
+import type { SplitLadderRule } from "./split-ladder-policy";
 import type {
   Operation,
   Pool,
@@ -24,6 +26,8 @@ import type {
   Strategy,
 } from "./types";
 import type { BotContext } from "./telegram-bot-context";
+import type { Reopening } from "./telegram-bot-reopen";
+import type { RangePicture } from "./range-picture";
 
 /** The Telegram bot's own types (reviews, wizards, prompts, the menu's
  * per-chat states) and its error classes, shared by telegram-bot.ts and the
@@ -68,6 +72,10 @@ export type PendingBase = {
    * prepare: a "▶️ Retomar"), so its "✅ Executar" may sit where that button
    * was: it waits for the screen to settle (FAST_SETTLE_MS). */
   settle?: true;
+  /** The range of the opening under review, sent under it as a photo
+   * (telegram-bot-range-picture.ts), and that photo's message. */
+  picture?: RangePicture;
+  pictureId?: number;
 };
 export type Pending =
   | (PendingBase & {
@@ -141,6 +149,11 @@ export type Wizard = {
   /** ⚡ Modo rápido as its screen last said: only then does a tap send
    * the opening without the review (and only if still on at that tap). */
   fast?: boolean;
+  /** Came from "🔁 Abrir de novo" (telegram-bot-reopen.ts): the range, the
+   * shape, the follower, the TP/SL and the room above were taken from a
+   * closed position and never shown on a screen of this wizard. Its opening
+   * always goes through the review, whatever the ⚡ Modo rápido says. */
+  reopened?: true;
   /** The message the wizard is drawn in (typed answers render there). */
   messageId?: number;
   selection: OpenSelection;
@@ -200,6 +213,22 @@ export type Located = {
   wallet: string;
   position: Position;
   index?: number;
+  /** The positions beside it in the home's order; absent when it is the only
+   * one there (or a ladder's part, which the home shows as its ladder). */
+  around?: PositionsAround;
+};
+/** What the home and the pickers list (telegram-bot.ts readBook). */
+export type PositionBook = {
+  /** Every open position, the ladders' parts included. */
+  every: Position[];
+  /** The loose ones, in the numbered order, and their refs. */
+  positions: Position[];
+  refs: string[];
+  rules: PositionRules;
+  running: SplitLadderRule[];
+  balanceSol?: number;
+  /** When the positions were read (ms). */
+  readAt?: number;
 };
 /** TP/SL screen state: chip taps render from here (no reads per tap). */
 export type TpState = {
@@ -226,6 +255,8 @@ export type TpState = {
    * outcome is unknown, and no new card went out); every tap is refused
    * until the TP/SL is opened again. */
   card?: number;
+  /** When its PnL and exit cost were read: the chips redraw it as it was. */
+  readAt: number;
   expiresAt: number;
 };
 /** "➕ Adicionar" screen state: the distribution chosen so far (the amount
@@ -261,8 +292,9 @@ export type MenuContext = {
   command?: Awaited<ReturnType<BotContext["locateCommand"]>>;
   undo?: Undo;
   prefs?: TelegramPrefs;
+  reopening?: Reopening;
 };
 export type CardTap = Extract<
   MenuTap,
-  { type: "card" | "cardMeme" | "cardUnit" | "cardHide" }
+  { type: "card" | "cardMeme" | "cardUnit" | "cardHide" | "rangePicture" }
 >;

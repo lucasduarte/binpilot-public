@@ -22,6 +22,8 @@ import { quoteOfPool } from "./quote";
 import { autoGridDualEnabled } from "./auto-grid-dual-flag";
 import { usdcWorldState } from "./usdc-flag";
 import {
+  DUAL_BUDGET_EXHAUSTED,
+  DUAL_PAUSED_BY_PAUSE,
   dualOperationHoldsPosition,
   dualSettledCostLamports,
   dualWorldRefusal,
@@ -308,6 +310,40 @@ export function engineOpenDual() {
     log: (message) => console.log(message),
     id: () => randomBytes(8).toString("base64url"),
   });
+}
+
+/** The duals of records restored from a copy, paused by the owner's own
+ * command before the global pause is turned off (automation-safety.ts
+ * deactivate): each waits for his Retomar. One with an operation in flight
+ * keeps the pause for when it settles, before anything else is launched; one
+ * paused by the daily budget no longer comes back by itself. Returns how many
+ * are still on (none counts while the dual is switched off: nothing acts). */
+export async function pauseRestoredDuals(
+  wallet: string,
+  control: Pick<
+    ReturnType<typeof createDualControl>,
+    "pause"
+  > = engineDualControl(),
+) {
+  let left = 0;
+  for (const rule of await listDualRules(wallet)) {
+    if (rule.state === "ended") continue;
+    try {
+      let saved =
+        rule.state === "paused"
+          ? rule
+          : await control.pause(wallet, rule.position);
+      if (saved.state === "paused" && saved.message === DUAL_BUDGET_EXHAUSTED)
+        saved =
+          (await replaceDualRule(saved, { message: DUAL_PAUSED_BY_PAUSE })) ??
+          rule;
+      if (saved.state !== "paused" && !saved.requested?.pause) left++;
+    } catch (error) {
+      left++;
+      console.error("[auto-grid-dual] Pausa após restaurar:", error);
+    }
+  }
+  return autoGridDualEnabled() ? left : 0;
 }
 
 /** `POST /engine/control/auto-grid-dual` with the engine's real dependencies. */

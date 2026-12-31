@@ -7,6 +7,7 @@ import {
   validateRpcUrl,
 } from "./runtime-config";
 import { logSwallowed } from "./diagnostic-log";
+import { clusterGenesis } from "./rpc-read-failover";
 
 /** Saved RPC nodes (full URLs, for the owner's settings screen) and a probe
  * that measures each one: network, latency, slot lag, blockhash time,
@@ -39,10 +40,7 @@ export function savedRpcNodes(): RpcNode[] {
   return nodes;
 }
 
-export const expectedGenesis = () =>
-  serverEnv().SOLANA_NETWORK === "devnet"
-    ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
-    : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export const expectedGenesis = () => clusterGenesis(serverEnv().SOLANA_NETWORK);
 const TIMEOUT_MS = 8000;
 const median = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];

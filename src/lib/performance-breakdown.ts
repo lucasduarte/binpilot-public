@@ -1,6 +1,7 @@
 import type { WalletClosedPosition } from "./types";
 import type { Quote } from "./quote";
 import { filterClosedWorld } from "./portfolio-world";
+import { closedResultPnl } from "./position-unit";
 import { PERFORMANCE_TIME_ZONE, type PnlUnit } from "./portfolio-performance";
 import {
   rangeDepth,
@@ -16,6 +17,9 @@ export interface BreakdownBucket {
   pnl: number;
   /** Percent of decided closes that won; undefined without one. */
   winRate?: number;
+  /** What a close of this bar gives, on average (its expected value): the
+   * total alone grows with how many there were. Undefined without one. */
+  average?: number;
 }
 export interface BreakdownGroup {
   key:
@@ -90,7 +94,8 @@ function closesOf(
   for (const p of filterClosedWorld(positions, world)) {
     if (seen.has(p.address)) continue;
     seen.add(p.address);
-    const value = finite(unit === "sol" ? p.pnl.sol : p.pnl.usd);
+    const usd = finite(closedResultPnl(p.pnl).usd);
+    const value = unit === "sol" ? finite(p.pnl.sol) : usd;
     const closedAt = time(p.pnl.closedAt);
     if (
       p.pnl.status === "unavailable" ||
@@ -103,7 +108,7 @@ function closesOf(
       closedAt,
       openedAt: time(p.pnl.openedAt),
       depositUsd: finite(p.pnl.depositsUsd),
-      usd: finite(p.pnl.usd),
+      usd,
       fees: finite(unit === "sol" ? p.pnl.feesSol : p.pnl.feesUsd),
       baseFee: p.pool.baseFee,
       binStep: p.pool.binStep,
@@ -117,13 +122,15 @@ function closesOf(
 function bucket(label: string, closes: Close[]): BreakdownBucket {
   const wins = closes.filter((c) => c.value > 0).length;
   const losses = closes.filter((c) => c.value < 0).length;
+  const pnl = closes.reduce((s, c) => s + c.value, 0);
   return {
     label,
     closes: closes.length,
     wins,
     losses,
-    pnl: closes.reduce((s, c) => s + c.value, 0),
+    pnl,
     winRate: wins + losses ? (wins / (wins + losses)) * 100 : undefined,
+    average: closes.length ? pnl / closes.length : undefined,
   };
 }
 

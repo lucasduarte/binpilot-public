@@ -19,6 +19,7 @@ import {
   type SinceEntry,
   type SinceState,
 } from "@/lib/alert-since";
+import type { ReadState as DataRead } from "@/lib/data-age";
 import type { NoticeHistoryEntry } from "@/lib/notification-history";
 import { api, TerminalApiError } from "@/lib/terminal-api";
 import type { TerminalAlert } from "@/lib/types";
@@ -219,6 +220,7 @@ export function useAlertsInbox({
   complete,
   account,
   hidden,
+  unread,
 }: {
   alerts: TerminalAlert[];
   /** The live alerts were computed from loaded data, per read: the
@@ -228,12 +230,17 @@ export function useAlertsInbox({
   account: boolean;
   /** Privacy mode ("ocultar valores"). */
   hidden: boolean;
+  /** Why the positions or the operations were never read. */
+  unread?: string;
 }) {
   const [notices, setNotices] = useState<NoticeHistoryEntry[]>([]);
+  /** The notices' read: "no notice" is only said once they were read. */
+  const [noticesRead, setNoticesRead] = useState<DataRead>({});
   const [noticesLoaded, setNoticesLoaded] = useState(false);
   useEffect(() => {
     if (!account) {
       setNotices([]);
+      setNoticesRead({});
       setNoticesLoaded(false);
       return;
     }
@@ -245,11 +252,18 @@ export function useAlertsInbox({
           expired = false;
           if (stop || !Array.isArray(body?.notices)) return;
           setNotices(body.notices);
+          setNoticesRead({ at: Date.now() });
           setNoticesLoaded(true);
         })
         .catch((error) => {
           if (error instanceof TerminalApiError && error.status === 401)
             expired = true;
+          if (!stop)
+            setNoticesRead(({ at }) => ({
+              at,
+              failed:
+                error instanceof Error ? error.message : "Falha na consulta.",
+            }));
         });
     void read();
     const timer = setInterval(() => {
@@ -307,9 +321,33 @@ export function useAlertsInbox({
   };
   return {
     ...view,
+    /** Where the live alerts come from was not read yet, or could not be;
+     * "closed": no wallet is open, so nothing is being read. */
+    liveRead: (!account
+      ? "closed"
+      : positions && operations
+        ? "ready"
+        : unread
+          ? "failed"
+          : "reading") as "closed" | "ready" | "failed" | "reading",
+    noticesRead,
     markAlertRead,
     markNoticeRead,
     markAllRead,
   };
 }
 export type AlertsInbox = ReturnType<typeof useAlertsInbox>;
+/** The bot's notices are read each minute: two misses are a silence. */
+export const NOTICES_STALE_MS = 3 * 60_000;
+/** What an empty list of live alerts means. */
+export const noAlertsText = (
+  read: AlertsInbox["liveRead"],
+  empty: string,
+): string =>
+  ({
+    closed:
+      "Entre com uma carteira para ver os alertas das posições e os avisos do bot.",
+    reading: "Lendo as posições…",
+    failed: "Não consegui ler as posições: podem faltar alertas.",
+    ready: empty,
+  })[read];

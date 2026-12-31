@@ -155,6 +155,17 @@ function translate(text: string) {
       "$1 ago",
     )
     .replace(/\b[Aa]go (\d+ passes)\b/g, "for $1")
+    // Something under way since then lasts "for 3 min"; it did not happen
+    // "3 min ago". And a reading is "from 14:12", never "of" it.
+    .replace(
+      /\b((?:rebalancing|moving|changing)\b[^·:()]*?)(?: now)? (\d+ [a-z]+(?: \d+ [a-z]+)?) ago\b/gi,
+      "$1 for $2",
+    )
+    // The streak of the card: "In range for 7 h", not 7 h ago.
+    .replace(/^(In range|Out) (\d+ .+) ago$/, "$1 for $2")
+    .replace(/\b([Oo])f (?=(?:\d{2}\/\d{2},? )?\d{1,2}:\d{2}\b)/g, (_, o) =>
+      o === "O" ? "From " : "from ",
+    )
     .replace(/\b([Ii])n (?=\d{2}\/\d{2}\b)/g, (_, i) =>
       i === "I" ? "On " : "on ",
     )
@@ -173,6 +184,20 @@ export function uiText(value: unknown) {
   if (/^[\d., +%−$–—-]+$/.test(value)) return value;
   if (/^(?:[A-Z0-9._$-]+[/-])(?:SOL|USDC|USDT|USD)$/.test(value)) return value;
   if (exact.has(value)) return exact.get(value);
+  // A line with a tag, a command or a code in it is cut at those parts below,
+  // so its own entry is looked for first, whole, as when it comes alone.
+  const lines = value.split("\n");
+  const own = lines.findIndex(
+    (line) => exact.has(line) && line.split(protectedParts).length > 1,
+  );
+  if (own >= 0 && lines.length > 1)
+    return [
+      ...(own ? [uiText(lines.slice(0, own).join("\n"))] : []),
+      exact.get(lines[own]),
+      ...(own < lines.length - 1
+        ? [uiText(lines.slice(own + 1).join("\n"))]
+        : []),
+    ].join("\n");
   return value
     .split(protectedParts)
     .map((part, i) => (i % 2 ? part : translate(part)))

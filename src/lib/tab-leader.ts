@@ -136,10 +136,14 @@ export interface PollerOptions<T> {
   /** A read still running after this long fails with TIMEOUT_MESSAGE. */
   timeoutMs?: number;
 }
+export type RefreshOutcome = { ok: true } | { ok: false; error: string };
 export interface TabPoller {
   /** Forces a fetch from this tab (any role) and shares the result. Never
-   * rejects; the outcome arrives through `onResult`. */
-  refresh: () => Promise<void>;
+   * rejects; the data arrives through `onResult`, how it ended is returned.
+   * A read already running is joined; with `after`, one that starts only now
+   * is waited for (something changed: the running one may have started
+   * before it). */
+  refresh: (options?: { after?: boolean }) => Promise<RefreshOutcome>;
   stop: () => void;
   /** For tests and diagnostics. */
   role: () => "leader" | "acting" | "follower" | "solo";
@@ -291,7 +295,8 @@ export function createTabCoordinator(env: TabEnv) {
     let releaseLock: (() => void) | undefined;
     let pollTimer: unknown;
     let watchTimer: unknown;
-    let inflight: Promise<void> | undefined;
+    let inflight: Promise<RefreshOutcome> | undefined;
+    let queued: Promise<RefreshOutcome> | undefined;
     let hiddenSince: number | undefined;
     let stopVisibility: (() => void) | undefined;
 
@@ -359,7 +364,7 @@ export function createTabCoordinator(env: TabEnv) {
     };
     state.subs.add(self);
 
-    function run(): Promise<void> {
+    function run(): Promise<RefreshOutcome> {
       if (inflight) return inflight;
       const started = (async () => {
         let outcome: { ok: true; data: unknown } | { ok: false; error: string };
@@ -394,12 +399,23 @@ export function createTabCoordinator(env: TabEnv) {
           // A stopped poller still shares what it read, but is not told.
           deliver(stored, stopped ? undefined : self);
         } else if (!stopped) self.receive(stored, "local");
+        return outcome.ok
+          ? ({ ok: true } as const)
+          : { ok: false as const, error: outcome.error };
       })().finally(() => {
         inflight = undefined;
       });
       inflight = started;
       return started;
     }
+    /** A read that starts after this call; the calls made meanwhile share it. */
+    const runAfter = () => {
+      if (!inflight) return run();
+      return (queued ??= inflight.then((ended) => {
+        queued = undefined;
+        return stopped ? ended : run();
+      }));
+    };
 
     const becomeLeader = () => {
       leader = true;
@@ -516,7 +532,7 @@ export function createTabCoordinator(env: TabEnv) {
     }
 
     return {
-      refresh: () => run(),
+      refresh: (options) => (options?.after ? runAfter() : run()),
       role: () =>
         plain ? "solo" : leader ? "leader" : acting ? "acting" : "follower",
       stop() {

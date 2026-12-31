@@ -39,6 +39,8 @@ export const analysisCount = (
  * Never changes anything: an analysis only. */
 export function ReshapeAnalysisPanel({ hidden }: { hidden: boolean }) {
   const [record, setRecord] = useState<ReshapeAnalysisRecord | null>(null);
+  /** The saved analysis was asked for: "none yet" is an answer. */
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -49,6 +51,7 @@ export function ReshapeAnalysisPanel({ hidden }: { hidden: boolean }) {
       const view = await api<View>("reshape-analysis", undefined, signal);
       if (alive.current) {
         setRecord(view.record);
+        setLoaded(true);
         setError("");
       }
     } catch (e) {
@@ -152,7 +155,9 @@ export function ReshapeAnalysisPanel({ hidden }: { hidden: boolean }) {
       )}
       {!record && !error && (
         <p className="reshape-analysis-note">
-          {uiText("Nenhuma análise feita ainda.")}
+          {loaded
+            ? uiText("Nenhuma análise feita ainda.")
+            : uiText("Lendo a última análise…")}
         </p>
       )}
     </section>

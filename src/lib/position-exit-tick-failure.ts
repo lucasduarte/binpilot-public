@@ -84,6 +84,9 @@ export async function failTick(
       // Refused by the price before anything was signed: built again
       // from a fresh reading, with the same limits.
       if (await service.rebuildRefusedExit(rule, job, error, trace)) return;
+      // The quote of an atomic exit lapsed before its signature (a slow
+      // preparation): given up for a new exit, as when it lapses unlanded.
+      if (await service.rebuildStaleQuoteExit(rule, job, error, trace)) return;
       // Any other refusal or error waits for the owner.
       job.exitFailures = undefined;
       job.exitFailureNotices = undefined;
@@ -98,15 +101,22 @@ export async function failTick(
         .catch((error) => {
           logSwallowed("position-exit:tick#4", error);
         });
+      // Told as a paused automation: kept in the outbox until a channel
+      // delivers it, and saying what the pause means for the position.
       if (!killed)
         emit({
-          type: "exit-failed",
+          type: "automation-paused",
           wallet: rule.wallet,
           pool: rule.pool,
           position: rule.position,
           level: "error",
           title: "Saída TP/SL falhou e foi pausada",
-          details: [message, "Revise a operação vinculada antes de retomar."],
+          details: [
+            message,
+            "O take profit e o stop loss desta posição estão desligados até você retomar: nada sai sozinho enquanto isso.",
+            "Revise a operação vinculada antes de retomar.",
+          ],
+          subject: `${rule.position}:exit-paused:${rule.pendingOperation ?? ""}`,
         });
     } else {
       const message =
@@ -144,6 +154,8 @@ export async function failTick(
             trace.step === "read",
           notify: !(error instanceof AutomationPausedError),
         });
+      // Nothing seen and nothing read: no exit of this rule can fire.
+      else if (rule.state === "watching") service.noteBlind(rule, job, message);
       await update(rule, {
         message,
         lastCheckedAt: stamp(),

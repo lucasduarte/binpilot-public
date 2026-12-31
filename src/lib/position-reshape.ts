@@ -34,6 +34,7 @@ import {
   getRebalanceBinArrayIndexesAndBitmapCoverage,
 } from "./sdk";
 import type { Strategy } from "./types";
+import { oneSidedOver } from "./headroom";
 import { createReshapeReadScope } from "./reshape-read-scope";
 import { takeReshapeSnapshot } from "./reshape-prefetch";
 import { assertRebalanceLiquidity } from "./dlmm-minimum-liquidity";
@@ -133,6 +134,53 @@ export function reshapeDeposits(
     };
   } else parameters = build(x, y, strategies[strategy]);
   return [{ minDeltaId, maxDeltaId, favorXInActiveBin, ...parameters }];
+}
+
+/** The deposits of a position with room above the price (headroom.ts): with
+ * only one token in it and the range going past the price, that token goes
+ * only in the bins of its own side, never in the active bin (there the pool
+ * would take part of it as a swap), and the window still covers the whole
+ * range, so its empty bins stay in the position. With both tokens, or a range
+ * wholly on one side of the price, exactly reshapeDeposits. */
+export function headroomDeposits(
+  range: { minBin: number; maxBin: number },
+  active: number,
+  binStep: number,
+  x: BN,
+  y: BN,
+  strategy: Strategy,
+  bidaskPercent?: number,
+): RebalanceWithDeposit[] {
+  const side = oneSidedOver(range, active, { x: !x.isZero(), y: !y.isZero() });
+  if (!side)
+    return reshapeDeposits(
+      range,
+      active,
+      binStep,
+      x,
+      y,
+      strategy,
+      bidaskPercent,
+    );
+  const [deposit] = reshapeDeposits(
+    side === "y"
+      ? { minBin: range.minBin, maxBin: active - 1 }
+      : { minBin: active + 1, maxBin: range.maxBin },
+    active,
+    binStep,
+    x,
+    y,
+    strategy,
+    bidaskPercent,
+  );
+  return [
+    {
+      ...deposit,
+      minDeltaId: new BN(range.minBin - active),
+      maxDeltaId: new BN(range.maxBin - active),
+      favorXInActiveBin: side === "y",
+    },
+  ];
 }
 
 export function assertSupportedMint(token: DLMM["tokenX"], epoch?: BN) {

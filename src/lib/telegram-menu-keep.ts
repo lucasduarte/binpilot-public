@@ -26,13 +26,20 @@ export function cardFootLine(input: {
   /** Symbols marked; null: the list could not be read. */
   kept: readonly string[] | null;
   links: string;
+  /** When the card's numbers were read ("14:32"), at the end of the line. */
+  time?: string;
 }) {
   const { kept } = input;
   const names = kept?.join(" e ");
-  const parts = [
-    ...(input.blocking
-      ? [["⚠️ Operação pendente", "⚠️ Op. pendente", "⚠️ Pendente"]]
-      : []),
+  const room =
+    CARD_LINE_MAX -
+    CARD_LINKS_WIDTH -
+    3 -
+    (input.time ? input.time.length + 3 : 0);
+  // The bare sign only where the word leaves no room for the others.
+  const pending = ["⚠️ Operação pendente", "⚠️ Op. pendente", "⚠️ Pendente"];
+  const parts = (bare: boolean) => [
+    ...(input.blocking ? [bare ? ["⚠️"] : pending] : []),
     ...(input.fast ? [[FAST_CARD_MARK, "⚡"]] : []),
     ...(kept === null
       ? [[KEEP_UNREADABLE_MARK, "📌 ?"]]
@@ -40,10 +47,12 @@ export function cardFootLine(input: {
         ? [[`📌 ${names}`, "📌"]]
         : []),
   ];
-  const head = parts.length
-    ? escapeHtml(fitLine("", parts, CARD_LINE_MAX - CARD_LINKS_WIDTH - 3))
+  const worded = parts(false);
+  const shortest = worded.map((forms) => forms.at(-1)).join(" · ");
+  const head = worded.length
+    ? escapeHtml(fitLine("", parts(shortest.length > room), room))
     : "";
-  return `${head}${head ? " · " : ""}${input.links}`;
+  return `${head}${head ? " · " : ""}${input.links}${input.time ? ` · ${input.time}` : ""}`;
 }
 /** A bulk row whose plan keeps something else than its review showed. */
 export const KEEP_CHANGED =

@@ -67,6 +67,8 @@ export function SolStrip({
   pnlSplit?: { fees: number; liquidity: number };
 }) {
   const veil = (value: string) => (hidden ? "••••••" : value);
+  // Another tab, or one position more, is another sum: not a change of it.
+  const liveOf = `${label}:${positionCount}`;
   return (
     <InstrumentStrip label={label}>
       <Instrument
@@ -75,6 +77,7 @@ export function SolStrip({
         card="placed-now"
         icon={<Stack size={17} weight="duotone" />}
         value={veil(placedNow.value)}
+        liveOf={liveOf}
         sub={
           placedNow.lines.length ? (
             <span
@@ -114,6 +117,7 @@ export function SolStrip({
         value={veil(
           pnl.value === undefined ? "—" : cardAmount(pnl.value, "sol", true),
         )}
+        liveOf={liveOf}
         sub={
           loaded && positionCount ? (
             <span
@@ -156,6 +160,7 @@ export function SolStrip({
         card="fees"
         icon={<Coins size={17} weight="duotone" />}
         value={veil(fees.value)}
+        liveOf={liveOf}
         sub={fees.usd ? veil(fees.usd) : undefined}
       />
       <InRangeInstrument

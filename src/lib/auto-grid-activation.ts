@@ -346,7 +346,22 @@ export type AutoGridActivationFacts = {
   amountY: string;
   /** A plain "Acompanhar" of this position will be replaced. */
   replacesFollower?: boolean;
+  /** Bins with no liquidity above the price (autoGridActivationEmptyAbove):
+   * a position opened with one token and room above. Absent: none. */
+  emptyAbove?: number;
 };
+/** How many bins above the price hold nothing: the price inside the range
+ * and no token in the position (bins above the price hold only token, so
+ * none of it means they are empty: an opening of SOL only with room above,
+ * headroom.ts). 0 on any other position. */
+export function autoGridActivationEmptyAbove(
+  range: { minBin: number; maxBin: number; activeId: number },
+  holdsToken: boolean,
+) {
+  return !holdsToken && autoGridActivationSide(range) === "in"
+    ? Math.max(0, range.maxBin - range.activeId)
+    : 0;
+}
 
 /** What the grid's first look does right after the activation, with the
  * price where the facts read it: "rebuild" (above the top, already past the
@@ -474,6 +489,14 @@ export function autoGridActivationLines(
       icon: "🌾",
       text: `Preço dentro da faixa: nada muda agora. O primeiro rebalanceamento sai quando o preço andar ${summary ?? "até o gatilho"} a partir de agora, e monta o ${autoGridShapeLabel(settings)}.`,
     });
+    // A position opened with room above the price: the grid activated here
+    // has no such room on its rule (only an opening writes it), and its
+    // rebuild puts every bin under the price. Said before it is activated.
+    if (facts.emptyAbove)
+      lines.push({
+        icon: "⚠️",
+        text: `Bins vazios acima do preço: ${facts.emptyAbove} (posição aberta só em ${quote}, com espaço acima). O Auto Grid ativado aqui não mantém esse espaço: quando refizer a faixa acima do topo, os ${bins} bins ficam todos abaixo do preço, com o ${quote} mais espalhado do que hoje.`,
+      });
   } else
     lines.push({
       icon: "⚠️",

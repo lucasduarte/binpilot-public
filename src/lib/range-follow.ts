@@ -8,6 +8,7 @@ import {
   viewPositionBins,
   viewSnapshot,
 } from "./grid-mirror";
+import { headroomEdge } from "./headroom";
 import { RefusalError } from "./refusal";
 import {
   FOLLOW_REPEAT_FREE,
@@ -118,6 +119,7 @@ import {
   VAULT_WAIT_MESSAGE,
   createGridRebalance,
   followNotice,
+  RETRIES_ALONE,
   legacyFollowFailurePause,
   stateMessage,
   watchingMessage,
@@ -268,6 +270,7 @@ export async function retryFailure(
       {
         level: "warning",
         subject: `${rule.position}:retry:${Math.floor(Date.now() / 600_000)}`,
+        ...RETRIES_ALONE,
       },
     );
   }
@@ -1027,6 +1030,7 @@ async function previewWideRebalance(
       active: read.active,
       binStep: read.binStep,
       shape: autoGridStrategy(rule.grid?.settings),
+      emptyEdge: headroomEdge(rule),
     });
   } catch (error) {
     if (error instanceof GridBlockPlanRefused)

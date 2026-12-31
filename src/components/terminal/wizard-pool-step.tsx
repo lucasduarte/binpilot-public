@@ -9,6 +9,7 @@ import {
 import { AutoGridDualResult } from "../auto-grid-dual-result";
 import { TransferHookRiskNotice } from "../transfer-hook-risk";
 import { PoolChoice } from "../pool-choice";
+import { BusyButton } from "../busy-button";
 import type { AutoGridSettings } from "@/lib/auto-grid-policy";
 import type { Action, Operation, Pool, Position, Strategy } from "@/lib/types";
 import type { useAutoGridDual } from "../auto-grid-dual-poll";
@@ -42,6 +43,7 @@ export function WizardPoolStep({
   lastOpening,
   poolList,
   poolsLoading,
+  poolsAnswered,
   query,
   refresh,
   repeatLastOpening,
@@ -89,6 +91,8 @@ export function WizardPoolStep({
   ) => boolean;
   poolList: Pool[];
   poolsLoading: boolean;
+  /** The search the list on screen answers. */
+  poolsAnswered: string | undefined;
   query: string;
   refresh: () => Promise<void>;
   repeatLastOpening: () => Promise<void>;
@@ -116,15 +120,15 @@ export function WizardPoolStep({
         <>
           <h3>{uiText("Escolha uma pool")}</h3>
           {lastOpening && (
-            <button
-              type="button"
+            <BusyButton
               className="button wizard-repeat"
               disabled={busy}
-              onClick={() => void repeatLastOpening()}
+              busyText="Lendo a pool na rede…"
+              onPress={repeatLastOpening}
             >
               <ArrowClockwise size={16} /> {uiText("Repetir última abertura")}
               <small>{lastOpening.name}</small>
-            </button>
+            </BusyButton>
           )}
           <label className="search-field">
             <MagnifyingGlass size={18} />
@@ -136,12 +140,22 @@ export function WizardPoolStep({
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          <div className="pool-choices">
+          {/* The list still answers the search before: said, and dimmed,
+              until this one's arrives. */}
+          {poolsLoading && poolsAnswered !== query && (
+            <small className="muted pool-choices-note" role="status">
+              {uiText("Buscando pools…")}
+            </small>
+          )}
+          <div
+            className={`pool-choices${poolsLoading && poolsAnswered !== query ? " is-behind" : ""}`}
+          >
             {poolList.map((p) => (
               <PoolChoice
                 key={p.address}
                 pool={p}
                 selected={selected?.address === p.address}
+                reading={busy && selected?.address === p.address}
                 onPick={() => void choosePool(p)}
               />
             ))}
@@ -157,6 +171,7 @@ export function WizardPoolStep({
                 key={p.address}
                 pool={p}
                 selected={selected?.address === p.address}
+                reading={busy && selected?.address === p.address}
                 onPick={() => void choosePool(p)}
               >
                 {reasons.length > 0 && (

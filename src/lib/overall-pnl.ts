@@ -4,10 +4,10 @@
  * portfolioValueSol / portfolioTotals / blueChipClosedPnl for SOL,
  * portfolioUsdTotals / blueChipClosedUsd for the dollar world) over the
  * tab's own set (panelPositions / summaryClosed), and only ADDS the results.
- * An open SOL position enters with its own result in dollars (position-unit.ts
- * resultPnl, as its card says); what it is worth, its fees and the closed SOL
- * records are converted with the panel's SOL price (pnlUsdFromSol). The SOL
- * figure stays beside it. A missing figure is never counted as zero: the sum says
+ * A SOL position enters with its own result in dollars, open or closed
+ * (position-unit.ts resultPnl and closedResultPnl, as its card says); what an
+ * open one is worth and its fees are converted with the panel's SOL price
+ * (pnlUsdFromSol). The SOL figure stays beside it. A missing figure is never counted as zero: the sum says
  * `partial`. Pure: no I/O, no clock. */
 import { portfolioPnl, portfolioTotals } from "./dashboard";
 import { pnlUsdFromSol, portfolioValueSol } from "./portfolio-pnl-totals";
@@ -86,11 +86,10 @@ function add(a: OverallFigure, b: OverallFigure): OverallFigure {
  * own US$ sum (the PnL card's fallback). */
 function fromSol(
   sol: number | undefined,
-  ownUsd: number | undefined,
   price: number | undefined,
   partial: boolean,
 ): OverallFigure {
-  const usd = sol === 0 ? 0 : (pnlUsdFromSol(sol, price) ?? ownUsd);
+  const usd = sol === 0 ? 0 : pnlUsdFromSol(sol, price);
   return {
     usd,
     sol,
@@ -139,15 +138,12 @@ function closedDepositsUsd(closed: readonly ClosedRecord[]) {
   return sum;
 }
 
-/** One (world, type) cell: the tab's own card computations. `basePrice`:
- * the SOL price the base (what was put in) is converted with when the
- * panel's `price` is missing. */
+/** One (world, type) cell: the tab's own card computations. */
 function cell(
   world: Quote,
   positions: readonly Position[],
   closed: readonly ClosedRecord[],
   price: number | undefined,
-  basePrice: number | undefined,
 ): Cell {
   if (world === "SOL") {
     const open = [...positions];
@@ -159,16 +155,7 @@ function cell(
     // of its day), the ones their cards show; what was put in likewise.
     const result = dollarResultSum(open);
     const openPlaced = openDepositsUsd(open);
-    // Without the panel's SOL price (no SOL position open), the closed base is
-    // still known: at the dollar world's SOL price, else at the closed
-    // records' own US$ deposits.
-    const closedPlaced =
-      done.covered === 0
-        ? 0
-        : done.deposits === undefined
-          ? undefined
-          : (pnlUsdFromSol(done.deposits, price ?? basePrice) ??
-            closedDepositsUsd(closed));
+    const closedPlaced = closedDepositsUsd(closed);
     return {
       open: {
         usd: pnl.total === 0 ? 0 : result.value,
@@ -178,16 +165,15 @@ function cell(
       closed:
         done.total === 0
           ? ZERO
-          : fromSol(done.sol, done.usd, price, done.covered < done.total),
-      now: fromSol(value.value, undefined, price, !value.complete),
+          : {
+              usd: done.usdKnown,
+              sol: done.sol,
+              partial: done.usdCovered < done.total,
+            },
+      now: fromSol(value.value, price, !value.complete),
       fees:
         fees.feesSol.value !== undefined
-          ? fromSol(
-              fees.feesSol.value,
-              undefined,
-              price,
-              !fees.feesSol.complete,
-            )
+          ? fromSol(fees.feesSol.value, price, !fees.feesSol.complete)
           : {
               usd: fees.feesUsd.value,
               sol: undefined,
@@ -265,10 +251,6 @@ export function overallPnl(input: {
   closedKindOf: KindOf;
   /** The panel's SOL price (solPriceUsd). */
   solUsd: number | undefined;
-  /** A SOL price for the percent base only, used when `solUsd` is missing:
-   * the dollar world's verified one (Position.costSolUsd, the terminal's
-   * dollarSolUsd). */
-  baseSolUsd?: number;
   /** The tabs on the board (worldTabs ids). */
   tabs?: readonly PanelTabId[];
 }): { total: OverallPnl; rows: OverallRow[] } {
@@ -278,7 +260,6 @@ export function overallPnl(input: {
       panelPositions(input.positions, world, kind, input.kindOf),
       summaryClosed(input.closed, kind, input.closedKindOf),
       input.solUsd,
-      input.baseSolUsd,
     );
   const kinds: PositionKind[] = ["auto-grid", "dual", "manual"];
   const cells = new Map<string, Cell>();

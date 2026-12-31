@@ -97,6 +97,7 @@ export async function readTickDecision(service: ExitService, run: TickRun) {
     await service.unseen(rule);
     return;
   }
+  run.read = true;
   if (rule.positionUnseen) {
     rule = run.rule = await update(rule, { positionUnseen: undefined });
     if (!rule) return;

@@ -67,8 +67,8 @@ function Cell({ figure, hidden }: { figure: OverallFigure; hidden: boolean }) {
 
 const TITLE =
   "Resultado total: abertas + fechadas de todas as abas (SOL e dólar, Auto " +
-  "Grid, Auto Grid dual e Manuais) somadas em USD. Abertas: o resultado em $ " +
-  "de cada card. Fechadas em SOL: convertidas pelo preço atual do SOL. " +
+  "Grid, Auto Grid dual e Manuais) somadas em USD: o resultado em $ de cada " +
+  "card, com cada aporte e cada saída ao preço do dia. " +
   "Inclui as posições encerradas com histórico disponível. " +
   "* = alguma posição sem o valor ficou de fora da soma. Clique para ver " +
   "abertas, fechadas e por tipo.";
@@ -86,6 +86,7 @@ export function OverallPnlBox({
   loaded,
   closedLoaded,
   closedIncomplete = false,
+  closedFailed = false,
   entryBase = false,
   closedCount,
   onClosedList,
@@ -101,6 +102,8 @@ export function OverallPnlBox({
   loaded: boolean;
   closedLoaded: boolean;
   closedIncomplete?: boolean;
+  /** Its last read failed. */
+  closedFailed?: boolean;
 }) {
   const { total, rows } = overall;
   const waiting = { usd: undefined, sol: undefined, partial: false };
@@ -213,6 +216,15 @@ export function OverallPnlBox({
                 {hidden ? uiText(VEIL) : cardAmount(total.fees.usd, "usd")}
                 {total.fees.partial && !hidden ? "*" : ""}
               </span>
+              {closedIncomplete && (
+                <span role="status">
+                  {closedFailed
+                    ? uiText(
+                        "Histórico da Meteora sem resposta: podem faltar fechadas",
+                      )
+                    : uiText("Lendo as fechadas…")}
+                </span>
+              )}
               {!hidden &&
                 [total.open, total.closed, total.now, total.fees].some(
                   (figure) => figure.partial,

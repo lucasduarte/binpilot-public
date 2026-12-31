@@ -1,18 +1,25 @@
 "use client";
+import { useMemo } from "react";
 import type { Operation, WalletClosedPosition } from "@/lib/types";
 import { pnlShareModel } from "@/lib/pnl-share-card";
+import { operationStory, walletStory } from "@/lib/position-story";
 import { CyclePnlDetails } from "./pnl-accounting";
 import { ClosedPositionCard } from "./closed-position-card";
+import { ClosedStory } from "./closed-story";
+import { ClosedResultSource } from "./result-source";
 
-/** A position closed by the terminal (operation with a reconciled ledger). */
+/** A position closed by the terminal (operation with a reconciled ledger).
+ * With the wallet's `operations`, its story too. */
 export function ClosedPnlCard({
   operation: op,
+  operations,
   hidden,
   onDetails,
   onShare,
   onCopy,
 }: {
   operation: Operation;
+  operations?: Operation[];
   hidden: boolean;
   onDetails?: () => void;
   onShare?: () => void;
@@ -27,6 +34,10 @@ export function ClosedPnlCard({
       (op.input.pool
         ? `${op.input.pool.slice(0, 5)}…${op.input.pool.slice(-5)}`
         : "Posição"),
+  );
+  const story = useMemo(
+    () => operations && operationStory(op, operations),
+    [op, operations],
   );
   return (
     <ClosedPositionCard
@@ -53,6 +64,8 @@ export function ClosedPnlCard({
       onShare={onShare}
       onDetails={onDetails}
     >
+      <ClosedResultSource pnl={pnl} cycle={op.cyclePnl} hidden={hidden} />
+      {story && <ClosedStory story={story} pnl={pnl} hidden={hidden} />}
       <CyclePnlDetails pnl={op.cyclePnl} hidden={hidden} />
     </ClosedPositionCard>
   );
@@ -61,6 +74,7 @@ export function ClosedPnlCard({
 /** A position from the wallet's indexed Meteora history (any closer). */
 export function WalletClosedCard({
   position: p,
+  operations,
   hidden,
   titleMode = "pair",
   external = false,
@@ -69,6 +83,8 @@ export function WalletClosedCard({
   onEvents,
 }: {
   position: WalletClosedPosition;
+  /** The wallet's own operations: only then is its story offered. */
+  operations?: Operation[];
   hidden: boolean;
   titleMode?: "pair" | "position";
   external?: boolean;
@@ -76,6 +92,10 @@ export function WalletClosedCard({
   onShare?: () => void;
   onEvents?: () => void;
 }) {
+  const story = useMemo(
+    () => operations && walletStory(p, operations),
+    [p, operations],
+  );
   return (
     <ClosedPositionCard
       tokens={{
@@ -94,6 +114,9 @@ export function WalletClosedCard({
       onShare={onShare}
       onDetails={onEvents}
       detailsLabel="Movimentações"
-    />
+    >
+      {operations && <ClosedResultSource pnl={p.pnl} hidden={hidden} />}
+      {story && <ClosedStory story={story} pnl={p.pnl} hidden={hidden} />}
+    </ClosedPositionCard>
   );
 }

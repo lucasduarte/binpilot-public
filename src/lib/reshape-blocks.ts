@@ -1,6 +1,6 @@
 import BN from "bn.js";
 import { resetUninvolvedLiquidityParams, toAmountIntoBins } from "./sdk";
-import { reshapeDeposits } from "./position-reshape";
+import { headroomDeposits, reshapeDeposits } from "./position-reshape";
 import {
   ONE_TRANSACTION_REBALANCE_MAX_BINS,
   blockWindows,
@@ -86,7 +86,12 @@ export type BlockPlan = {
 
 /** The plan was refused: nothing can be sent for it (pt-BR message). */
 export class BlockPlanRefused extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The blocks would leave the position with no liquidity before the first
+     * deposit: the old and the new liquidity have no bin in common. */
+    readonly emptied = false,
+  ) {
     super(message);
     this.name = "BlockPlanRefused";
   }
@@ -119,8 +124,11 @@ export function reshapeBlockTarget(
   strategy: Strategy = "bidask",
   /** "bidask-spot" only: the Bid-Ask's share (50 when absent). */
   bidaskPercent?: number,
+  /** A range with room above the price (headroom.ts): one token alone goes
+   * only in the bins of its own side of the price. */
+  headroom = false,
 ): BlockTarget {
-  const [deposit] = reshapeDeposits(
+  const [deposit] = (headroom ? headroomDeposits : reshapeDeposits)(
     range,
     anchor,
     binStep,
@@ -272,6 +280,64 @@ function windowsOf(
   return windows;
 }
 
+/** The blocks that take the empty bins of `target` past `core` (its edge with
+ * room above the price): the block of `live` at that edge takes what still
+ * fits it, the rest goes in blocks that deposit nothing, from the position
+ * outwards. None when `core` is the whole target. */
+function emptyWindows(
+  live: BlockStep[],
+  current: BlockRange,
+  core: BlockRange,
+  target: BlockRange,
+  maxBlockBins: number,
+): BlockStep[] {
+  const up = target.maxBin > core.maxBin;
+  let missing = up ? target.maxBin - core.maxBin : core.minBin - target.minBin;
+  if (missing <= 0) return [];
+  let edge = up ? core.maxBin : core.minBin;
+  const last = live.find(
+    (step) => !!step.add && (up ? step.add.maxBin : step.add.minBin) === edge,
+  );
+  // Near the most bins a position may hold, the bins at the other edge have to
+  // leave before any new one comes: the empty ones then wait for the end.
+  const both =
+    Math.max(current.maxBin, target.maxBin) -
+    Math.min(current.minBin, target.minBin) +
+    1;
+  if (last?.add && both <= RESHAPE_POSITION_MAX_BINS) {
+    const inside = intersect(last, current);
+    const growth = width(last) - (inside ? width(inside) : 0);
+    const fits = Math.min(
+      missing,
+      Math.max(0, maxBlockBins - width(last)),
+      Math.max(0, BLOCK_MAX_GROWTH_BINS - growth),
+    );
+    edge += up ? fits : -fits;
+    missing -= fits;
+    if (up) last.maxBin = last.add.maxBin = edge;
+    else last.minBin = last.add.minBin = edge;
+  }
+  const out: BlockStep[] = [];
+  const size = Math.min(BLOCK_MAX_GROWTH_BINS, maxBlockBins);
+  while (missing > 0) {
+    const take = Math.min(size, missing);
+    const window = up
+      ? { minBin: edge + 1, maxBin: edge + take }
+      : { minBin: edge - take, maxBin: edge - 1 };
+    out.push({
+      ...window,
+      add: { ...window },
+      hold: { x: 0n, y: 0n },
+      target: { x: 0n, y: 0n },
+      net: { x: 0n, y: 0n },
+      skip: false,
+    });
+    edge += up ? take : -take;
+    missing -= take;
+  }
+  return out;
+}
+
 /** The plan of an episode. `bins`: what the position holds in every bin of
  * `current` (its range now). `target`: the range it ends with (the same
  * range, or the rebuilt one). `active`: the active bin now. `transit`: the
@@ -302,8 +368,13 @@ export function planReshapeBlocks(input: {
   /** "bidask-spot" only: the Bid-Ask's share (50 when absent). */
   bidaskPercent?: number;
   maxBlockBins?: number;
+  /** A grid with room above the price (headroom.ts headroomEdge): the edge of
+   * the target range that is born empty. A rebuild still takes those bins,
+   * with blocks that deposit nothing, after every other block and from the
+   * position outwards, and that edge never shrinks. */
+  emptyEdge?: "top" | "bottom";
 }): BlockPlan {
-  const { current, target, active, binStep } = input;
+  const { current, target, active, binStep, emptyEdge } = input;
   const transit = input.transit ?? { x: 0n, y: 0n };
   const maxBlockBins = input.maxBlockBins ?? RESHAPE_BLOCK_MAX_BINS;
   if (
@@ -353,6 +424,7 @@ export function planReshapeBlocks(input: {
         { x: totalX, y: totalY },
         input.strategy,
         input.bidaskPercent,
+        !!emptyEdge,
       );
   } catch (error) {
     throw new BlockPlanRefused(
@@ -370,10 +442,30 @@ export function planReshapeBlocks(input: {
         };
   const crossed = (bin: number) =>
     !!band && bin >= band.minBin && bin <= band.maxBin;
-  const steps: BlockStep[] = windowsOf(current, target, maxBlockBins).map(
+  // The empty bins of a range with room above the price that the position
+  // does not have yet (past its edge and past the last bin that takes
+  // liquidity): apart from the blocks that move liquidity, so a plan made
+  // again halfway still takes them, whatever landed before.
+  const core = { ...target };
+  if (emptyEdge) {
+    const wanted = [...amounts]
+      .filter(([, amount]) => amount.x > 0n || amount.y > 0n)
+      .map(([bin]) => bin);
+    if (emptyEdge === "top")
+      core.maxBin = Math.min(
+        target.maxBin,
+        Math.max(target.minBin, current.maxBin, ...wanted),
+      );
+    else
+      core.minBin = Math.max(
+        target.minBin,
+        Math.min(target.maxBin, current.minBin, ...wanted),
+      );
+  }
+  const steps: BlockStep[] = windowsOf(current, core, maxBlockBins).map(
     (window) => {
       const remove = intersect(window, current);
-      const add = intersect(window, target);
+      const add = intersect(window, core);
       const hold = { x: 0n, y: 0n },
         want = { x: 0n, y: 0n };
       let unchanged = true;
@@ -417,6 +509,16 @@ export function planReshapeBlocks(input: {
     slack.x += step.net.x;
     slack.y += step.net.y;
   }
+  // With room above the price, no block that takes bins of that side the
+  // position does not have yet is skipped, dust or not: the next one could not
+  // reach its bins. (The other edge is trimmed when it is empty.)
+  for (const step of steps)
+    if (
+      step.add &&
+      ((emptyEdge === "top" && step.add.maxBin > current.maxBin) ||
+        (emptyEdge === "bottom" && step.add.minBin < current.minBin))
+    )
+      step.skip = false;
   for (const step of steps) {
     if (!step.skip) continue;
     const needed = (key: "x" | "y") =>
@@ -432,6 +534,7 @@ export function planReshapeBlocks(input: {
   const grows = (step: BlockStep) =>
     step.minBin < current.minBin || step.maxBin > current.maxBin;
   const live = steps.filter((s) => !s.skip);
+  const empties = emptyWindows(live, current, core, target, maxBlockBins);
   const ordered: BlockStep[] = [];
   const available = { x: transit.x, y: transit.y };
   const covered = (step: BlockStep) =>
@@ -448,10 +551,29 @@ export function planReshapeBlocks(input: {
     available.y += step.net.y;
     ordered.push(step);
   };
+  // With room above the price the range may grow by several blocks: always
+  // the one next to the position, or it would grow past what one instruction
+  // may add.
+  const reachable = (step: BlockStep, among: BlockStep[]) =>
+    !emptyEdge ||
+    !among.some(
+      (other) =>
+        other !== step &&
+        ((step.maxBin > current.maxBin &&
+          other.maxBin > current.maxBin &&
+          other.minBin < step.minBin) ||
+          (step.minBin < current.minBin &&
+            other.minBin < current.minBin &&
+            other.maxBin > step.maxBin)),
+    );
   // The block of the active bin first: its bins are the ones the price trades
   // in, so it goes before the price can move them.
   const first = live.find(
-    (s) => active >= s.minBin && active <= s.maxBin && covered(s),
+    (s) =>
+      active >= s.minBin &&
+      active <= s.maxBin &&
+      covered(s) &&
+      reachable(s, live),
   );
   if (first) take(first);
   for (const step of live)
@@ -462,15 +584,17 @@ export function planReshapeBlocks(input: {
     // A block the releases no longer cover in full (a plan kept at its anchor
     // after the price crossed some bins) goes last among the ones that take,
     // capped at what is left.
+    const near = rest.filter((s) => reachable(s, rest));
     const next =
-      rest.find((s) => covered(s) && !grows(s)) ??
-      rest.find((s) => covered(s)) ??
-      rest.find((s) => !grows(s)) ??
-      rest[0];
+      near.find((s) => covered(s) && !grows(s)) ??
+      near.find((s) => covered(s)) ??
+      near.find((s) => !grows(s)) ??
+      near[0];
     take(next);
     rest = rest.filter((s) => s !== next);
   }
   const leftover = { x: available.x, y: available.y };
+  ordered.push(...empties);
   // A rebuild resizes the position as it goes (the program keeps it from the
   // first to the last bin with liquidity, and the bins a deposit takes): it
   // never grows by more than one instruction may grow it, nor holds more
@@ -498,9 +622,13 @@ export function planReshapeBlocks(input: {
         if (bin < nextLo) nextLo = bin;
         if (bin > nextHi) nextHi = bin;
       }
+      // The edge that is born empty never shrinks (reshape-block-build.ts).
+      if (emptyEdge === "top") nextHi = Math.max(nextHi, hi);
+      if (emptyEdge === "bottom") nextLo = Math.min(nextLo, lo);
       if (!Number.isFinite(nextLo) || !Number.isFinite(nextHi))
         throw new BlockPlanRefused(
           "A posição ficaria vazia no meio dos blocos.",
+          true,
         );
       if (
         Math.max(0, lo - nextLo) + Math.max(0, nextHi - hi) >

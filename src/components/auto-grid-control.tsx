@@ -1,4 +1,6 @@
 "use client";
+import { headroomPercent } from "@/lib/headroom";
+import { CommandFailure, useCommand } from "./use-command";
 import { uiText, uiLocale } from "@/lib/i18n";
 import { cardPrice } from "@/lib/card-format";
 import { countOf } from "@/lib/plural";
@@ -206,7 +208,9 @@ export function AutoGridControl({
   /** A command of the card. The ones that can be refused after the owner
    * confirmed them (the rebalance now) answer with the refusal's text, or
    * nothing when it went out. */
-  onCommand: (command: AutoGridCommand) => void | Promise<string | undefined>;
+  onCommand: (
+    command: AutoGridCommand,
+  ) => void | Promise<string | false | undefined>;
   /** The preview of "Rebalancear agora" (nothing is sent); absent: the
    * button is not offered. */
   onPreview?: () => Promise<RebalancePreview>;
@@ -220,6 +224,7 @@ export function AutoGridControl({
 }) {
   const grid = rule.grid!;
   const running = FOLLOW_ACTIVE_STATES.includes(rule.state);
+  const { acting, failure, run } = useCommand();
   const [ending, setEnding] = useState(false);
   const [release, setRelease] = useState(false);
   // "Rebalancear agora": the dialog (preview, then the confirm). `attempt`
@@ -389,7 +394,9 @@ export function AutoGridControl({
             : running
               ? uiText("Ativo")
               : uiText("Pausado")}{" "}
-          {uiText("· faixa de")} {uiText(s.widthPercent)}% ·{" "}
+          {uiText("· faixa de")} {uiText(s.widthPercent)}%
+          {headroomPercent(s) ? uiText(` + ${headroomPercent(s)}% acima`) : ""}{" "}
+          ·{" "}
           {legacy
             ? uiText(autoGridTriggerShort(s))
             : uiText(`gatilho: ${autoGridTriggerShort(s)}`)}
@@ -475,7 +482,10 @@ export function AutoGridControl({
         <small>
           {s.shape ? uiText(`${autoGridShapeLabel(s)} · `) : ""}
           {uiText("faixa de")} {uiText(s.widthPercent)}
-          {uiText("% · gatilho")}{" "}
+          {headroomPercent(s) ? uiText(`% abaixo e ${headroomPercent(s)}`) : ""}
+          {headroomPercent(s)
+            ? uiText("% acima do preço · gatilho")
+            : uiText("% · gatilho")}{" "}
           {legacy
             ? uiText(
                 `${s.triggerPercent}% da distância até a borda (modelo antigo)`,
@@ -556,8 +566,10 @@ export function AutoGridControl({
           className={`button small ${running ? "action-amber" : "action-violet"}`}
           disabled={busy || rule.state === "moving"}
           onClick={() =>
-            onCommand(
-              running ? { command: "pause" } : { command: "grid-resume" },
+            void run(running ? "pause" : "resume", () =>
+              onCommand(
+                running ? { command: "pause" } : { command: "grid-resume" },
+              ),
             )
           }
         >
@@ -566,11 +578,13 @@ export function AutoGridControl({
           ) : (
             <Play size={16} aria-hidden="true" />
           )}
-          {busy
-            ? uiText("Aguarde…")
-            : running
-              ? uiText("Pausar")
-              : uiText("Retomar")}
+          {acting === "pause"
+            ? uiText("Pausando…")
+            : acting === "resume"
+              ? uiText("Retomando…")
+              : running
+                ? uiText("Pausar")
+                : uiText("Retomar")}
         </button>
         <button
           type="button"
@@ -582,6 +596,7 @@ export function AutoGridControl({
           <Stop size={16} aria-hidden="true" /> {uiText("Desligar")} {name}
         </button>
       </div>
+      <CommandFailure text={failure} />
       {/* Why the buttons above are off, in text (no tooltip on the phone). */}
       {!busy && (rule.state === "moving" || (!!onPreview && !running)) && (
         <small className="disabled-reason" role="note">
@@ -766,12 +781,19 @@ export function AutoGridControl({
                 changed.triggerMode = "price";
               }
               if (draft.shape !== base.shape) changed.shape = draft.shape;
-              if (Object.keys(changed).length)
-                onCommand({ command: "grid-settings", grid: changed });
-              setStored(closeEditor);
+              // The form closes when the engine took it: refused, what was
+              // typed stays to be corrected or sent again.
+              if (!Object.keys(changed).length) setStored(closeEditor);
+              else
+                void run("settings", () =>
+                  onCommand({ command: "grid-settings", grid: changed }),
+                ).then((saved) => {
+                  if (saved) setStored(closeEditor);
+                });
             }}
           >
-            <FloppyDisk size={16} aria-hidden="true" /> {uiText("Salvar")}
+            <FloppyDisk size={16} aria-hidden="true" />{" "}
+            {acting === "settings" ? uiText("Salvando…") : uiText("Salvar")}
           </button>
           <small className="follow-limits-summary">
             {legacy
@@ -838,15 +860,24 @@ export function AutoGridControl({
             type="button"
             className="button small danger"
             disabled={busy}
-            onClick={() => {
-              onCommand({
-                command: "grid-end",
-                ...(release ? { release: true } : {}),
-              });
-              setEnding(false);
-            }}
+            onClick={() =>
+              void run("end", () =>
+                onCommand({
+                  command: "grid-end",
+                  ...(release ? { release: true } : {}),
+                }),
+              ).then((ended) => {
+                if (ended) setEnding(false);
+              })
+            }
           >
-            {uiText("Confirmar: desligar")} {name}
+            {acting === "end" ? (
+              uiText("Desligando…")
+            ) : (
+              <>
+                {uiText("Confirmar: desligar")} {name}
+              </>
+            )}
           </button>
         </div>
       )}

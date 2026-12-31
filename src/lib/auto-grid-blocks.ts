@@ -7,12 +7,9 @@ import {
   reshapeBlockCrossed,
   reshapeBlockDeposit,
   reshapeBlockFunded,
-  reshapeBlockTarget,
   type BlockAmounts,
   type BlockPlan,
   type BlockRange,
-  type BlockStep,
-  type BlockTarget,
 } from "./reshape-blocks";
 
 /** The rebalance of an Auto Grid wider than one transaction, in blocks
@@ -23,8 +20,6 @@ import {
 
 export type GridRange = BlockRange;
 export type GridAmounts = BlockAmounts;
-export type GridBlockTarget = BlockTarget;
-export type GridBlockStep = BlockStep;
 export type GridBlockPlan = BlockPlan;
 export {
   BlockPlanRefused as GridBlockPlanRefused,
@@ -34,16 +29,6 @@ export {
   reshapeBlockDeposit as gridBlockDeposit,
   reshapeBlockFunded as gridBlockFunded,
 };
-
-/** The grid's target: the single reshape's profile of its `shape` over
- * `range` at `anchor`, spreading `total`. */
-export const gridBlockTarget = (
-  range: GridRange,
-  anchor: number,
-  binStep: number,
-  total: GridAmounts,
-  shape: AutoGridShape,
-) => reshapeBlockTarget(range, anchor, binStep, total, shape);
 
 /** The plan of a grid's episode (reshape-blocks.ts planReshapeBlocks), the
  * profile of its `shape` (autoGridStrategy of its settings: required, so no

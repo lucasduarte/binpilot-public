@@ -17,6 +17,7 @@ type SearchPosition = {
     x: { mint: string };
     y: { mint: string };
   };
+  outside?: { label: string };
 };
 
 export const isSolanaAddress = (text: string) =>
@@ -50,7 +51,10 @@ export function ownPositionHits(
       kind: "position",
       address: p.address,
       label: p.pool.name,
-      detail: `Sua posição ${shortAddress(p.address)} · Painel`,
+      // A saved wallet's shown there too (outside-wallet.ts): never "sua".
+      detail: p.outside
+        ? `De fora · ${p.outside.label} · ${shortAddress(p.address)}`
+        : `Sua posição ${shortAddress(p.address)} · Painel`,
     }));
 }
 

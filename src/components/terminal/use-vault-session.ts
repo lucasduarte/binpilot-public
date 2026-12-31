@@ -49,6 +49,7 @@ export function useVaultSession({
   setVaultPassword,
   setVaultPasswordConfirm,
   setVaultStatus,
+  setVaultAsked,
   setWalletOptions,
   setWalletRevision,
   setWatchedWallet,
@@ -83,6 +84,7 @@ export function useVaultSession({
   setVaultPassword: Dispatch<SetStateAction<string>>;
   setVaultPasswordConfirm: Dispatch<SetStateAction<string>>;
   setVaultStatus: Dispatch<SetStateAction<ServerVaultStatus | null>>;
+  setVaultAsked: Dispatch<SetStateAction<boolean>>;
   setWalletOptions: Dispatch<SetStateAction<TerminalWallet[]>>;
   setWalletRevision: Dispatch<SetStateAction<number>>;
   setWatchedWallet: Dispatch<SetStateAction<string>>;
@@ -162,6 +164,10 @@ export function useVaultSession({
         )
           offlineBanner = message;
         setError(message);
+      } finally {
+        // Asked once, answered or not: until here the page does not say that
+        // there is no wallet.
+        if (!stopped) setVaultAsked(true);
       }
     }
     void loadStatus();

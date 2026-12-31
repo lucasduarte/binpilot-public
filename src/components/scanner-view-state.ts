@@ -38,6 +38,11 @@ export type ScannerViewState = {
   /** The pools read whose risks / market caps finished loading: a remount
    * with the same read does not request them again. */
   loaded: MutableRefObject<{ risks?: Pool[]; marketCaps?: Pool[] }>;
+  /** The pools being put side by side (scanner-compare.tsx), in the order
+   * they were chosen: kept across searches, so two of different tokens can be
+   * compared. Absent: not comparing. */
+  compare?: Pool[];
+  setCompare?: Dispatch<SetStateAction<Pool[] | undefined>>;
 };
 
 export function useScannerViewState(): ScannerViewState {
@@ -70,6 +75,7 @@ export function useScannerViewState(): ScannerViewState {
     {},
   );
   const loaded = useRef<{ risks?: Pool[]; marketCaps?: Pool[] }>({});
+  const [compare, setCompare] = useState<Pool[]>();
   return {
     expanded,
     setExpanded,
@@ -82,6 +88,8 @@ export function useScannerViewState(): ScannerViewState {
     marketCaps,
     setMarketCaps,
     loaded,
+    compare,
+    setCompare,
   };
 }
 

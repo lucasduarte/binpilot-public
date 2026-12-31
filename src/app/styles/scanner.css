@@ -365,7 +365,7 @@
   color: var(--muted);
   font-size: var(--fs-12);
 }
-.scan-results-bar > span[role="status"] {
+.scan-results-bar > .data-age {
   font-family: var(--font-num);
 }
 .scan-clear {
@@ -1189,13 +1189,15 @@
 /* The pool's facts (gmgn, bin step, fees) read
    as one line of text split by "·", not a box each. Only what can be
    clicked or warns (risks, "+N pools", Surge) keeps a tinted chip. */
-.scan-row-chips > span:not(.scan-surge) {
+.scan-row-chips > span:not(.scan-surge, .fee-token-seal) {
   padding: 0;
   background: none;
 }
 /* The dot ends the item before it, so a wrapped line never starts with one. */
 .scan-row-chips
-  > :is(a, span:not(.scan-surge)):has(+ span:not(.scan-surge))::after {
+  > :is(a, span:not(.scan-surge, .fee-token-seal)):has(
+    + span:not(.scan-surge, .fee-token-seal)
+  )::after {
   content: "·";
   margin-left: 4px;
   color: var(--quiet);
@@ -1556,6 +1558,26 @@ body:has(.floating-monitors > *)
   font: var(--w-medium) var(--fs-12) var(--font-ui);
   line-height: 17px;
 }
+/* "taxa só em SOL": a fact of the pool, so an outline and no colour. */
+.fee-token-seal,
+.scan-row-chips > .fee-token-seal {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--rule-ctl);
+  border-radius: 3px;
+  color: var(--muted);
+  font: var(--w-medium) var(--fs-12) var(--font-ui);
+  line-height: 15px;
+  white-space: nowrap;
+}
+.pool-cell .fee-token-seal,
+.pool-choice .fee-token-seal {
+  margin-left: 6px;
+}
+.fee-token-seal.is-sol,
+.scan-row-chips > .fee-token-seal.is-sol {
+  color: var(--text);
+}
 /* On-demand σ and edge (OHLCV read), under the depth. */
 .scan-edge dl {
   display: grid;
@@ -1646,4 +1668,114 @@ body:has(.floating-monitors > *)
   .scan-filters .scan-range {
     grid-column: auto;
   }
+}
+
+/* Pools side by side (scanner-compare.tsx). */
+.scan-compare-box {
+  width: 18px;
+  height: 18px;
+  margin: 7px 5px;
+  accent-color: var(--brass);
+  cursor: pointer;
+}
+.scan-compare-box:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.scan-compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: var(--deck-2);
+  font-size: var(--fs-13);
+}
+.scan-compare-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+.dialog.scan-compare-dialog {
+  width: min(980px, calc(100vw - 32px));
+  max-width: 980px;
+}
+.scan-compare-scroll {
+  overflow-x: auto;
+}
+.scan-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.scan-compare-table :is(th, td) {
+  padding: 6px var(--s-3);
+  border-bottom: 1px solid var(--rule);
+  text-align: right;
+}
+.scan-compare-table tbody th,
+.scan-compare-table :is(thead, tfoot) > tr > td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--deck-2);
+  color: var(--muted);
+  font-weight: normal;
+  text-align: left;
+  white-space: nowrap;
+}
+.scan-compare-table tfoot td {
+  border-bottom: 0;
+}
+.scan-compare-pool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.scan-compare-table td.is-best {
+  background: var(--brass-soft);
+  color: var(--text);
+  font-weight: var(--w-bold);
+}
+/* A phone: two pools and the names of the lines in view, the others one
+   swipe away. */
+@media (max-width: 640px) {
+  .scan-compare-table {
+    font-size: var(--fs-12);
+  }
+  .scan-compare-table :is(th, td) {
+    padding: 6px;
+  }
+  .scan-compare-table tbody th {
+    max-width: 92px;
+    white-space: normal;
+  }
+  .scan-compare-table :is(td, thead th) {
+    max-width: 112px;
+    overflow-wrap: anywhere;
+  }
+  .scan-compare-pool {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .scan-compare-pool .icon-button {
+    order: -1;
+  }
+  .scan-compare-table tfoot .button {
+    height: auto;
+    padding: 6px 8px;
+    white-space: normal;
+  }
+}
+.scan-compare-note {
+  margin: var(--s-2) 0 0;
+  color: var(--quiet);
+  font-size: var(--fs-12);
 }

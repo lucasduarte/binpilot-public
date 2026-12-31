@@ -13,6 +13,7 @@ import {
   FEES_ABOVE_KIND,
   FeesAbovePositionBusy,
   createFeesAbove,
+  feesRestoredRule,
   setFeesAboveRule,
   setEdgeFlipRule,
   setFeesInRangeRule,
@@ -20,7 +21,7 @@ import {
   type FeesAboveDependencies,
   type FeesAboveSettings,
 } from "./fees-above";
-import { FEES_ABOVE_ORIGIN } from "./fees-above-policy";
+import { FEES_ABOVE_ORIGIN, feesAboveId } from "./fees-above-policy";
 import {
   FEES_IN_RANGE_NOT_SOL,
   FEES_IN_RANGE_NO_OWNER,
@@ -105,6 +106,62 @@ export async function listFeesAbove(wallet: string) {
   return (await list<FeesAboveRule>(FEES_ABOVE_KIND, wallet)).filter(
     (rule) => rule.network === network,
   );
+}
+/** The fee rules of records restored from a copy, switched off by the
+ * owner's own command before the global pause is turned off
+ * (automation-safety.ts deactivate), with what each had under way dropped
+ * (feesRestoredRule). They have no pause of their own: held only while the
+ * global pause was on, they collected, sold, withdrew (TP em escada) or
+ * reshaped again by themselves with the settings of another moment, and
+ * settled again the claim or the sale the copy had in flight. Each is
+ * switched on again by hand. Returns how many are still on or under way:
+ * one the service kept changing. */
+export async function pauseRestoredFeeRules(
+  wallet: string,
+  io: {
+    list: (wallet: string) => Promise<FeesAboveRule[]>;
+    get: (wallet: string, id: string) => Promise<FeesAboveRule | null>;
+    replace: (before: FeesAboveRule, after: FeesAboveRule) => Promise<boolean>;
+  } = {
+    list: listFeesAbove,
+    get: (owner, id) => get<FeesAboveRule>(FEES_ABOVE_KIND, id, owner),
+    replace: (before, after) =>
+      replace(FEES_ABOVE_KIND, after.id, after.wallet, before, after),
+  },
+  now = Date.now(),
+) {
+  let left = 0;
+  for (const listed of await io.list(wallet)) {
+    let rule: FeesAboveRule | null = listed;
+    let settled = false;
+    for (let attempt = 0; attempt < 3 && rule && !settled; attempt++) {
+      const after = feesRestoredRule(rule, now);
+      if (!after) settled = true;
+      else if (await io.replace(rule, after)) {
+        settled = true;
+        await appendAudit({
+          wallet,
+          category: "automation",
+          level: "warning",
+          position: rule.position,
+          message:
+            "Regra de taxas desligada: os registros vieram de uma cópia restaurada. Ligue de novo no card da posição.",
+          data: {
+            origin: FEES_ABOVE_ORIGIN,
+            pool: rule.pool,
+            restored: true,
+            ...(rule.pendingOperation
+              ? { droppedOperation: rule.pendingOperation }
+              : {}),
+            ...(rule.saleOperation ? { droppedSale: rule.saleOperation } : {}),
+          },
+        }).catch(() => undefined);
+      } else rule = await io.get(wallet, rule.id);
+    }
+    // Gone meanwhile (removed): nothing of it acts.
+    if (rule && !settled) left++;
+  }
+  return left;
 }
 /** The owner's switch (position card, opening review). */
 export async function setFeesAbove(
@@ -298,6 +355,9 @@ export async function planFeesReinvest(
   } = { assert: assertVaultUnlocked, create: createOperation },
 ) {
   io.assert(grant, rule.wallet);
+  // Turned on before the ladder's guard existed: what was collected stays in
+  // the wallet, with this reason.
+  await assertNotSplitLadderPart(rule.wallet, rule.position);
   const input: OperationInput = {
     action: "add",
     pool: rule.pool,
@@ -450,6 +510,20 @@ export async function setFeesInRange(
   const dualRefusal =
     minSol !== null ? await dualNoOtherRule(wallet, address) : undefined;
   if (dualRefusal) throw new Error(dualRefusal);
+  // Collecting stays allowed on a part of a ladder; putting capital back
+  // into it would break the ladder's one shape.
+  if (
+    minSol !== null &&
+    (reinvest ??
+      (
+        await get<FeesAboveRule>(
+          FEES_ABOVE_KIND,
+          feesAboveId(wallet, address),
+          wallet,
+        )
+      )?.inRange?.reinvest)
+  )
+    await assertNotSplitLadderPart(wallet, address);
   let value: string | null = null;
   let estimate: FeesInRangeEstimate | undefined;
   if (minSol !== null) {

@@ -50,6 +50,8 @@ import {
 } from "./auto-grid-dual-opening";
 import type { BuildContext } from "./execution";
 import { buildSplitLadderPartTransactions } from "./split-ladder-opening";
+import { buildHeadroomOpeningTransactions } from "./headroom-opening";
+import { headroomPercent, oneSidedOver } from "./headroom";
 import { gridSolSide, viewBin, viewPair, viewRange } from "./grid-mirror";
 import { openingSequential } from "./opening-parameters";
 import { openingDepthReader } from "./lp-concentration";
@@ -182,6 +184,7 @@ export async function buildOpenAction(build: BuildContext) {
         input.autoGrid.widthPercent,
         info.binStep,
         viewBin(gridSide, pool.lbPair.activeId),
+        headroomPercent(input.autoGrid),
       ),
     );
     minBin = input.minBin = range.minBin;
@@ -209,6 +212,10 @@ export async function buildOpenAction(build: BuildContext) {
       autoGridRebuildAbovePercent: input.autoGrid.rebuildAbovePercent,
       autoGridRebuildAboveMinutes: input.autoGrid.rebuildAboveMinutes,
       autoGridBins: range.width,
+      // Room above the price (headroom.ts); absent as in every plan before.
+      ...(headroomPercent(input.autoGrid)
+        ? { autoGridAbovePercent: headroomPercent(input.autoGrid) }
+        : {}),
       // The tip each of its sends would reserve (the transport now): the
       // review's cost and a wide grid's budget warning.
       autoGridTipLamports: estimatedTipLamports(),
@@ -247,6 +254,9 @@ export async function buildOpenAction(build: BuildContext) {
       viewY,
       viewBin(followSide, pool.lbPair.activeId),
       worldQuote ?? "SOL",
+      input.autoGrid && headroomPercent(input.autoGrid)
+        ? viewed.maxBin - viewBin(followSide, pool.lbPair.activeId)
+        : 0,
     );
     const range = {
       ...prepared,
@@ -265,6 +275,24 @@ export async function buildOpenAction(build: BuildContext) {
     minBin = input.minBin = range.minBin;
     maxBin = input.maxBin = range.maxBin;
     input.followAnchorBin = range.anchor;
+  }
+  if (input.headroom) {
+    // One token, with bins of its own side and of the other one around the
+    // price of this read (headroom-opening.ts judges it again).
+    if (x.isZero() === y.isZero())
+      throw new Error(
+        "A faixa com espaço acima recebe um token só: deixe o outro em zero.",
+      );
+    if (
+      !oneSidedOver({ minBin, maxBin }, pool.lbPair.activeId, {
+        x: !x.isZero(),
+        y: !y.isZero(),
+      })
+    )
+      throw new Error(
+        "O preço saiu da faixa durante a preparação. Atualize a pool e revise a faixa.",
+      );
+    details.headroom = true;
   }
   if (maxBin < pool.lbPair.activeId && !x.isZero())
     throw new Error(`Abaixo do bin ativo, use somente ${info.y.symbol}.`);
@@ -378,6 +406,7 @@ export async function buildOpenAction(build: BuildContext) {
       user,
       slippage: input.slippageBps / 100,
     };
+    const headroom = input.headroom || headroomPercent(input.autoGrid) > 0;
     const ladderPart = input.splitLadderPart;
     const floor = input.nextFloor;
     build.transactions = ladderPart
@@ -401,18 +430,25 @@ export async function buildOpenAction(build: BuildContext) {
               openingParams,
               dualSettings,
             )
-          : await (
-              input.openingMode === "parallel"
-                ? buildParallelOpeningTransactions
-                : buildOpeningTransactions
-            )(pool, openingParams, input.strategy);
+          : headroom
+            ? await buildHeadroomOpeningTransactions(
+                pool,
+                openingParams,
+                input.strategy || "spot",
+              )
+            : await (
+                input.openingMode === "parallel"
+                  ? buildParallelOpeningTransactions
+                  : buildOpeningTransactions
+              )(pool, openingParams, input.strategy);
     // The dual's band opens in independent packets, or in sequence when it
     // is too wide for them (auto-grid-dual-opening.ts dualOpeningSequential).
-    details.parallelOpening = ladderPart
-      ? !openingSequential(strategy.maxBinId - strategy.minBinId + 1)
-      : dualSettings
-        ? !dualOpeningSequential(strategy.maxBinId - strategy.minBinId + 1)
-        : input.openingMode === "parallel";
+    details.parallelOpening =
+      ladderPart || headroom
+        ? !openingSequential(strategy.maxBinId - strategy.minBinId + 1)
+        : dualSettings
+          ? !dualOpeningSequential(strategy.maxBinId - strategy.minBinId + 1)
+          : input.openingMode === "parallel";
   }
   assertOpeningLiquidity(pool, build.transactions, binAccounts, previous);
   // The rule again over what was built (the range was read above): any

@@ -6,6 +6,7 @@ import {
   isSlippageFailure,
   slippageRetryBlockReason,
 } from "./slippage-retry-policy";
+import type { SendOptions } from "./telegram-api";
 import type { Operation } from "./types";
 
 /** What the bot showed, for a later investigation: the text of each message,
@@ -101,6 +102,7 @@ type TextApi = {
     text: string,
     markup?: unknown,
     about?: CardAbout,
+    options?: SendOptions,
   ) => Promise<{ message_id: number }>;
   editMessageText: (
     chatId: number,
@@ -115,6 +117,7 @@ type TextApi = {
     caption: string,
     markup?: unknown,
     about?: CardAbout,
+    options?: SendOptions,
   ) => Promise<{ message_id: number }>;
   editMessageMedia: (
     chatId: number,
@@ -226,10 +229,12 @@ export function recordedTelegramApi<T extends object>(
   const source = api as unknown as Partial<TextApi>;
   const wrapped: Partial<TextApi> = {};
   if (source.sendMessage)
-    wrapped.sendMessage = async (chatId, text, markup, subject) => {
+    wrapped.sendMessage = async (chatId, text, markup, subject, options) => {
       const startedAt = Date.now();
       try {
-        const sent = await source.sendMessage!(chatId, text, markup);
+        const sent = await (options
+          ? source.sendMessage!(chatId, text, markup, undefined, options)
+          : source.sendMessage!(chatId, text, markup));
         note(
           "sendMessage",
           chatId,
@@ -288,11 +293,20 @@ export function recordedTelegramApi<T extends object>(
       }
     };
   if (source.sendPhoto)
-    wrapped.sendPhoto = async (chatId, photo, caption, markup, subject) => {
+    wrapped.sendPhoto = async (
+      chatId,
+      photo,
+      caption,
+      markup,
+      subject,
+      options,
+    ) => {
       const startedAt = Date.now();
       const method = "sendPhoto";
       try {
-        const sent = await source.sendPhoto!(chatId, photo, caption, markup);
+        const sent = await (options
+          ? source.sendPhoto!(chatId, photo, caption, markup, subject, options)
+          : source.sendPhoto!(chatId, photo, caption, markup));
         note(
           method,
           chatId,

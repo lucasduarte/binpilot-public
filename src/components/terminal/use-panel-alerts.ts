@@ -30,6 +30,7 @@ export function usePanelAlerts({
   positions,
   rules,
   rulesLoaded,
+  unread,
   updated,
 }: {
   account: { address: string } | null;
@@ -48,6 +49,9 @@ export function usePanelAlerts({
   positions: Position[];
   rules: AlertRule;
   rulesLoaded: boolean;
+  /** Why the positions or the operations could not be read, before the
+   * first read that worked. */
+  unread: string | undefined;
   updated: string;
 }) {
   const alerts: TerminalAlert[] = rules.enabled
@@ -131,6 +135,7 @@ export function usePanelAlerts({
     },
     account: !!account,
     hidden,
+    unread,
   });
   /** The open position an alert or a bot notice is about: its own, while it
    * is still open (never guessed from the pool: a notice about a closed one

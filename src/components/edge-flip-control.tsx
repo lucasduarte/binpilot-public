@@ -1,4 +1,5 @@
 "use client";
+import { CommandFailure, useCommand, type CommandAnswer } from "./use-command";
 import { uiText } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { ArrowsLeftRight, FloppyDisk } from "@phosphor-icons/react";
@@ -65,8 +66,11 @@ export function EdgeFlipControl({
   rule?: FeesAboveRule;
   busy: boolean;
   disabled?: boolean;
-  onSave: (flip: Pick<EdgeFlip, "center" | "edge" | "edgeBins"> | null) => void;
+  onSave: (
+    flip: Pick<EdgeFlip, "center" | "edge" | "edgeBins"> | null,
+  ) => CommandAnswer | Promise<CommandAnswer>;
 }) {
+  const { acting, failure, run } = useCommand();
   const on = !!rule && edgeFlipOn(rule);
   const width = position.maxBin - position.minBin + 1;
   const max = edgeFlipMaxBins(width);
@@ -169,11 +173,16 @@ export function EdgeFlipControl({
             className="button small save-action"
             aria-busy={busy}
             disabled={busy || disabled || (on && !edited) || "error" in checked}
-            onClick={() => "input" in checked && onSave(checked.input)}
+            onClick={() =>
+              "input" in checked &&
+              void run("save", () => onSave(checked.input))
+            }
           >
             <FloppyDisk size={16} aria-hidden="true" />{" "}
-            {busy
-              ? uiText("Aguarde…")
+            {acting === "save"
+              ? on
+                ? uiText("Salvando…")
+                : uiText("Ligando…")
               : on
                 ? uiText("Salvar")
                 : uiText("Ligar")}
@@ -183,12 +192,13 @@ export function EdgeFlipControl({
               type="button"
               className="button small action-amber"
               disabled={busy}
-              onClick={() => onSave(null)}
+              onClick={() => void run("off", () => onSave(null))}
             >
-              {uiText("Desligar")}
+              {acting === "off" ? uiText("Desligando…") : uiText("Desligar")}
             </button>
           )}
         </div>
+        <CommandFailure text={failure} />
         {"error" in checked && (edited || !on) && (
           <small className="field-error" role="alert">
             {uiText(checked.error)}

@@ -43,6 +43,27 @@ export class ExitQuoteRefused extends Error {
     super(message);
   }
 }
+/** Jupiter's minimum is its word too: it must be the quote's own output less
+ * the approved slippage, as the swap program computes it, never a lower
+ * figure. The transaction's guard only ties the route to this minimum, so a
+ * faulty or tampered answer with a normal output and a tiny minimum would be
+ * signed with almost no minimum at all, wherever the sale has no floor of
+ * its own (the protective ladder, a plain swap). One atomic unit is left for
+ * rounding: on live orders the minimum is exactly
+ * floor(out × (10000 − slippage) / 10000). The atomic exit
+ * refuses it too (validateAtomicQuote). */
+export function minimumUnderSlippage(
+  outAmount: string,
+  minimumOutputAtomic: string,
+  slippageBps: number,
+) {
+  if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 10000)
+    return true;
+  return (
+    BigInt(minimumOutputAtomic) <
+    (BigInt(outAmount) * BigInt(10000 - slippageBps)) / 10000n - 1n
+  );
+}
 /** The quote's guaranteed minimum is under the approved SOL minimum. */
 export function belowExitFloor(
   input: Pick<OperationInput, "outputMint" | "zapMinOutputSol" | "quote">,
@@ -352,7 +373,12 @@ export async function quoteExitToken(
   if (
     !Number.isFinite(reportedImpact) ||
     BigInt(order.otherAmountThreshold) <= 0n ||
-    BigInt(order.otherAmountThreshold) > BigInt(order.outAmount)
+    BigInt(order.otherAmountThreshold) > BigInt(order.outAmount) ||
+    minimumUnderSlippage(
+      String(order.outAmount),
+      String(order.otherAmountThreshold),
+      slippageBps,
+    )
   )
     throw new Error("Cotação de saída incompleta.");
   const impact = await effectivePriceImpact(
@@ -550,6 +576,16 @@ export async function quoteSwap(
     !/^\d+$/.test(String(order.outAmount))
   )
     throw new Error("A cotação não informou quantidades atômicas válidas.");
+  if (
+    minimumUnderSlippage(
+      String(order.outAmount),
+      String(order.otherAmountThreshold),
+      input.slippageBps,
+    )
+  )
+    throw new Error(
+      "A cotação trouxe um mínimo recebido abaixo do slippage aprovado.",
+    );
   const reportedImpact = Number(
     order.priceImpact ?? Number(order.priceImpactPct) * 100,
   );

@@ -10,6 +10,7 @@ import { SELL_TOKEN_ACTOR } from "./engine-sell-token";
 import { assertUsdcGridOpeningReview, gridOpeningInput } from "./grid-opening";
 import {
   autoGridOpeningTip,
+  autoGridAboveText,
   autoGridWide,
   autoGridWideWarning,
   gridName,
@@ -546,7 +547,7 @@ function reviewLines(c: {
     ...(tokenHookLine(op.details) ? [tokenHookLine(op.details)!.text] : []),
     `Capital: ${usd(Number(c.amountUsd))} (USDC)`,
     "Pool em dólar (USDC): tudo em USD, nunca misturado com SOL",
-    `Faixa: ${c.settings.widthPercent}% abaixo${
+    `Faixa: ${c.settings.widthPercent}% abaixo${autoGridAboveText(c.settings)}${
       Number.isFinite(bins) && bins > 0 ? ` · ${bins} bins` : ""
     } · bins ${op.input.minBin} a ${op.input.maxBin} (bin ativo ${String(op.details.activeId ?? pool.activeId)})`,
     ...(c.note ? [`Ajuste: ${c.note}`] : []),

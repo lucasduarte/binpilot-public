@@ -1,5 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
+import { useState } from "react";
 import type { Position } from "@/lib/types";
 import { cardAmount, cardSol, type CardCurrency } from "@/lib/card-format";
 import { yieldPercent } from "./positions-list";
@@ -10,6 +11,10 @@ import {
   shortDuration,
   formatNumber,
 } from "@/lib/display-format";
+import { PresenceStrip, ResultOverTime } from "./position-history";
+import { OpenResultSource } from "./result-source";
+import { useNow } from "./use-now";
+import { usePositionHistory } from "./use-position-history";
 
 const tone = (value?: number) =>
   value === undefined || !Number.isFinite(value) || value === 0
@@ -24,6 +29,50 @@ const methodText = {
   net: "Estimado: aportes líquidos de retiradas sobre a idade da posição.",
 } as const;
 
+/** What Desempenho draws once opened: the time in the range and the result
+ * over time. */
+function PerformanceHistory({
+  position: p,
+  unit,
+  hidden,
+}: {
+  position: Position;
+  unit: CardCurrency;
+  hidden: boolean;
+}) {
+  const { read, failed } = usePositionHistory(p.address, true, true);
+  const now = useNow();
+  const opened = p.openedAt ? Date.parse(p.openedAt) : NaN;
+  const since = Number.isFinite(opened) ? opened : read?.presence[0]?.[0];
+  return (
+    <>
+      {failed && !read && (
+        <p className="performance-note" role="status">
+          {uiText("Os registros desta posição não foram lidos agora.")}
+        </p>
+      )}
+      {read && read.presence.length > 0 && since !== undefined && (
+        <section>
+          <h4>{uiText("Tempo na faixa")}</h4>
+          <PresenceStrip
+            intervals={read.presence}
+            from={Math.max(since, now - STRIP_MS)}
+            to={now}
+          />
+        </section>
+      )}
+      {read && (
+        <section>
+          <h4>{uiText("Resultado ao longo do tempo")}</h4>
+          <ResultOverTime samples={read.samples} unit={unit} hidden={hidden} />
+        </section>
+      )}
+    </>
+  );
+}
+/** The strip of an open position: at most what is kept of it. */
+const STRIP_MS = 30 * 86_400_000;
+
 /** Compact, expandable performance row of the position card: fee APR, the
  * fees × price/IL split of the PnL and time in range. */
 export function PositionPerformance({
@@ -35,6 +84,7 @@ export function PositionPerformance({
   currency: CardCurrency;
   hidden: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const perf = p.performance,
     presence = p.rangePresence;
   if (!perf && !presence) return null;
@@ -47,6 +97,7 @@ export function PositionPerformance({
         ? quoteSigned("USDC", value)
         : fmtQuoteAmount("USDC", value ?? NaN)
       : cardAmount(value, "usd", signed);
+  const unit = dollar ? "usd" : currency;
   const veil = (s: string) => (hidden ? "••••" : s);
   const apr = perf?.feeApr,
     split = perf?.decomposition;
@@ -75,7 +126,10 @@ export function PositionPerformance({
     ["Perda impermanente", split?.impermanentUsd, split?.impermanentSol, true],
   ] as const;
   return (
-    <details className="position-performance">
+    <details
+      className="position-performance"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary
         aria-label={uiText(
           "Desempenho: APR total, APR de taxas, taxas versus preço e tempo na faixa",
@@ -162,6 +216,9 @@ export function PositionPerformance({
         </span>
       </summary>
       <div className="performance-body">
+        {open && (
+          <OpenResultSource performance={perf} unit={unit} hidden={hidden} />
+        )}
         <table className="performance-split">
           <caption>{uiText("PnL separado em taxas e preço")}</caption>
           <thead>
@@ -207,6 +264,10 @@ export function PositionPerformance({
         </table>
         {split?.reason && (
           <p className="performance-note">{uiText(split.reason)}</p>
+        )}
+        {/* Drawn once opened; a saved wallet's has no history here. */}
+        {open && perf && !p.outside && (
+          <PerformanceHistory position={p} unit={unit} hidden={hidden} />
         )}
         <dl className="performance-facts">
           <div title={uiText(wholeTitle)}>

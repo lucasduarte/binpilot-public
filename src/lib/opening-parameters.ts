@@ -57,6 +57,11 @@ export async function buildOpeningWithParameters(
   params: OpeningParams,
   deposit: OpeningDeposit,
   bins: { binId: BN; amountX: BN; amountY: BN }[],
+  /** In sequence, the packets before the first deposit go in its transaction,
+   * as long as that creates no more bins than one packet of the independent
+   * layout: alone they check no price, and the deposit refused after them
+   * would leave an empty position behind (headroom-opening.ts). */
+  createWithDeposit = false,
 ): Promise<Transaction[]> {
   const { minBinId, maxBinId } = params.strategy;
   const width = maxBinId - minBinId + 1;
@@ -75,21 +80,25 @@ export async function buildOpeningWithParameters(
       payer: params.user,
     })
     .instruction();
-  const resize: TransactionInstruction[] = [];
-  for (let upper = minBinId + initialWidth - 1; upper < maxBinId; ) {
-    upper = Math.min(maxBinId, upper + MAX_RESIZE_LENGTH.toNumber());
-    resize.push(
-      await pool.program.methods
-        .increasePositionLength2(upper)
-        .accountsPartial({
-          position: params.positionPubKey,
-          lbPair: pool.pubkey,
-          owner: params.user,
-          funder: params.user,
-        })
-        .instruction(),
-    );
-  }
+  const extend = async (upper: number) =>
+    pool.program.methods
+      .increasePositionLength2(upper)
+      .accountsPartial({
+        position: params.positionPubKey,
+        lbPair: pool.pubkey,
+        owner: params.user,
+        funder: params.user,
+      })
+      .instruction();
+  /** From the position just created up to `last`. */
+  const extendTo = async (last: number) => {
+    const out: TransactionInstruction[] = [];
+    for (let upper = minBinId + initialWidth - 1; upper < last; ) {
+      upper = Math.min(last, upper + MAX_RESIZE_LENGTH.toNumber());
+      out.push(await extend(upper));
+    }
+    return out;
+  };
   const groups = await chunkDepositWithRebalanceEndpoint(
     pool,
     strategy,
@@ -137,29 +146,25 @@ export async function buildOpeningWithParameters(
     // it is then (preserveParallelRange: never shrinks it), so an empty
     // packet leaves its bins in the position.
     const per = DEFAULT_BIN_PER_POSITION.toNumber();
-    const extend = async (upper: number) =>
-      pool.program.methods
-        .increasePositionLength2(upper)
-        .accountsPartial({
-          position: params.positionPubKey,
-          lbPair: pool.pubkey,
-          owner: params.user,
-          funder: params.user,
-        })
-        .instruction();
     const sequence: Transaction[] = [];
+    const paid = createWithDeposit ? Math.max(0, empty.indexOf(false)) : 0;
+    const first = (paid + 1) * per <= maxParallelOpeningBins ? paid : 0;
     for (const [index, ixs] of groups.entries()) {
+      if (index < first) continue;
       const upper = Math.min(maxBinId, minBinId + (index + 1) * per - 1);
       sequence.push(
         new Transaction().add(
           ComputeBudgetProgram.setComputeUnitLimit({ units: 1400000 }),
-          ...(index === 0 ? [init] : [await extend(upper)]),
+          ...(index === first
+            ? [init, ...(await extendTo(upper))]
+            : [await extend(upper)]),
           ...(empty[index] ? withoutDeposit(ixs) : ixs),
         ),
       );
     }
     return preserveParallelRange(pool, sequence);
   }
+  const resize = await extendTo(maxBinId);
   return preserveParallelRange(
     pool,
     groups.map((ixs, index) =>

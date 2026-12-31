@@ -16,8 +16,10 @@ import { byDay, sinceText, sinceTitle } from "@/lib/alert-since";
 import { NOTICE_KINDS } from "@/lib/notification-history";
 import type { Pool } from "@/lib/types";
 import { TokenPair } from "./token-avatar";
+import { NoticesStuck } from "./notices-stuck";
 import {
   markAllText,
+  noAlertsText,
   type AlertPositionOf,
   type AlertsInbox,
   type InboxAlert,
@@ -280,7 +282,12 @@ export function AlertsPage({
       <div className="alerts-list">
         {liveUnread.map(liveRow)}
         {!liveUnread.length &&
-          empty(liveRead.length ? "Sem alertas não lidos" : "Sem alertas")}
+          empty(
+            noAlertsText(
+              inbox.liveRead,
+              liveRead.length ? "Sem alertas não lidos" : "Sem alertas",
+            ),
+          )}
       </div>
       {liveRead.length > 0 && (
         <>
@@ -338,6 +345,7 @@ export function AlertsPage({
           ))}
         </select>
       </div>
+      <NoticesStuck inbox={inbox} />
       <div className="alerts-list">
         {byDay(
           notices,
@@ -352,7 +360,13 @@ export function AlertsPage({
         ])}
         {!notices.length &&
           empty(
-            noticeFilter === "unread" ? "Nada não lido" : "Sem avisos do bot",
+            inbox.noticesRead.at === undefined
+              ? inbox.noticesRead.failed
+                ? "Não consegui ler os avisos do bot"
+                : "Lendo os avisos do bot…"
+              : noticeFilter === "unread"
+                ? "Nada não lido"
+                : "Sem avisos do bot",
           )}
       </div>
       <div className="table-footnote">

@@ -1,5 +1,6 @@
 import { get, list, put, remove, replace } from "./store";
 import type { SplitLadderRule } from "./split-ladder-policy";
+import { splitLadderRestoredPatch } from "./split-ladder-control";
 
 /** Where the ladders live: their OWN record kind in the app's store. */
 export const SPLIT_LADDER_KIND = "split-ladder";
@@ -58,4 +59,37 @@ export async function replaceSplitLadder(
   ))
     ? after
     : null;
+}
+
+/** Every ladder of the wallet that came in records restored from a copy,
+ * paused (splitLadderRestoredPatch). Returns how many are still on: one
+ * the watch kept changing, or whose write failed. */
+export async function pauseRestoredLadders(
+  wallet: string,
+  io: {
+    list: (wallet: string) => Promise<SplitLadderRule[]>;
+    get: (wallet: string, id: string) => Promise<SplitLadderRule | null>;
+    replace: (
+      before: SplitLadderRule,
+      patch: Partial<SplitLadderRule>,
+    ) => Promise<SplitLadderRule | null>;
+  } = {
+    list: listSplitLadders,
+    get: getSplitLadder,
+    replace: replaceSplitLadder,
+  },
+) {
+  let left = 0;
+  for (const listed of await io.list(wallet)) {
+    let rule: SplitLadderRule | null = listed;
+    let settled = false;
+    for (let attempt = 0; attempt < 3 && rule && !settled; attempt++) {
+      const patch = splitLadderRestoredPatch(rule);
+      if (!patch || (await io.replace(rule, patch))) settled = true;
+      else rule = await io.get(wallet, rule.id);
+    }
+    // Gone meanwhile (removed): nothing of it acts.
+    if (rule && !settled) left++;
+  }
+  return left;
 }

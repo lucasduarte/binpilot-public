@@ -41,6 +41,7 @@ import {
   GONE,
   BULK_KEY,
   USDC_UNAVAILABLE,
+  DUAL_OWNS_POSITION,
 } from "./telegram-bot-texts";
 import { ruleMoved, aboutMenu } from "./telegram-bot-lines";
 import type { BotContext } from "./telegram-bot-context";
@@ -54,6 +55,8 @@ const POSITION_TAPS = new Set<MenuAction["type"]>([
   "reshape",
   "reshapeGo",
   "rebalanceNow",
+  "removeHalf",
+  "moveRange",
   "exitSell",
   "dualRebalance",
   "dualRebalanceGo",
@@ -88,6 +91,8 @@ const POSITION_TAPS = new Set<MenuAction["type"]>([
   "entryType",
   "entryClear",
   "entrySuggest",
+  "remind",
+  "remindSet",
   "floor",
   "floorOpen",
 ]);
@@ -99,6 +104,7 @@ const DUAL_REFUSED_TAPS = new Set<MenuAction["type"]>([
   "floorOpen",
   "reshape",
   "reshapeGo",
+  "moveRange",
   "gridOn",
   "gridOnSet",
   "gridOnReview",
@@ -120,6 +126,9 @@ const LADDER_REFUSED_TAPS = new Set<MenuAction["type"]>([
   "reshape",
   "reshapeGo",
   "rebalanceNow",
+  // The move of a part's range, like the engine (execution-build-guards.ts);
+  // a withdrawal of a part of it stays, as there.
+  "moveRange",
   "gridOn",
   "gridOnSet",
   "gridOnReview",
@@ -137,14 +146,18 @@ const LADDER_REFUSED_TAPS = new Set<MenuAction["type"]>([
 ]);
 export const LADDER_OWNS_POSITION =
   "Esta posição é uma parte de uma escada: ela não recebe outra automação nem aporte. Use o card da escada (🪜).";
-const DUAL_OWNS_POSITION =
-  "Esta posição é do Auto Grid dual: ele move a faixa e redistribui. Use os botões do cartão.";
+/** The taps of a position that the dollar world (TOKEN-USDC) does not have:
+ * Zap Out, sell-and-close, TP/SL, the follower, reshape, fees-above,
+ * fees-in-range and the keep switches. Their buttons are not drawn for such
+ * a position; a tap on an old screen is answered, never executed. Closing,
+ * collecting without a sale and "Rebalancear agora" stay. */
 const USDC_UNAVAILABLE_TAPS = new Set<MenuAction["type"]>([
   // "🪜 Próximo andar" is for a plain SOL position (next-floor.ts).
   "floor",
   "floorOpen",
   "reshape",
   "reshapeGo",
+  "moveRange",
   "exitSell",
   "follow",
   "followOld",
@@ -194,6 +207,7 @@ function wizardStepAllows(w: Wizard, action: MenuAction) {
     case "followToggle":
     case "tpslToggle":
     case "feesToggle":
+    case "aboveNext":
       return w.step === "amount" && !!w.pool;
     case "followPct":
     case "followMin":
@@ -203,6 +217,8 @@ function wizardStepAllows(w: Wizard, action: MenuAction) {
       return true;
   }
 }
+/** A 🔄 whose read failed: the message stays as it was. */
+const NOT_READ = "Não li agora. Toque de novo.";
 const isCardTap = (tap: MenuTap): tap is CardTap =>
   isMenuRender(tap) || tap.type === "cardHide";
 
@@ -305,6 +321,7 @@ export function createBotMenuTap(bot: BotContext) {
       tap.type === "tpTrail" ||
       tap.type === "tpTrailType" ||
       tap.type === "trailChip" ||
+      tap.type === "timeChip" ||
       tap.type === "tpSave"
     ) {
       ctx.tp = bot.tpStateFor(chatId, tap.ref);
@@ -450,6 +467,11 @@ export function createBotMenuTap(bot: BotContext) {
       bot.undos.delete(tap.ref);
       ctx.undo = undo;
     }
+    if (tap.type === "reopen") {
+      const found = await bot.reopening(chatId, tap.ref);
+      if (typeof found === "string") return found;
+      ctx.reopening = found;
+    }
     if (tap.type === "bulk") {
       const busy = bot.busyFor(BULK_KEY);
       if (busy) return busy;
@@ -459,19 +481,23 @@ export function createBotMenuTap(bot: BotContext) {
     return undefined;
   }
   /** Read errors: the same tap again, plus a way back. */
-  function errorScreen(error: unknown, data: string, tap: MenuTap): Screen {
+  function errorScreen(error: unknown, data: string): Screen {
     return textScreen(`❌ ${bot.failure(error)}`, [
       // Repeating the tap only helps when the refusal can change by itself.
       ...(refusalKind(error)
         ? []
         : [[{ text: "🔁 Tentar de novo", callback_data: data }]]),
-      "ref" in tap || tap.type === "pools" || tap.type === "pick"
-        ? [
-            { text: "⬅ Pools", callback_data: menuData.pools() },
-            { text: "🏠 Menu", callback_data: menuData.home() },
-          ]
-        : [{ text: "🏠 Menu", callback_data: menuData.home() }],
+      [{ text: "📊 Início", callback_data: menuData.home() }],
     ]);
+  }
+  /** The toast of a 🔄: "Atualizado" only when the message shows it. */
+  function refreshed(chatId: number, messageId: number) {
+    const outcome = bot.drawOutcome(chatId, messageId);
+    return outcome === "later"
+      ? "O Telegram pediu uma pausa: a tela se atualiza sozinha em instantes."
+      : outcome === "failed" || outcome === "unknown"
+        ? "Não consegui redesenhar. Toque de novo."
+        : `Atualizado ${formatLocalTime(d.now())}`;
   }
   async function menuCallback(
     query: TelegramCallbackQuery,
@@ -511,6 +537,8 @@ export function createBotMenuTap(bot: BotContext) {
       tap.type === "feesAbove" ||
       tap.type === "feesInRangeSet" ||
       tap.type === "feesInRangeReinvest" ||
+      // "⏰ Lembrar": what was set or taken off, in the toast.
+      tap.type === "remindSet" ||
       // "💵 Entrada": what was saved or cleared, in the toast.
       tap.type === "entryClear" ||
       tap.type === "entrySuggest" ||
@@ -539,6 +567,7 @@ export function createBotMenuTap(bot: BotContext) {
       tap.type === "tpMore" ||
       tap.type === "tpTrail" ||
       tap.type === "trailChip" ||
+      tap.type === "timeChip" ||
       tap.type === "tpSave" ||
       // "✅ Salvo", or why the rule could not be changed.
       tap.type === "followSave" ||
@@ -546,6 +575,14 @@ export function createBotMenuTap(bot: BotContext) {
       // it is on.
       tap.type === "gridOnReview" ||
       tap.type === "gridOnGo" ||
+      // The ladder's: its refusals, and a card of before it was rebuilt.
+      tap.type === "ladder" ||
+      tap.type === "ladderPause" ||
+      tap.type === "ladderEnd" ||
+      tap.type === "ladderEndGo" ||
+      tap.type === "ladderOpen" ||
+      // "Ainda lendo o histórico."
+      tap.type === "performance" ||
       // A stale card's toggle: says the rule is still on.
       tap.type === "followOld";
     let answered = false;
@@ -560,7 +597,7 @@ export function createBotMenuTap(bot: BotContext) {
       await bot.sweep();
       const refusal = await precheck(chatId, tap, wizard, ctx, messageId);
       if (refusal) {
-        await reply(refusal.slice(0, 190));
+        await reply(refusal);
         return;
       }
       bot.dropPrompt(chatId);
@@ -574,15 +611,21 @@ export function createBotMenuTap(bot: BotContext) {
         query.data || "",
       );
       await reply(
-        toast ??
-          (tap.refresh ? `Atualizado ${formatLocalTime(d.now())}` : undefined),
+        toast ?? (tap.refresh ? refreshed(chatId, messageId) : undefined),
       );
     } catch (error) {
+      // A 🔄 whose read failed leaves the message as it is: its numbers (with
+      // their time) and its buttons are worth more than an error screen.
+      if (tap.refresh && !refusalKind(error)) {
+        logSwallowed("telegram-bot:refresh", error);
+        await reply(NOT_READ);
+        return;
+      }
       await reply();
       await bot.show(
         chatId,
         tap.fresh ? undefined : messageId,
-        errorScreen(error, withoutFast(query.data || ""), tap),
+        errorScreen(error, withoutFast(query.data || "")),
       );
     } finally {
       const left = (bot.tapsInHand.get(chatId) ?? 1) - 1;

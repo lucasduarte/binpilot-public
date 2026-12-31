@@ -6,7 +6,8 @@ import { recordInbound } from "./telegram-log";
 import type { CardAbout, OperationButtonFacts } from "./telegram-log";
 import { logFailure, logSwallowed } from "./diagnostic-log";
 import { performanceStats } from "./portfolio-performance";
-import type { PnlCardRender } from "./pnl-card-image";
+import { dayAndMonth } from "./display-format";
+import type { PnlCardRender, RangeCardRender } from "./pnl-card-image";
 import {
   authorize,
   isForwarded,
@@ -50,11 +51,10 @@ import {
   parseMenuData,
   poolsScreen,
   textScreen,
-  type ListMode,
+  type PickMode,
 } from "./telegram-menu";
 import { TPSL_FEE_OWNER_CHOICE } from "./telegram-prefs";
 import { TPSL_FEE_LABEL, tpslFeeText } from "./telegram-menu";
-import { ladderRef } from "./telegram-menu-ladder";
 import { migrateTpslExitFee } from "./telegram-store";
 import type {
   AutoGridActivationChoice,
@@ -100,8 +100,16 @@ import {
 import type { HeldOutcome } from "./opening-reanchor";
 import type { OpeningSettings } from "./opening-checks";
 import type { OpeningHoldService } from "./opening-hold";
-import type { InlineButton, ReplyMarkup, SentMessage } from "./telegram-api";
-import { closedWorldOf, filterWorld } from "./portfolio-world";
+import type {
+  InlineButton,
+  ReplyMarkup,
+  SendOptions,
+  SentMessage,
+} from "./telegram-api";
+import { filterWorld } from "./portfolio-world";
+import { closedPositionsOf, closedSince } from "./telegram-opening-context";
+import { linkTracker } from "./telegram-link";
+import { fireReminders } from "./telegram-bot-menu-reminder";
 import { usdcWorldState } from "./usdc-flag";
 import type { ExitCostSummary } from "./realizable-pnl";
 import type {
@@ -119,6 +127,7 @@ import type {
   RangeFollowRule,
   Strategy,
   WalletClosedPosition,
+  WatchedWallet,
 } from "./types";
 import type {
   Pending,
@@ -141,6 +150,7 @@ import {
   contactKeyboard,
 } from "./telegram-bot-texts";
 import {
+  ladderParts,
   remainingExitReviewer,
   resultHead,
   bounded,
@@ -154,11 +164,14 @@ import { createBotWalletSweep } from "./telegram-bot-wallet-sweep";
 import { createBotFollowUp } from "./telegram-bot-follow-up";
 import { createBotApprove } from "./telegram-bot-approve";
 import { createBotViews } from "./telegram-bot-views";
+import { createBotOutside } from "./telegram-bot-outside";
 import { createBotMenu } from "./telegram-bot-menu";
 import { createBotMenuTap } from "./telegram-bot-menu-tap";
 import { createBotReviews } from "./telegram-bot-reviews";
 import { createBotWizard } from "./telegram-bot-wizard";
 import { createBotCardTap } from "./telegram-bot-card-tap";
+import { createBotRangePicture } from "./telegram-bot-range-picture";
+import { createBotReopen } from "./telegram-bot-reopen";
 export {
   TELEGRAM_DEFAULTS,
   TELEGRAM_RATE_LIMIT,
@@ -225,6 +238,7 @@ export type BotApi = {
     text: string,
     replyMarkup?: ReplyMarkup,
     about?: CardAbout,
+    options?: SendOptions,
   ) => Promise<SentMessage>;
   editMessageText: (
     chatId: number,
@@ -244,6 +258,7 @@ export type BotApi = {
     caption: string,
     replyMarkup?: { inline_keyboard: InlineButton[][] },
     about?: CardAbout,
+    options?: SendOptions,
   ) => Promise<SentMessage>;
   editMessageMedia: (
     chatId: number,
@@ -258,6 +273,8 @@ export type BotApi = {
     messageId: number,
     about?: CardAbout,
   ) => Promise<unknown>;
+  /** Absent (an older double): slow work shows no "digitando…". */
+  sendChatAction?: (chatId: number, action: "typing") => Promise<unknown>;
   setMyCommands: (
     commands: { command: string; description: string }[],
   ) => Promise<unknown>;
@@ -304,6 +321,10 @@ export type TelegramBotDependencies = {
   /** "📊 Desempenho": the message of the wallet's realized PnL of the last
    * 90 days (telegram-performance.ts). Absent: the command says so. */
   performance?: (wallet: string) => Promise<string>;
+  /** The machine's part of the daily summary's health line: the version in
+   * use and the newest copy of the records, where something keeps them. Absent:
+   * the line says only what the bot knows by itself. */
+  machineHealth?: () => Promise<{ version?: string; copyAt?: number | null }>;
   network: () => string;
   validate: (input: OperationInput) => OperationInput;
   plan: (
@@ -379,7 +400,16 @@ export type TelegramBotDependencies = {
   reviewHash: (op: Operation) => string;
   portfolio: (
     wallet: string,
-  ) => Promise<{ positions: Position[]; sol?: number }>;
+  ) => Promise<{ positions: Position[]; sol?: number; updatedAt?: string }>;
+  /** The saved wallets, some of them shown beside the owner's
+   * (outside-wallet.ts), and one's positions, read now. Only
+   * telegram-bot-outside.ts uses it. Absent: none is shown. */
+  outside?: {
+    saved: () => Promise<WatchedWallet[]>;
+    read: (
+      address: string,
+    ) => Promise<{ positions: Position[]; sol: number; updatedAt: string }>;
+  };
   /** SOL/USD (the panel's Jupiter price source); undefined = unavailable. */
   solPrice: () => Promise<number | undefined>;
   /** The wallet's operations (menu "Operações"). */
@@ -405,7 +435,12 @@ export type TelegramBotDependencies = {
   poolWarnings?: (address: string) => Promise<string[]>;
   zapInInput: (
     pool: Pool,
-    preset: { strategy: Strategy; widthPercent: number; followRange: boolean },
+    preset: {
+      strategy: Strategy;
+      widthPercent: number;
+      followRange: boolean;
+      abovePercent?: number;
+    },
     amountSol: string,
     limits: Pick<OperationInput, "slippageBps" | "priorityFeeLamports">,
     options: { follow: boolean },
@@ -755,9 +790,18 @@ export type TelegramBotDependencies = {
   /** Completed closes with their realized PnL (Meteora history), bounded;
    * failures keep the operations as they are. */
   closedPnl?: (wallet: string, operations: Operation[]) => Promise<Operation[]>;
+  /** The wallet's closes of the last 90 days with their results (the read
+   * of "📊 Desempenho", kept a few minutes): the token's "raio-x" of an
+   * opening's review (telegram-opening-context.ts). Absent: not said. */
+  closedHistory?: (
+    wallet: string,
+  ) => Promise<{ positions: WalletClosedPosition[]; partial?: boolean }>;
   /** The panel's PnL share card as a PNG (pnl-card-image); absent or
    * failing: "Card indisponível no momento.". */
   renderPnlCard?: PnlCardRender;
+  /** The picture of a range as a PNG (pnl-card-image); absent: no picture
+   * under a review, and "🖼 Faixa" says it is not available. */
+  renderRangeCard?: RangeCardRender;
   /** Meme deck shuffles (tests: deterministic). */
   random?: () => number;
   nonce?: () => string;
@@ -828,6 +872,9 @@ export function createTelegramBot(d: TelegramBotDependencies) {
    * taps are reviewed instead of sent (`reviewed`: how many). */
   let late: { gapMs?: number; reviewed: number } | undefined;
   let dailyAttemptAt = 0;
+  /** The bot's link to Telegram (its long poll), for the daily summary's
+   * health line: `run` tells it each failed and each answered poll. */
+  const link = linkTracker(() => d.now());
   /** Set by run(): follow-ups stop polling (not the operation) on shutdown. */
   let stopSignal: AbortSignal | undefined;
 
@@ -871,8 +918,18 @@ export function createTelegramBot(d: TelegramBotDependencies) {
    * on one resolves without reading the wallet's whole history. */
   const drawnRefs = new Map<string, string>();
 
+  /** When the positions a screen shows were read. */
+  const readTimes = new WeakMap<Position, number>();
+  const readAtOf = (position: Position) => readTimes.get(position);
+  function markRead(positions: Position[], updatedAt: string | undefined) {
+    const at = updatedAt ? Date.parse(updatedAt) : NaN;
+    if (Number.isFinite(at))
+      for (const position of positions) readTimes.set(position, at);
+    return Number.isFinite(at) ? at : undefined;
+  }
   async function readPositions(wallet: string) {
-    const positions = (await d.portfolio(wallet)).positions;
+    const { positions, updatedAt } = await d.portfolio(wallet);
+    markRead(positions, updatedAt);
     await withSymbols(positions.map((p) => p.pool));
     return numbered(wallet, positions);
   }
@@ -912,27 +969,21 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     return run;
   }
 
-  async function listView(chatId: number, mode: ListMode, page: number) {
-    const wallet = d.wallet();
-    if (!wallet) return textScreen(NO_WALLET);
-    const [every, rules, secret, ladders] = await Promise.all([
-      readPositions(wallet),
+  /** What the home and the pickers list: the loose positions (a ladder's
+   * parts have one card, the ladder's), numbered for the typed "n" and saved
+   * as the list this chat was shown. */
+  async function readBook(chatId: number, wallet: string) {
+    const [snapshot, rules, secret, running] = await Promise.all([
+      d.portfolio(wallet),
       rulesFor(wallet),
       refSecret(),
-      (d.ladders?.list(wallet) ?? Promise.resolve([])).catch(
-        () => [] as SplitLadderRule[],
-      ),
+      runningLadders(wallet),
     ]);
-    // The ladders' parts are not loose positions: one card per ladder.
-    const running = ladders.filter((rule) => rule.state !== "ended");
-    const parts = new Set(
-      running.flatMap((rule) =>
-        rule.parts.flatMap((p) => (p.position ? [p.position] : [])),
-      ),
-    );
+    const readAt = markRead(snapshot.positions, snapshot.updatedAt);
+    await withSymbols(snapshot.positions.map((p) => p.pool));
+    const every = await numbered(wallet, snapshot.positions);
+    const parts = ladderParts(running);
     const positions = every.filter((p) => !parts.has(p.address));
-    const names = new Map(every.map((p) => [p.pool.address, p.pool.name]));
-    // Typed "n" references follow what the menu numbered.
     const listing = {
       addresses: positions.map((p) => p.address),
       at: d.now(),
@@ -942,22 +993,28 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     await saveListing(chatId, wallet, listing, d.store).catch((error) =>
       d.log(`[telegram] Lista não salva: ${errorText(error)}`),
     );
-    return poolsScreen({
+    return {
+      every,
       positions,
       rules,
       refs: positions.map((p) => telegramRef(secret, chatId, p.address)),
+      running,
+      balanceSol: snapshot.sol,
+      ...(readAt !== undefined ? { readAt } : {}),
+    };
+  }
+  /** The pickers of a TP/SL and of a follower. */
+  async function listView(chatId: number, mode: PickMode, page: number) {
+    const wallet = d.wallet();
+    if (!wallet) return textScreen(NO_WALLET);
+    const book = await readBook(chatId, wallet);
+    return poolsScreen({
+      positions: book.positions,
+      rules: book.rules,
+      refs: book.refs,
       page,
       mode,
       ...(usdcWorldState().sell ? { dollarSell: true } : {}),
-      ...(running.length
-        ? {
-            totalsOf: every,
-            ladders: running.map((rule) => ({
-              text: `🪜 ${names.get(rule.pool) ?? rule.pool.slice(0, 6)} · escada ${rule.parts.filter((p) => p.state === "open").length}/${rule.parts.length}${rule.state === "paused" ? " ⏸" : ""}`,
-              data: menuData.ladder(ladderRef(rule), 0),
-            })),
-          }
-        : {}),
     });
   }
   function resetMenu() {
@@ -1037,28 +1094,21 @@ export function createTelegramBot(d: TelegramBotDependencies) {
       return openFromLink(chatId, command.payload);
     void audit(`Telegram: /${command.name}`);
     try {
-      if (command.name === "start" || command.name === "menu")
-        return await show(chatId, undefined, await homeView());
+      if (
+        command.name === "start" ||
+        command.name === "menu" ||
+        command.name === "pools"
+      )
+        return await show(chatId, undefined, await homeView(chatId, 0));
       if (command.name === "ajuda") return await send(chatId, helpText());
       if (command.name === "status")
         return await send(chatId, await statusText(chatId, currentOwner!));
       if (command.name === "desempenho") {
-        const wallet = d.wallet();
-        if (!wallet || !d.performance)
-          return await send(
-            chatId,
-            "Sem carteira para ler o histórico. Abra o cofre no painel.",
-          );
-        // The history of 90 days takes tens of seconds with many pools.
-        await send(chatId, "📊 Lendo o histórico de 90 dias na Meteora…");
-        return await send(chatId, await d.performance(wallet));
+        // Tens of seconds with many pools: off the update loop, as the
+        // button's tap is, so a "🛑 Pausar" sent meanwhile does not wait.
+        track(sendPerformance(chatId));
+        return;
       }
-      if (command.name === "pools")
-        return await show(
-          chatId,
-          undefined,
-          await listView(chatId, "pools", 0),
-        );
       if (command.name === "ajustes")
         return await show(
           chatId,
@@ -1091,13 +1141,15 @@ export function createTelegramBot(d: TelegramBotDependencies) {
               {
                 text: "⚡ Zap Out todas",
                 callback_data: menuData.bulk("zapout"),
+                style: "danger",
               },
               {
                 text: "⏹ Encerrar todas",
                 callback_data: menuData.bulk("close"),
+                style: "danger",
               },
             ],
-            [{ text: "🏠 Menu", callback_data: menuData.home() }],
+            [{ text: "📊 Início", callback_data: menuData.home() }],
           ],
         });
       }
@@ -1285,8 +1337,8 @@ export function createTelegramBot(d: TelegramBotDependencies) {
         return;
       }
       return data.startsWith("m:")
-        ? menuCallback(update.callback_query, action)
-        : callback(update.callback_query);
+        ? typing(chatId, menuCallback(update.callback_query, action))
+        : typing(chatId, callback(update.callback_query));
     }
     if (!message) {
       trace.outcome = "ignored";
@@ -1319,10 +1371,13 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     }
     // Only text answers a question (and so may be deleted): a photo, a
     // sticker or a file sent meanwhile stays.
-    await dispatch(
+    await typing(
       chatId,
-      message.text || "",
-      typeof message.text === "string" ? message.message_id : undefined,
+      dispatch(
+        chatId,
+        message.text || "",
+        typeof message.text === "string" ? message.message_id : undefined,
+      ),
     );
   }
 
@@ -1358,6 +1413,26 @@ export function createTelegramBot(d: TelegramBotDependencies) {
       track(runWalletSweep(sweepJob, true));
     }
   }
+  /** "⏰ Lembrar" (telegram-reminders.ts): the reminders whose time has come,
+   * each in its own message. At most one try in 30 s while a read fails. */
+  let remindersAttemptAt = 0;
+  async function reminders() {
+    const owner = currentOwner;
+    const wallet = d.wallet();
+    if (!owner || !wallet) return;
+    const now = d.now();
+    if (now - remindersAttemptAt < 30_000) return;
+    remindersAttemptAt = now;
+    const said = await fireReminders({
+      wallet,
+      now,
+      store: d.store,
+      positions: () => readPositions(wallet),
+      refOf: (address) => bot.positionRef(owner.chatId, address),
+      send: (screen) => show(owner.chatId, undefined, screen),
+    });
+    if (said) d.log(`[telegram] ${said} lembrete(s) enviado(s).`, "info");
+  }
   /** "🗓 Resumo diário" once a day, at the owner's hour (São Paulo). */
   async function dailySummary() {
     if (!currentOwner) return;
@@ -1381,13 +1456,7 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     await withSymbols(positions.map((p) => p.pool));
     const since = now - 24 * 3_600_000;
     const recent = (op: Operation) => Date.parse(op.createdAt) >= since;
-    const closes = operations.filter(
-      (op) =>
-        op.input.action === "close" &&
-        op.status === "completed" &&
-        !op.details?.zapParentId &&
-        recent(op),
-    );
+    const closes = closedSince(operations, since);
     const enriched = closes.length
       ? ((await d
           .closedPnl?.(wallet, closes)
@@ -1398,21 +1467,7 @@ export function createTelegramBot(d: TelegramBotDependencies) {
             ),
           )) ?? closes)
       : closes;
-    const closed = enriched.map(
-      (op) =>
-        ({
-          address: op.input.position ?? op.id,
-          pnl: {
-            ...(op.closedPnl ?? { status: "unavailable" }),
-            closedAt: op.closedPnl?.closedAt ?? op.createdAt,
-          },
-          // The world of a close: what the operation stored (a dollar close
-          // reads in US$), else what its result says.
-          ...(closedWorldOf({ quote: op.quote, pnl: op.closedPnl }) === "USDC"
-            ? { quote: "USDC" as const }
-            : {}),
-        }) as unknown as WalletClosedPosition,
-    );
+    const closed = closedPositionsOf(enriched);
     // Each world has its own figures (the SOL ones never read a dollar close).
     const stats = performanceStats(closed, "sol");
     const statsUsd = performanceStats(closed, "usd", "USDC");
@@ -1459,7 +1514,7 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     const fees24hUsd = earned("USDC");
     const hasDollar = filterWorld(positions, "USDC").length > 0;
     const screen = dailySummaryScreen({
-      day: `${day.slice(8, 10)}/${day.slice(5, 7)}`,
+      day: dayAndMonth(day),
       positions: sortPositions(positions),
       balanceSol: snapshot.sol,
       realized: {
@@ -1487,9 +1542,27 @@ export function createTelegramBot(d: TelegramBotDependencies) {
           ["completed", "partial"].includes(op.status) &&
           recent(op),
       ).length,
+      // The bot's own state: what it knows by itself (how long it has run,
+      // how its link to Telegram held) and what the machine's files say.
+      health: {
+        ...((await d
+          .machineHealth?.()
+          .catch(
+            (error) => (
+              logSwallowed("telegram-bot:dailySummary#2", error),
+              undefined
+            ),
+          )) ?? {}),
+        ...link.read(),
+      },
+      now,
     });
-    await show(currentOwner.chatId, undefined, screen);
+    // Nothing to act on: without sound, unless the owner asked for one.
+    await show(currentOwner.chatId, undefined, screen, undefined, {
+      silent: !prefs.dailySound,
+    });
     await saveDaily({ day, fees, at: now }, d.store);
+    link.summarized();
     await audit("Telegram: resumo diário enviado", {}, "info", wallet);
   }
 
@@ -1521,6 +1594,7 @@ export function createTelegramBot(d: TelegramBotDependencies) {
       // Reviews left open are released (their operations cancelled).
       for (const entry of [...pending.values()]) {
         pending.delete(entry.nonce);
+        bot.dropPicture(entry);
         if (entry.kind === "operation" && !entry.keep)
           await d
             .cancel(entry.opId, entry.wallet)
@@ -1599,6 +1673,11 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     await dailySummary().catch((error) =>
       d.log(
         `[telegram] Resumo diário falhou: ${errorText(error, [currentToken])}`,
+      ),
+    );
+    await reminders().catch((error) =>
+      d.log(
+        `[telegram] Lembrete não enviado: ${errorText(error, [currentToken])}`,
       ),
     );
     const botId = currentToken.split(":")[0];
@@ -1682,9 +1761,11 @@ export function createTelegramBot(d: TelegramBotDependencies) {
         else if (lastBatch === 0 && d.now() - started < 1000)
           await d.sleep(1000, signal);
         failures = 0;
+        link.answered();
       } catch (error) {
         if (signal.aborted) break;
         failures++;
+        link.failed();
         const code = (error as { code?: number }).code;
         const retryAfter = (error as { retryAfter?: number }).retryAfter;
         const delay =
@@ -1743,7 +1824,9 @@ export function createTelegramBot(d: TelegramBotDependencies) {
       return stopSignal;
     },
     drawnRefs,
+    readAtOf,
     readPositions,
+    readBook,
     listView,
     get currentOwner() {
       return currentOwner;
@@ -1759,14 +1842,18 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     createBotFollowUp(bot),
     createBotApprove(bot),
     createBotViews(bot),
+    createBotOutside(bot),
     createBotMenu(bot),
     createBotMenuTap(bot),
     createBotReviews(bot),
     createBotWizard(bot),
     createBotCardTap(bot),
+    createBotRangePicture(bot),
+    createBotReopen(bot),
   );
   const {
     track,
+    typing,
     audit,
     send,
     show,
@@ -1782,6 +1869,7 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     withSymbols,
     pendingOf,
     rulesFor,
+    runningLadders,
     statusText,
     writeCommand,
     runWalletSweep,
@@ -1795,6 +1883,7 @@ export function createTelegramBot(d: TelegramBotDependencies) {
     activeWizard,
     endWizard,
     homeView,
+    sendPerformance,
     menuCallback,
     pasted,
     promptAnswer,
@@ -1905,6 +1994,8 @@ export async function defaultTelegramDependencies(
   const dualControl = async () =>
     (await import("./auto-grid-dual-engine")).engineDualControl();
   const protective = await import("./protective-priority");
+  // One canvas and one queue for both kinds of image.
+  const pictures = card.createCardRenderers();
   const openingToldByItself = async (op: Operation) =>
     aftermath.openingEndsItself(op) ||
     (aftermath.aftermathRunning() &&
@@ -1941,6 +2032,11 @@ export async function defaultTelegramDependencies(
     },
     wallet: () =>
       wallet.engineVaultGrant()?.wallet ?? wallet.vaultStatus().address,
+    closedHistory: async (owner) => {
+      const { walletPerformance } = await import("./wallet-performance");
+      const read = await walletPerformance(owner);
+      return { positions: read.positions, partial: read.partial };
+    },
     performance: async (owner) => {
       const [{ walletPerformance }, { performanceMessage }, openings] =
         await Promise.all([
@@ -1954,6 +2050,7 @@ export async function defaultTelegramDependencies(
         .list<Operation>("operation", owner)
         .catch(() => [] as Operation[]);
       return performanceMessage(read.positions, {
+        ...(read.readAt !== undefined ? { readAt: read.readAt } : {}),
         partial: read.partial,
         openings: openings.positionOpenings(operations),
       });
@@ -1984,13 +2081,24 @@ export async function defaultTelegramDependencies(
     openingToldByItself,
     reviewHash: execution.reviewHash,
     // The owner's "Entrada" (position-entry.ts) laid over every screen of
-    // the bot, display only: the engine's automations read their own.
+    // the bot, display only: the engine's automations read their own. The
+    // unit each position counts in (position-unit.ts) as well: the
+    // break-even is the one the panel says.
     portfolio: async (owner) =>
-      entries.withPositionEntries(
+      (await import("./position-unit-store")).withPositionUnits(
         owner,
-        await meteora.portfolio(owner, true, { maxAgeMs: 10_000 }),
+        await entries.withPositionEntries(
+          owner,
+          await meteora.portfolio(owner, true, { maxAgeMs: 10_000 }),
+          store,
+        ),
         store,
       ),
+    outside: {
+      saved: async () => (await import("./watched-wallets")).watchedWallets(),
+      read: async (address) =>
+        (await import("./watched-wallets")).readOutsideWallet(address),
+    },
     // Same source and guard as the panel: Jupiter's SOL price, 9 decimals.
     solPrice: async () => {
       const price = (await prices.jupiterPrices([tokens.SOL])).prices[
@@ -2337,7 +2445,8 @@ export async function defaultTelegramDependencies(
         store,
       ),
     // @napi-rs/canvas is imported on the first card only.
-    renderPnlCard: card.createPnlCardRenderer(),
+    renderPnlCard: pictures.pnl,
+    renderRangeCard: pictures.range,
   };
 }
 /** Start the long-poll loop (engine only). Idempotent. It reads the settings

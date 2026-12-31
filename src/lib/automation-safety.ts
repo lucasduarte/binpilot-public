@@ -127,6 +127,8 @@ export class AutomationPausedError extends Error {
 }
 export const KILL_SWITCH_RULE_MESSAGE =
   "Pausado pela pausa global das automações. Desative a pausa e retome esta automação quando quiser.";
+export const PAUSE_KEPT_MESSAGE =
+  "Uma automação ainda está ativa e não consegui pausá-la. A pausa global continua ligada: tente de novo em instantes.";
 /** Activated by an auto-trip rule, not by the owner: the TP/SL stays armed
  * under it. A record without a source counts as the owner's. */
 export const automaticKillSwitch = (
@@ -220,6 +222,15 @@ export type AutomationSafetyDependencies = {
     position: string,
     message: string,
   ) => Promise<unknown>;
+  /** Pauses every Auto Grid dual of the wallet (restored records only);
+   * returns how many are still on. */
+  pauseDuals?: (wallet: string) => Promise<number>;
+  /** The same for the 🪜 Escadas (paused, what they had under way dropped)
+   * and for the fee rules (collect above the range, in the range, TP em
+   * escada, troca de forma), which have no pause of their own and are
+   * switched off. Each returns how many are still on. */
+  pauseLadders?: (wallet: string) => Promise<number>;
+  pauseFees?: (wallet: string) => Promise<number>;
   notify: (event: NotificationEvent) => void;
   log: (message: string) => void;
   tvl?: {
@@ -285,15 +296,23 @@ export function createAutomationSafety(d: AutomationSafetyDependencies) {
       "As proteções das automações mudaram. Atualize e tente novamente.",
     );
   }
-  /** `keepExits` (an automatic trip): the TP/SL rules are left armed, and
-   * the ones selling an exit are returned for the notice. */
-  async function pauseRules(wallet: string, keepExits: boolean) {
-    const failures: string[] = [];
+  async function activeRules(wallet: string) {
     const [exits, follows] = await Promise.all([
       d.list<PositionExitRule>("position-exit", wallet),
       d.list<RangeFollowRule>("range-follow", wallet),
     ]);
-    const armed = exits.filter((r) => r.network === d.network && activeExit(r));
+    return {
+      armed: exits.filter((r) => r.network === d.network && activeExit(r)),
+      following: follows.filter(
+        (r) => (!r.network || r.network === d.network) && activeFollow(r),
+      ),
+    };
+  }
+  /** `keepExits` (an automatic trip): the TP/SL rules are left armed, and
+   * the ones selling an exit are returned for the notice. */
+  async function pauseRules(wallet: string, keepExits: boolean) {
+    const failures: string[] = [];
+    const { armed, following } = await activeRules(wallet);
     for (const rule of keepExits ? [] : armed)
       try {
         await d.pauseExit(wallet, rule.position, KILL_SWITCH_RULE_MESSAGE);
@@ -303,9 +322,7 @@ export function createAutomationSafety(d: AutomationSafetyDependencies) {
           `[automações] Pausa global: falha ao pausar TP/SL ${rule.position}: ${redactSecrets(error instanceof Error ? error.message : String(error))}`,
         );
       }
-    for (const rule of follows.filter(
-      (r) => (!r.network || r.network === d.network) && activeFollow(r),
-    ))
+    for (const rule of following)
       try {
         // A grid in the middle of a rebalance in blocks: the pause says what
         // of it is in the wallet (Retomar puts it back first).
@@ -399,8 +416,35 @@ export function createAutomationSafety(d: AutomationSafetyDependencies) {
     return { record, failures };
   }
   /** Clearing the pause never resumes a rule by itself: each automation is
-   * resumed explicitly by the user. Auto-trip evidence restarts from now. */
+   * resumed explicitly by the user. Records restored from a copy came with
+   * their rules as they were then: every one still active is paused first, and
+   * the global pause stays while one is not. Only those: under any other pause
+   * an active rule is one the owner has (a TP/SL given back when his manual
+   * operation ended), and pausing it here would take his stop away in
+   * silence. Auto-trip evidence restarts from now. */
   async function deactivate(wallet: string) {
+    const { killSwitch } = await read(wallet);
+    if (killSwitch.active && killSwitch.restored) {
+      await pauseRules(wallet, false);
+      const dualsLeft = (await d.pauseDuals?.(wallet)) ?? 0;
+      // The ladders and the fee rules too: they were only held while the
+      // pause was on, and came back by themselves with what the copy had
+      // under way (a ladder half way through drawing itself again closed
+      // its parts and opened the first one, nobody having resumed it).
+      const laddersLeft = (await d.pauseLadders?.(wallet)) ?? 0;
+      const feesLeft = (await d.pauseFees?.(wallet)) ?? 0;
+      // By what is saved, not by what threw: a rule is paused before its
+      // operation in flight is stopped.
+      const { armed, following } = await activeRules(wallet);
+      if (
+        armed.length ||
+        following.length ||
+        dualsLeft ||
+        laddersLeft ||
+        feesLeft
+      )
+        throw new Error(PAUSE_KEPT_MESSAGE);
+    }
     recordSystem("kill-switch", { action: "deactivate", wallet });
     // resetAt also restarts the TVL evidence: samples before it are ignored.
     return mutate(wallet, (current) => ({
@@ -686,6 +730,12 @@ const safety = () =>
         position,
         message,
       ),
+    pauseDuals: async (wallet) =>
+      (await import("./auto-grid-dual-engine")).pauseRestoredDuals(wallet),
+    pauseLadders: async (wallet) =>
+      (await import("./split-ladder-store")).pauseRestoredLadders(wallet),
+    pauseFees: async (wallet) =>
+      (await import("./fees-above-engine")).pauseRestoredFeeRules(wallet),
     notify,
     log: (message) => console.error(message),
   }));

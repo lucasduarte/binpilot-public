@@ -530,9 +530,10 @@ main > .error-banner:first-child {
   .page-actions .button {
     flex: 1 1 0;
   }
-  /* Read by a screen reader only, out of the row: it took 8px from "Nova
-     posição", and alone it left an empty line above the tabs. */
-  .last-update {
+  /* Read by a screen reader only while young, out of the row: it took 8px
+     from "Nova posição", and alone it left an empty line above the tabs.
+     Old or unread it is said (styles/data-age.css). */
+  .last-update:is(.is-first, .is-fresh) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -540,7 +541,7 @@ main > .error-banner:first-child {
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .page-actions:not(:has(.button)) {
+  .page-actions:not(:has(.button, .is-stuck, .is-unread)) {
     position: absolute;
     width: auto;
   }
@@ -696,6 +697,9 @@ main > .error-banner:first-child {
   color: var(--muted);
   font: var(--w-medium) var(--fs-12) var(--font-num);
   white-space: nowrap;
+}
+.wallet-button .wallet-balance.is-low {
+  color: var(--warn);
 }
 @media (max-width: 640px) {
   .panel-search-label,

@@ -15,17 +15,18 @@ import {
   priceChartModes,
   type PriceChartMode,
 } from "@/lib/price-chart-model";
-import type { SimDepth } from "@/lib/simulator";
-import { api } from "@/lib/terminal-api";
 import type { Pool } from "@/lib/types";
 import { DisclosureSummary } from "./disclosure-summary";
-import { usePriceChartFrame } from "./price-chart-choice";
+import { usePriceChartBars, usePriceChartFrame } from "./price-chart-choice";
+import { usePoolFees } from "./use-pool-fees";
+import { usePoolBins } from "./use-pool-bins";
 import { useTokenMarketCap } from "./use-token-market-cap";
 import { useValueScale } from "./value-scale";
 import {
   PriceChartControls,
   PriceChartSvg,
   quoteSymbol,
+  CandlesAge,
   usePoolCandles,
 } from "./position-price-chart";
 
@@ -57,7 +58,9 @@ export function OpeningPriceChart({
   const [frame, setFrame] = usePriceChartFrame();
   const [mode, setMode] = useState<PriceChartMode>("value");
   const candles = usePoolCandles(pool.address, frame, shown);
-  const depth = usePoolBins(pool.address, shown);
+  const [bars, setBars] = usePriceChartBars();
+  const paid = usePoolFees(pool.address, frame, shown && bars === "fees");
+  const { depth, failed: noDepth } = usePoolBins(pool.address, shown);
   const modes = priceChartModes(pool, marketCap);
   const shownMode = modes.includes(mode) ? mode : modes[0];
   const model = useMemo(
@@ -74,10 +77,19 @@ export function OpeningPriceChart({
             candles: candles.candles,
             mode: shownMode,
             marketCap,
+            fees: paid.fees,
             fit: "all",
           })
         : undefined,
-    [candles, range?.minBin, range?.maxBin, pool, shownMode, marketCap],
+    [
+      candles,
+      range?.minBin,
+      range?.maxBin,
+      pool,
+      shownMode,
+      marketCap,
+      paid.fees,
+    ],
   );
   const profile = useMemo(
     () => (model && depth ? depthProfile(depth, pool, model.at) : undefined),
@@ -110,9 +122,27 @@ export function OpeningPriceChart({
             setMode={setMode}
             valueLabel={marketCap?.scale === "usd" ? "USD" : "MC"}
             quote={quoteSymbol(pool)}
+            bars={bars}
+            setBars={setBars}
           />
           {model ? (
-            <PriceChartSvg model={model} frame={frame} profile={profile} />
+            <PriceChartSvg
+              model={model}
+              frame={frame}
+              profile={profile}
+              bars={bars}
+              feesFailed={paid.failed}
+              age={
+                <>
+                  {candles && <CandlesAge read={candles} />}
+                  {noDepth && (
+                    <span className="data-age is-stuck" role="status">
+                      {uiText("Liquidez por bin não lida")}
+                    </span>
+                  )}
+                </>
+              }
+            />
           ) : (
             <p className="price-chart-note" role="status">
               {uiText(
@@ -139,29 +169,4 @@ export function usePoolValueScale(pool: Pool | null | undefined) {
     scale === "usd" ? "usdPrice" : "marketCap",
   );
   return pool ? poolMarketCap(pool, usd, scale) : undefined;
-}
-
-/** The pool's liquidity per bin (pool-bins), read once per pool while
- * `enabled`; undefined until it arrives or when it fails (the chart is
- * drawn without it). */
-function usePoolBins(address: string, enabled: boolean) {
-  const [read, setRead] = useState<{ address: string; depth?: SimDepth }>();
-  useEffect(() => {
-    if (!enabled || !address || read?.address === address) return;
-    const abort = new AbortController();
-    api<SimDepth>(
-      `pool-bins?address=${encodeURIComponent(address)}`,
-      undefined,
-      abort.signal,
-    ).then(
-      (depth) => {
-        if (!abort.signal.aborted) setRead({ address, depth });
-      },
-      () => {
-        if (!abort.signal.aborted) setRead({ address });
-      },
-    );
-    return () => abort.abort();
-  }, [address, enabled, read?.address]);
-  return read?.address === address ? read.depth : undefined;
 }

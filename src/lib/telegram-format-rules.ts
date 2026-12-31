@@ -5,19 +5,26 @@ import {
   type TokenValue,
 } from "./market-cap-scale";
 import { entryLine } from "./position-entry";
-import { compactUsd, formatNumber } from "./display-format";
+import { formatNumber } from "./display-format";
+import { uiText } from "./i18n";
 import type { AtomicZapFallbackCode } from "./atomic-zap-fallback";
 import type { ExitCostSummary } from "./realizable-pnl";
-import { positionSplit } from "./position-monitor";
 import { positionCapital } from "./position-capital";
 import { worldOf } from "./portfolio-world";
 import { usdText } from "./portfolio-usd-totals";
 import { feesAboveOn } from "./fees-above-policy";
+import { feesInRangeOf } from "./fees-in-range";
+import {
+  autoGridBlocksText,
+  autoGridTriggerMarkers,
+  autoGridTriggerShort,
+} from "./auto-grid-policy";
+import { moveText, moveToBin } from "./range-out";
 import { tpLadderOn } from "./tp-ladder";
 import { edgeFlipOn } from "./edge-flip";
-import { pricedInDollars, tokenIsInverted, tokenPrice } from "./token-side";
 import { isExitActive, isFollowActive } from "./rule-state";
 import { exitProtectsNothing } from "./usdc-exit-rules";
+import { ageShort } from "./telegram-time-exits";
 import { followCardSummary } from "./range-follow-trigger";
 import {
   DUAL_AUTO_OUTCOME_FORMS,
@@ -57,13 +64,13 @@ import {
 } from "./telegram-format-basics";
 import {
   FALLBACK_SHORT,
-  marketCapLine,
+  breakEvenForms,
   marketCapRange,
-  rangeDetailLine,
+  nowForms,
   rangeLine,
+  rangeMoveLine,
   rangeStatus,
 } from "./telegram-format-range";
-import { numberLabel } from "./telegram-format-totals";
 
 /** A Zap Out plan's exit: "⚛️ Saída atômica · 1 transação", or
  * "⚙️ Saída em etapas · posição na faixa" (why it fell back); undefined when
@@ -176,6 +183,22 @@ export function exitLabel(rule?: PositionExitRule) {
   }${config.realizablePnl ? " · realizável" : ""}`;
 }
 
+/** A stop loss is in effect on the position: its TP/SL is on, protects it
+ * (not the legacy rule of a dollar pool) and has a stop loss, by percent or
+ * at a level. A take profit alone, the trailing and the exits by time are
+ * not one. */
+export const stopLossOn = (
+  position: Pick<Position, "address" | "pool">,
+  exits: readonly PositionExitRule[],
+) =>
+  exits.some(
+    (rule) =>
+      rule.position === position.address &&
+      exitOn(rule) &&
+      !exitProtectsNothing(rule, position.pool) &&
+      (rule.config.stopLossPercent !== undefined ||
+        rule.config.levels?.stopLossBin !== undefined),
+  );
 export type PositionRules = {
   followers: RangeFollowRule[];
   exits: PositionExitRule[];
@@ -189,18 +212,6 @@ export type PositionRules = {
 /** "💸 Taxas ao sair por cima" is on for this position. */
 export const feesAboveActive = (position: Position, rules: PositionRules) =>
   feesAboveOn(rules.feesAbove ?? [], position.address);
-/** "90% SOL": how much of the liquidity is in the first token of the pair at
- * the pool price (SOL first; the rest is the other token). Absent without
- * liquidity or price. */
-function firstSideShare(position: Position) {
-  const split = positionSplit(position);
-  if (!split) return undefined;
-  const { pool } = position;
-  const names = pairName(pool).split("/");
-  const [x, y] = names.length === 2 ? names : [pool.x.symbol, pool.y.symbol];
-  const [side] = split;
-  return `${side.text} ${side.token === "x" ? x : y}`;
-}
 /** A phone line: the card's lines fit in it (counted in UTF-16 units, so
  * an emoji counts 2, about its width). */
 export const CARD_LINE_MAX = 40;
@@ -209,12 +220,14 @@ export const CARD_LINKS_WIDTH = "GMGN · Solscan".length;
 /** `prefix` and the parts joined by " · ", in one phone line: each part
  * with several forms (longest first) takes a shorter one, the longest
  * part first, until the line fits; when even the shortest do not, the last parts give way
- * to "…" (and the rest take their longest forms again). */
+ * to "…" (and the rest take their longest forms again). Measured in the
+ * language it is sent in: the English may be the wider one. */
 export function fitLine(
   prefix: string,
   parts: string[][],
   max = CARD_LINE_MAX,
 ) {
+  const width = (line: string) => uiText(line).length;
   let text = "";
   for (let n = parts.length; n >= 1; n--) {
     const pick = parts.map(() => 0);
@@ -224,7 +237,7 @@ export function fitLine(
         .map((forms, i) => forms[pick[i]])
         .join(" · ")}${n < parts.length ? " · …" : ""}`;
     // The longest part that has a shorter form gives way first.
-    while (join().length > max) {
+    while (width(join()) > max) {
       let at = -1;
       for (let i = 0; i < n; i++)
         if (
@@ -236,56 +249,80 @@ export function fitLine(
       pick[at]++;
     }
     text = join();
-    if (text.length <= max) return text;
+    if (width(text) <= max) return text;
   }
-  while (text.length > max) text = `${[...text].slice(0, -2).join("")}…`;
+  while (width(text) > max) text = `${[...text].slice(0, -2).join("")}…`;
   return text;
 }
-/** TP/SL in the automations line: what it is set to, down to "on". */
-function exitForms(position: Position, rules: PositionRules) {
+/** TP/SL in the strategy line: what it is set to, down to "on"; undefined
+ * when there is none. */
+function exitForms(
+  position: Position,
+  rules: PositionRules,
+): string[] | undefined {
   const exit = rules.exits.find((r) => r.position === position.address);
   // On, but armed in SOL before the dollar world: on a dollar position it
   // never fires and its exit is refused (usdc-exit-rules.ts).
   if (exit && exitProtectsNothing(exit, position.pool))
     return ["TP/SL não protege"];
   const label = exitLabel(exit);
-  if (label === "off" || label === "pausado") return [`TP/SL ${label}`];
-  const { trailing } = exit!.config;
-  const pair = tpslText(exit!.config);
+  if (label === "off") return undefined;
+  if (label === "pausado") return ["TP/SL pausado", "🎯 ⏸"];
+  const { trailing, takeProfitPercent: tp, stopLossPercent: sl } = exit!.config;
+  const trail = trailing ? " + trailing" : "";
+  if (tp !== undefined && sl !== undefined) {
+    const [up, down] = [formatSignedPercent(tp), formatSignedPercent(-sl)];
+    const bare = `${up}/${down}`.replaceAll("%", "");
+    return [`TP ${up} / SL ${down}${trail}`, `TP/SL ${bare}${trail}`].concat(
+      trailing ? [`🎯 ${bare} + trail`] : [`🎯 ${bare}`],
+    );
+  }
+  if (tp !== undefined || sl !== undefined) {
+    const one =
+      tp !== undefined
+        ? `TP ${formatSignedPercent(tp)}`
+        : `SL ${formatSignedPercent(-sl!)}`;
+    return [
+      `${one}${trail}`,
+      `🎯 ${one.slice(3).replace("%", "")}${trailing ? " + trail" : ""}`,
+    ];
+  }
   return [
-    `TP/SL ${label}`,
-    ...(pair !== undefined
-      ? [`TP/SL ${pair}`, `TP ${pair.replace(/[% ]/g, "")}`]
-      : trailing
-        ? [`TP/SL ${trailingShortText(trailing)}`, trailingShortText(trailing)]
-        : []),
+    /^(?:TP|SL) /.test(label) ? label : `TP/SL ${label}`,
+    ...(trailing
+      ? [`TP/SL ${trailingShortText(trailing)}`, trailingShortText(trailing)]
+      : []),
     "TP/SL on",
+    "🎯 on",
   ];
 }
-/** The follower in the automations line: when it moves, down to "on". */
-function moveForms(position: Position, rules: PositionRules) {
+/** The follower in the strategy line: when it moves, down to "on";
+ * undefined when it is off. */
+function moveForms(
+  position: Position,
+  rules: PositionRules,
+): string[] | undefined {
   const follow = rules.followers.find((r) => r.position === position.address);
   if (!followOn(follow))
     return follow && !follow.endedAt && follow.state === "paused"
-      ? ["Move pausado", "Move ⏸"]
-      : ["Move off"];
-  const next = followCardSummary(
-    follow!,
-    position.activeId,
-    position.pool.binStep,
-    CARD_LINE_MAX,
-  );
-  const rise = next.replace(/ \(≈[^)]*\)/, "");
+      ? ["Acompanhar pausado", "📈 ⏸"]
+      : undefined;
+  const next = (max: number) =>
+    followCardSummary(follow!, position.activeId, position.pool.binStep, max);
+  // Beside the shape there is room for about 24 characters.
+  const short = next(24);
   return [
-    `Move ${next}`,
-    `Move ${rise}`,
-    `Move ${rise.replace(/ bins?/g, "b")}`,
-    "Move on",
+    `Acompanhar ${next(CARD_LINE_MAX)}`,
+    `Acompanhar ${short}`,
+    `📈 ${short}`,
+    `📈 ${short.replace(/ \(≈[^)]*\)/, "")}`,
+    "Acompanhar on",
+    "📈 on",
   ];
 }
 /** The TP em escada or the troca de forma na borda of this position, in the
- * follower's place of the automations line: neither runs with it (the engine
- * refuses the pair both ways), so the line keeps its three parts. A ladder
+ * follower's place of the strategy line: neither runs with it (the engine
+ * refuses the pair both ways). A ladder
  * that stopped sells nothing until it is armed again: it says so. */
 function ladderForms(position: Position, rules: PositionRules) {
   const follow = rules.followers.find((r) => r.position === position.address);
@@ -296,46 +333,85 @@ function ladderForms(position: Position, rules: PositionRules) {
     return [fees.ladder?.review ? "Escada parada" : "Escada on"];
   return edgeFlipOn(fees) ? ["Borda on"] : undefined;
 }
-/** The card's automations, always one phone line, on or off, so switching
- * one never moves a button under the owner's thumb: "🤖 TP/SL off · Taxas
- * off · Move off" ("Escada on" or "Borda on" in place of the Move). The
- * details are on each automation's screen. `follower` false: its lines are
- * the Auto Grid dual's, no "Move". */
-export function automationsLine(
-  position: Position,
-  rules: PositionRules,
-  follower = true,
-) {
-  // The dollar world has no "Taxas ao sair por cima" (auto-grid-guard.ts).
-  const dollar = worldOf(position) === "USDC";
-  return fitLine("🤖 ", [
-    exitForms(position, rules),
-    ...(dollar
-      ? []
-      : [[`Taxas ${feesAboveActive(position, rules) ? "on" : "off"}`]]),
-    ...(follower
-      ? [ladderForms(position, rules) ?? moveForms(position, rules)]
-      : []),
+/** "🧩 Bid-Ask · sem automação", "🧩 Spot · TP +30% / SL −15%": the shape and
+ * every automation that is on (a stopped or paused one says so), in one phone
+ * line whatever is on, so switching one never moves a button under the
+ * owner's thumb. The details are on each automation's screen. */
+export function strategyLine(position: Position, rules: PositionRules) {
+  const shape = position.strategy && STRATEGY_LABELS[position.strategy];
+  const head = shape
+    ? [shape === "Bid-Ask Spot" ? [shape, "BA-Spot"] : [shape]]
+    : [];
+  const exit = exitForms(position, rules);
+  const move = ladderForms(position, rules) ?? moveForms(position, rules);
+  const above = feesAboveActive(position, rules);
+  const inRange = !!feesInRangeOf(rules.feesAbove ?? [], position.address);
+  const on = [
+    exit,
+    move,
+    above ? ["taxas ao sair por cima", "taxas ao sair", "💸 on"] : undefined,
+    inRange ? ["coleta na faixa", "🪙 on"] : undefined,
+  ].filter((forms) => forms !== undefined);
+  const line = fitLine("🧩 ", [
+    ...head,
+    ...(on.length ? on : [["sem automação"]]),
+  ]);
+  if (!line.endsWith("…")) return line;
+  // Everything on at once: the last ones share their "on", so none is
+  // dropped.
+  const moving = move?.at(-1) === "📈 on";
+  const icons = [moving && "📈", above && "💸", inRange && "🪙"].filter(
+    Boolean,
+  );
+  return fitLine("🧩 ", [
+    ...head,
+    ...(exit ? [[...exit, "🎯 on"]] : []),
+    ...(move && !moving ? [move] : []),
+    ...(icons.length ? [[`${icons.join("")} on`]] : []),
   ]);
 }
-const MOVE_PREFIX = "📈 move: ";
-/** What `moveLine` says without an active follower: the line is always
- * there (like the rules line), so switching the follower on or off never
- * adds or removes a line of the card. */
-export const MOVE_OFF_LINE = `${MOVE_PREFIX}acompanhamento desligado`;
-export const MOVE_PAUSED_LINE = `${MOVE_PREFIX}acompanhamento pausado`;
-/** "📈 move: +1 bin (≈1%) ou em ~2 min": what makes the follower move, in
- * this pool's terms, and the minutes left while the time trigger's clock
- * runs; short enough for a phone line. Always a line, with the follower
- * off or paused too. */
-export function moveLine(position: Position, rules: PositionRules) {
-  const follow = rules.followers.find((r) => r.position === position.address);
-  if (!followOn(follow))
-    return follow && !follow.endedAt && follow.state === "paused"
-      ? MOVE_PAUSED_LINE
-      : MOVE_OFF_LINE;
-  return `${MOVE_PREFIX}${followCardSummary(follow!, position.activeId, position.pool.binStep, CARD_LINE_MAX - MOVE_PREFIX.length)}`;
+/** "🧩 Auto Grid · age em −4.2% ou +3.1%": an Auto Grid's line in place of
+ * the strategy's. The moves are from the price now to the bins where the next
+ * rebalance fires (the panel's markers); without them (paused, or a rule that
+ * does not know its last bin) the settings, "cai 5% / sobe 2.5%". A grid
+ * wider than one transaction says its blocks, or the progress of the ones
+ * under way, on the same line (before the trigger, so a short line never
+ * drops where a rebalance stopped). */
+export function gridLine(position: Position, rule: RangeFollowRule) {
+  const { settings } = rule.grid!;
+  const paused = rule.state === "paused";
+  const markers = autoGridTriggerMarkers(rule, position.pool.binStep);
+  const at = (side?: { bin: number }) =>
+    side ? moveToBin(position, side.bin) : undefined;
+  const [down, up] = [at(markers?.down), at(markers?.up)];
+  const reached =
+    (down !== undefined && down >= 0) || (up !== undefined && up <= 0);
+  const moves = [down, up].flatMap((move) =>
+    move === undefined ? [] : [moveText(move)],
+  );
+  const trigger = reached
+    ? ["gatilho atingido"]
+    : moves.length === 1
+      ? [`age se ${down === undefined ? "subir" : "cair"} ${moves[0].slice(1)}`]
+      : moves.length
+        ? [`age em ${moves.join(" ou ")}`, moves.join(" / ")]
+        : [autoGridTriggerShort(settings)];
+  const blocks = autoGridBlocksText(rule, true);
+  return fitLine("🧩 ", [
+    paused ? ["Auto Grid pausado", "Auto Grid ⏸"] : ["Auto Grid"],
+    ...(blocks && rule.grid!.episode ? [[blocks]] : []),
+    trigger,
+    ...(blocks && !rule.grid!.episode ? [[blocks]] : []),
+    ...(settings.shape ? [["BA-Spot"]] : []),
+  ]);
 }
+/** The rules an Auto Grid dual may still have from before it, on or off:
+ * "🤖 TP/SL off · Taxas off". */
+export const dualRulesLine = (position: Position, rules: PositionRules) =>
+  fitLine("🤖 ", [
+    exitForms(position, rules) ?? ["TP/SL off"],
+    [`Taxas ${feesAboveActive(position, rules) ? "on" : "off"}`],
+  ]);
 /** The card of an Auto Grid dual position, in place of the follower's move
  * line: its name and current shape, the two sides (what the position holds of
  * each token now), where it opened and how far the price is from there, each
@@ -458,31 +534,39 @@ export function ruleIcons(position: Position, rules: PositionRules) {
   const protects = exitOn(exit) && !exitProtectsNothing(exit!, position.pool);
   return `${protects ? "🎯" : ""}${followOn(follow) ? "📈" : ""}${feesAboveActive(position, rules) ? "💸" : ""}`;
 }
-const solPtBr = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
-const solPt = (value: number) =>
-  `${value < 0 ? "−" : ""}${solPtBr.format(Math.abs(value))} SOL`;
-/** "💰 $550,51 (na pool 540,52 + taxas 9,99) · 0,1% MET": "Meu capital"
- * (position-capital.ts, the panel's figure), so value − placed = the PnL
- * below; the breakdown says how much is in the pool and how much already
- * went to the wallet (fees collected, withdrawals: "fora" when not only
- * fees). Without the PnL base: the pool value. "≈ preço da pool": Jupiter
- * had no recent price for the token, so the value comes from the pool's
- * active bin (pool-price.ts). */
-function worthLine(position: Position, split = true) {
+/** "26.60 SOL", "0.5512 SOL": two decimals from 1 SOL up, four below. */
+const solShort = (value: number) =>
+  Math.abs(value) >= 1
+    ? `${value < 0 ? "−" : ""}${formatNumber(Math.abs(value), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SOL`
+    : formatSolAmount(value);
+/** "$4,871", "$25.40": no cents from a hundred dollars up. */
+const usdShort = (value: number | undefined) => noCents(usdText(value));
+/** The dollars of a text without their cents, from a hundred up. */
+const noCents = (text: string) =>
+  text.replace(
+    /\$((?:\d{3}|\d[\d,]{4,})\.\d+)/g,
+    (_, amount: string) =>
+      `$${formatNumber(Number(amount.replaceAll(",", "")), { maximumFractionDigits: 0 })}`,
+  );
+/** "💰 26.60 SOL · 💸 taxas 0.84 SOL": "Meu capital" (position-capital.ts,
+ * the panel's figure), so value − placed = the result above, and the fees
+ * still to collect. What already left the position for the wallet (collected
+ * fees, withdrawals) is said beside it: the pool does not hold it. Without
+ * the PnL base: the pool value. "≈ preço da pool": Jupiter had no recent
+ * price for the token, so the value comes from the pool's active bin
+ * (pool-price.ts). */
+function worthLine(position: Position) {
   const dollar = worldOf(position) === "USDC";
-  const capitalOf = (unit: "usd" | "sol") => {
+  const found = (() => {
     // A position read without its raw amounts still draws its card.
     try {
-      return positionCapital(position, unit);
+      return positionCapital(position, dollar ? "usd" : "sol");
     } catch {
       return undefined;
     }
-  };
-  const found = capitalOf(dollar ? "usd" : "sol");
+  })();
   const capital = found?.complete ? found : undefined;
-  const money = dollar ? usdText : solPt;
-  const bare = (value: number) =>
-    dollar ? usdText(value).replace("$", "") : solPtBr.format(value);
+  const money = dollar ? usdShort : solShort;
   const total = capital
     ? capital.total
     : dollar
@@ -490,166 +574,157 @@ function worthLine(position: Position, split = true) {
       : position.valueSol;
   const worth =
     total === undefined || !Number.isFinite(total) ? "—" : money(total);
-  const pool = capital?.pool;
-  const rest = capital && pool !== undefined ? capital.total - pool : 0;
-  const shown = pool !== undefined && bare(rest) !== bare(0);
-  // Fees are never negative: a negative remainder is something else (a
-  // value read ahead of its PnL), never shown as "taxas".
-  const label =
-    rest >= 0 &&
-    (capital?.other === undefined ||
-      Math.abs(capital.other) < Math.max(Math.abs(rest) * 0.01, 1e-9))
-      ? "taxas"
-      : "fora";
-  // The dollar figure beside a SOL capital is the same capital in dollars,
-  // or none: an incomplete one (no fees known) would understate it.
-  const usdCapital = capital && !dollar ? capitalOf("usd") : undefined;
-  const usd = capital
-    ? usdCapital?.complete
-      ? usdCapital.total
-      : undefined
-    : dollar
-      ? undefined
-      : position.valueUsd;
-  // "+ taxas 0,02" or "− fora 0,01": the sign is the operator, never "+ −".
-  const op = rest < 0 ? "−" : "+";
-  const part = bare(Math.abs(rest));
-  const breakdown = shown
-    ? [
-        `${worth} (na pool ${bare(pool!)} ${op} ${label} ${part})`,
-        `${worth} (pool ${bare(pool!)} ${op} ${label} ${part})`,
-        `${worth} (pool ${bare(pool!)} ${op} ${part})`,
-      ]
-    : [];
-  const share = split ? firstSideShare(position) : undefined;
-  const line = (withShare: boolean) =>
-    fitLine("💰 ", [
-      [
-        ...breakdown,
-        ...(usd !== undefined ? [`${worth} (${compactUsd(usd)})`] : []),
-        worth,
-      ],
-      ...(poolPriceNote(position) ? [["≈ preço da pool", "≈ pool"]] : []),
-      ...(withShare && share
-        ? [[escapeHtml(share.replace(/(\d)\.(\d)/g, "$1,$2"))]]
-        : []),
-    ]);
-  // The breakdown (value − placed = PnL at a glance) comes before the share.
-  const full = line(true);
-  if (!breakdown.length || full.includes(` ${op} `)) return full;
-  const bareLine = line(false);
-  return bareLine.includes(` ${op} `) ? bareLine : full;
-}
-function resultLine(position: Position) {
-  const pnl = pnlText(position);
-  const fees =
-    worldOf(position) === "USDC"
-      ? usdText(position.feesUsd)
-      : formatSolAmount(position.feesSol);
-  return fitLine("", [
-    // Over the owner's "Entrada" (position-entry.ts): said in the label.
-    position.entry?.status === "applied"
+  const left =
+    capital && capital.pool !== undefined
+      ? capital.total - capital.pool - (capital.pending ?? 0)
+      : 0;
+  // Under half a percent it is the price of the day, not a withdrawal; a
+  // negative remainder is a value read ahead of its PnL.
+  const out =
+    capital && left > Math.abs(capital.total) * 0.005
+      ? money(left).replace(/ SOL$/, "")
+      : "";
+  const fees = dollar
+    ? usdShort(position.feesUsd)
+    : position.feesSol === undefined || !Number.isFinite(position.feesSol)
+      ? "—"
+      : solShort(position.feesSol);
+  // The words give way before a figure does.
+  const notes = poolPriceNote(position)
+    ? [" · ≈ preço da pool", " · ≈ pool"]
+    : [""];
+  const forms = [
+    ...(out
       ? [
-          `📈 PnL/entrada ${pnl}`,
-          `📈 ${pnl}`,
-          `📈 ${pnl.replace(/ \(.*\)$/, "")}`,
+          `${worth} (${out} na carteira) · 💸 taxas ${fees}`,
+          `${worth} (${out} fora) · 💸 taxas ${fees}`,
+          `${worth} (${out} fora) · 💸 ${fees}`,
         ]
-      : [`📈 PnL ${pnl}`, `📈 ${pnl}`, `📈 ${pnl.replace(/ \(.*\)$/, "")}`],
-    [`💸 ${fees}`],
-  ]);
+      : []),
+    `${worth} · 💸 taxas ${fees}`,
+    `${worth} · 💸 ${fees}`,
+    worth,
+  ].flatMap((form) => notes.map((note) => `💰 ${form}${note}`));
+  return firstForm(forms, CARD_LINE_MAX);
 }
-/** "💲 PnL em $ +$12.00 (+0.8%)": the same position measured in dollars.
- * Always there for a SOL pool ("—" without the figure), so the card keeps its
- * height; a dollar pool's PnL is in dollars already. */
-function dollarResultLine(position: Position) {
-  if (worldOf(position) === "USDC") return [];
-  const text = positionDollarResult(position) ?? "—";
+/** Why there is no result, in two words: right after an opening, an addition
+ * or a reshape Meteora is still to list it, and a price can be missing. Any
+ * other reason stays in the panel. */
+function missingPnlWhy(position: Position) {
+  const reason = position.pnl?.reason ?? "";
+  return /Meteora/.test(reason)
+    ? " · aguardando a Meteora"
+    : /preço confiável/.test(reason)
+      ? " · sem preço agora"
+      : "";
+}
+/** The result, first and in bold: "+1.20 SOL (+4.7%)" and, under it, the
+ * same position in dollars ("em dólar +$96 (+5.8%)"): the owner's rule is
+ * both, always. A dollar pool has only one, and the second line says what
+ * the price has to do. Always two lines. */
+function resultLines(position: Position, now?: number) {
+  // Over the owner's "Entrada" (position-entry.ts): said beside it.
+  const over = position.entry?.status === "applied" ? " sobre a entrada" : "";
+  const text = noCents(pnlText(position));
+  const plain =
+    text === "—"
+      ? `<b>PnL —</b>${missingPnlWhy(position)}`
+      : `<b>${escapeHtml(text)}</b>${over}`;
+  // For how long it has been open, beside its result ("+1.20 SOL (+4.7%) ·
+  // aberta há 2 d 3 h"): the form that fits the line, or none.
+  const age = now === undefined ? "" : ageShort(position.openedAt, now);
+  const shown = (line: string) => uiText(line.replace(/<[^>]+>/g, "")).length;
+  const main = age
+    ? ([`${plain} · aberta há ${age}`, `${plain} · ⏱ ${age}`].find(
+        (line) => shown(line) <= CARD_LINE_MAX,
+      ) ?? plain)
+    : plain;
+  if (worldOf(position) === "USDC") return [main, rangeMoveLine(position)];
   return [
-    fitLine("", [
-      [
-        `💲 PnL em $ ${text}`,
-        `💲 ${text}`,
-        `💲 ${text.replace(/ \(.*\)$/, "")}`,
-      ],
-    ]),
+    main,
+    // Without a SOL figure the line above is in dollars already.
+    text.includes("$")
+      ? "em SOL —"
+      : `em dólar ${noCents(positionDollarResult(position) ?? "—")}`,
   ];
 }
+/** A saved wallet's position (outside-wallet.ts): its shape alone. What runs
+ * on it nobody here knows, so nothing says "sem automação". */
+const outsideShapeLine = (position: Position) =>
+  position.strategy ? `🧩 ${STRATEGY_LABELS[position.strategy]}` : "";
 /** One position card:
- *   <b>1 · DARK/SOL</b>  🟢 na faixa
- *   <blockquote>💰 value · 📈 PnL · 📏 range · 🤖 automations</blockquote>
- * `detail` adds the market cap (or the price) and the strategy; with
- * `marketCapUsd` (the token's, now: TokenValue) the range is in market cap
- * or in the token's price in US$. Without
- * `index` the title has no number. */
+ *   <b>ALFA/SOL</b> · 🟢 na faixa
+ *   <blockquote><b>+1.20 SOL (+4.7%)</b>
+ *   em dólar +$96 (+5.8%)
+ *   💰 26.60 SOL · 💸 taxas 0.84 SOL
+ *   📏 $40.6M ━━●━━━━ $44.6M
+ *   Agora $41.8M · sai com −2.9% ou +6.7%
+ *   ⚖️ Empata em $41.2M (−1.4%)
+ *   🧩 Bid-Ask · sem automação</blockquote>
+ * The result first, then what it is worth, where the price is and what runs
+ * on it: always the same lines, each in one phone line, so neither the price
+ * nor a switch moves a button under the owner's thumb. With `marketCapUsd`
+ * (the token's, now: TokenValue) the range is in market cap or in the token's
+ * price in US$. `out`: how long it has been out of the range. `now`: the
+ * result's line also says for how long the position has been open ("·
+ * aberta há 2 d 3 h"; "· ⏱ 2 d 3 h" when the line is short of room,
+ * nothing when even that does not fit). */
 export function positionBlock(
-  index: number | undefined,
   position: Position,
   rules: PositionRules,
   options: {
-    detail?: boolean;
     extra?: string[];
     marketCapUsd?: TokenValue;
+    out?: string;
+    now?: number;
   } = {},
 ) {
-  const cap = marketCapRange(position, options.marketCapUsd);
   // The value in its own scale (market cap or US$ price), only where it
   // scales this range.
-  const value = cap ? options.marketCapUsd : undefined;
-  // "acima/abaixo" in the token's price, with or without its market cap: the
-  // list's arrow (rangeButtonArrow) reads the same rule.
-  const inverted = tokenIsInverted(position.pool);
+  const value = marketCapRange(position, options.marketCapUsd)
+    ? options.marketCapUsd
+    : undefined;
   const dollar = worldOf(position) === "USDC";
-  const grid = rules.followers.some(
+  const grid = rules.followers.find(
     (r) => r.position === position.address && r.grid,
   );
   const dual = dualRuleOf(rules, position.address);
   const lines = [
-    // The dual's own sides line says what each token is; no split besides.
-    worthLine(position, !dual),
-    resultLine(position),
-    ...dollarResultLine(position),
+    ...resultLines(position, options.now),
+    worthLine(position),
     rangeLine(position, value),
-    rangeDetailLine(position, inverted),
-    ...(options.detail && position.entry
-      ? [`💵 ${escapeHtml(entryLine(position.entry))}`]
-      : []),
-    ...(options.detail
-      ? [
-          fitLine("", [
-            [
-              marketCapLine(
-                tokenPrice(position.pool, position.pool.price) ??
-                  position.pool.price,
-                value,
-                dollar || pricedInDollars(position.pool) ? "USDC" : undefined,
-              ),
-            ],
-            ...(position.strategy
-              ? [[`🧩 ${STRATEGY_LABELS[position.strategy]}`]]
-              : []),
-          ]),
-        ]
-      : []),
-    // Always there and in one phone line: switching an automation never
-    // changes the height of the card (a card that moves puts another button
-    // under the owner's thumb). An Auto Grid has no TP/SL and no fees-above
-    // to show: only the move line. A dollar position says its TP/SL (armed
-    // with the `sell` switch on), with no fees-above. An Auto Grid dual says
-    // its own lines in place of the follower's (a dollar one: no TP/SL).
-    ...(grid || (dollar && dual)
-      ? []
-      : [automationsLine(position, rules, !dual)]),
+    fitLine("", nowForms(position, value, dollar)),
+    fitLine("⚖️ ", breakEvenForms(position, value)),
+    ...(position.entry ? [`💵 ${escapeHtml(entryLine(position.entry))}`] : []),
+    // An Auto Grid dual says its own lines in place of the strategy's (and,
+    // in a pool with SOL, the rules it may still have from before).
     ...(dual
-      ? dualCardLines(position, dual)
-      : grid
-        ? [moveLine(position, rules)]
-        : []),
+      ? [
+          ...(dollar ? [] : [escapeHtml(dualRulesLine(position, rules))]),
+          ...dualCardLines(position, dual),
+        ]
+      : [
+          escapeHtml(
+            grid
+              ? gridLine(position, grid)
+              : position.outside
+                ? outsideShapeLine(position)
+                : strategyLine(position, rules),
+          ),
+        ]),
   ];
+  const pair = pairName(position.pool);
   return [
-    `<b>${index ? `${numberLabel(position, index)} · ` : ""}${escapeHtml(pairName(position.pool))}</b>  ${rangeStatus(position, inverted)}`,
+    `<b>${escapeHtml(pair)}</b> · ${firstForm(
+      [rangeStatus(position, options.out), rangeStatus(position)],
+      CARD_LINE_MAX - pair.length - 3,
+    )}`,
     quote(lines),
     ...(options.extra ?? []),
   ].join("\n");
 }
+/** The first form that fits in `max`, or the last one. */
+const firstForm = (forms: string[], max: number) =>
+  forms.find((form) => form.length <= max) ?? forms[forms.length - 1];
 export const known = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);

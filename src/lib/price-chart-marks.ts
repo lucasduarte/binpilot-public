@@ -28,7 +28,7 @@ const seconds = (value: string | undefined) => {
 };
 
 /** When the operation ended: its last confirmation, else its last send. */
-function landedAt(op: MovedOperation) {
+export function landedAt(op: Pick<MovedOperation, "createdAt" | "steps">) {
   const steps = op.steps ?? [];
   const latest = (times: (string | undefined)[]) => {
     const known = times.map(seconds).filter((t) => t !== undefined);

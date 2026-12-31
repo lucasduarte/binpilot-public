@@ -13,11 +13,13 @@ import {
 import { terminalRoutes } from "@/lib/terminal-routes";
 import { dayLabel, sinceText } from "@/lib/alert-since";
 import {
+  noAlertsText,
   markAllText,
   type AlertPositionOf,
   type AlertsInbox,
   type ViewAlertPosition,
 } from "./use-alerts-inbox";
+import { NoticesStuck } from "./notices-stuck";
 import { useDismiss } from "./use-dismiss";
 
 /** Alerts listed by the bell: the full list is the /alertas page. */
@@ -117,8 +119,20 @@ export function AlertsBell({
           aria-label={uiText("Alertas")}
         >
           {count === 0 && (
-            <p className="muted">{uiText("Sem alertas não lidos.")}</p>
+            <p className="muted" role="status">
+              {uiText(
+                noAlertsText(
+                  inbox.liveRead,
+                  inbox.noticesRead.at === undefined
+                    ? inbox.noticesRead.failed
+                      ? "Não consegui ler os avisos do bot."
+                      : "Lendo os avisos do bot…"
+                    : "Sem alertas não lidos.",
+                ),
+              )}
+            </p>
           )}
+          <NoticesStuck inbox={inbox} />
           {listed.map((row, i) => {
             const target = alertPosition(row.position);
             return (

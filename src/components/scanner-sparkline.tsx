@@ -2,7 +2,7 @@ import { uiText } from "@/lib/i18n";
 import { poolMarketTokens } from "@/lib/pool-market";
 import type { Pool } from "@/lib/types";
 import type { VolumeChange } from "@/lib/pool-volume";
-import { compactNumber } from "@/lib/display-format";
+import { compactNumber, signOf } from "@/lib/display-format";
 
 export function marketCloses(
   pool: Pick<Pool, "x" | "y">,
@@ -67,7 +67,8 @@ export function Sparkline({
     );
   const change = sparklineChange(closes) ?? 0;
   const tone = change > 0 ? "up" : change < 0 ? "down" : "flat";
-  const label = `Preço nas últimas ${hours}h: ${change > 0 ? "+" : change < 0 ? "−" : ""}${Math.abs(change).toFixed(1)}%`;
+  const moved = Math.abs(change).toFixed(1);
+  const label = `Preço nas últimas ${hours}h: ${signOf(change, moved)}${moved}%`;
   return (
     <svg
       className={`scan-sparkline ${tone}`}

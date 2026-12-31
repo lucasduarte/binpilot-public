@@ -1,7 +1,7 @@
 "use client";
 
 import { uiText, uiLocale } from "@/lib/i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChartLine,
   MagnifyingGlassMinus,
@@ -11,6 +11,7 @@ import { fitTimes, spreadLabels, tickTexts, timeAxis } from "@/lib/chart-axis";
 import { compactUsd } from "@/lib/display-format";
 import type { PoolMarketCap } from "@/lib/market-cap-scale";
 import { countOf } from "@/lib/plural";
+import type { LifeFrame } from "@/lib/position-story";
 import type { RebalanceMark } from "@/lib/price-chart-marks";
 import {
   CANDLE_FRAMES,
@@ -21,6 +22,7 @@ import {
   type ChartCandle,
   type ChartMark,
   type PoolCandle,
+  type PriceChartBars,
   type PriceChartFit,
   type PriceChartMode,
   type PriceChartModel,
@@ -32,11 +34,15 @@ import type { Position } from "@/lib/types";
 import { DisclosureSummary } from "./disclosure-summary";
 import {
   useNearScreen,
+  usePriceChartBars,
   usePriceChartFit,
   usePriceChartFrame,
   usePriceChartOpen,
 } from "./price-chart-choice";
 import { useChartWidth } from "./use-chart-width";
+import { useNow } from "./use-now";
+import { usePoolFees } from "./use-pool-fees";
+import { ageKind, clockText, isAged } from "@/lib/data-age";
 
 /** The card's "Gráfico de preço": the pool's candles with the range, the
  * TP/SL levels and the price now (price-chart-model.ts). Open unless this
@@ -46,28 +52,47 @@ import { useChartWidth } from "./use-chart-width";
 export function PositionPriceChart({
   position,
   marketCap,
+  inPair = false,
   levels,
   openedAt,
   openedPrice,
   rebalances,
   averageCost,
+  breakEvenPrice,
 }: {
   position: Position;
   marketCap?: PoolMarketCap;
+  /** The card reads its range in the pair's price (value-scale.tsx): the
+   * chart starts in it too, and its own switch still changes it. */
+  inPair?: boolean;
   levels?: { takeProfitBin?: number; stopLossBin?: number };
   /** The opening: its time and the pool's price then, when on record. */
   openedAt?: string;
   openedPrice?: number;
   rebalances?: RebalanceMark[];
   averageCost?: number;
+  /** The pool's price where the position breaks even. */
+  breakEvenPrice?: number;
 }) {
   const box = useRef<HTMLDetailsElement>(null);
   const near = useNearScreen(box);
   const [open, setOpen] = usePriceChartOpen(position.address);
   const [frame, setFrame] = usePriceChartFrame();
   const [fit, setFit] = usePriceChartFit();
-  const [mode, setMode] = useState<PriceChartMode>("value");
+  // Follows the card's choice; picked here, until the card's changes.
+  const [mode, setMode] = useState<PriceChartMode>(inPair ? "quote" : "value");
+  const [followed, setFollowed] = useState(inPair);
+  if (followed !== inPair) {
+    setFollowed(inPair);
+    setMode(inPair ? "quote" : "value");
+  }
+  const [bars, setBars] = usePriceChartBars();
   const current = usePoolCandles(position.pool.address, frame, open && near);
+  const paid = usePoolFees(
+    position.pool.address,
+    frame,
+    open && near && bars === "fees",
+  );
   const modes = priceChartModes(position.pool, marketCap);
   const shownMode = modes.includes(mode) ? mode : modes[0];
   const model = useMemo(
@@ -82,6 +107,8 @@ export function PositionPriceChart({
             opened: { at: openedAt, price: openedPrice },
             rebalances,
             averageCost,
+            breakEvenPrice,
+            fees: paid.fees,
             fit,
           })
         : undefined,
@@ -96,6 +123,8 @@ export function PositionPriceChart({
       openedPrice,
       rebalances,
       averageCost,
+      breakEvenPrice,
+      paid.fees,
     ],
   );
   return (
@@ -119,12 +148,17 @@ export function PositionPriceChart({
             setMode={setMode}
             valueLabel={marketCap?.scale === "usd" ? "USD" : "MC"}
             quote={quoteSymbol(position.pool)}
+            bars={bars}
+            setBars={setBars}
           />
           {model ? (
             <PriceChartSvg
               model={model}
+              age={current && <CandlesAge read={current} />}
               frame={frame}
               zoom={{ fit, choose: setFit }}
+              bars={bars}
+              feesFailed={paid.failed}
             />
           ) : (
             <p className="price-chart-note" role="status">
@@ -142,55 +176,98 @@ export function PositionPriceChart({
   );
 }
 
-/** The pool's candles of `frame` (pool-candles.ts), read while `enabled`
- * and again every 60 s; undefined until the first answer. A later failure
- * keeps the candles already drawn. */
+/** Older than this (three reads), the last candle passes for a price the
+ * pool no longer has. */
+export const CANDLES_STALE_MS = 3 * 60_000;
+const CANDLES_READ_MS = 60_000;
+
+type CandlesRead = {
+  key: string;
+  candles?: PoolCandle[];
+  /** Why there is nothing to draw. */
+  error?: string;
+  /** When the candles drawn were read (ms). */
+  at?: number;
+  /** The last read failed; the candles drawn are the ones before it. */
+  failed?: string;
+};
+
+/** At the end of the readout: of when the candles are, only while they are
+ * old. */
+export function CandlesAge({
+  read,
+  now: fixed,
+}: {
+  read: Pick<CandlesRead, "at" | "failed">;
+  now?: number;
+}) {
+  const clock = useNow();
+  const now = fixed ?? clock;
+  const kind = ageKind(read, now, CANDLES_STALE_MS);
+  if (!isAged(kind)) return null;
+  return (
+    <span className={`data-age is-${kind}`} role="status">
+      {uiText(
+        `Velas de ${clockText(read.at!, now)} · ${kind === "stuck" ? "sem atualização" : "atualizando…"}`,
+      )}
+    </span>
+  );
+}
+
+/** The pool's candles of `frame` (pool-candles.ts), read while `enabled`,
+ * again every 60 s and at once when the page comes back to view; undefined
+ * until the first answer. A later failure keeps the candles already drawn. */
 export function usePoolCandles(
   pool: string,
   frame: CandleFrame,
   enabled: boolean,
 ) {
-  const [read, setRead] = useState<{
-    key: string;
-    candles?: PoolCandle[];
-    error?: string;
-  }>();
+  const [read, setRead] = useState<CandlesRead>();
   const key = `${pool}:${frame}`;
   useEffect(() => {
     if (!enabled || !pool) return;
     const abort = new AbortController();
-    const load = () =>
-      api<{ candles: PoolCandle[] }>(
+    let asked = 0;
+    const load = () => {
+      asked = Date.now();
+      return api<{ candles: PoolCandle[] }>(
         `pool-candles?address=${encodeURIComponent(pool)}&frame=${frame}`,
         undefined,
         abort.signal,
       ).then(
         (result) => {
-          if (!abort.signal.aborted) setRead({ key, candles: result.candles });
+          if (!abort.signal.aborted)
+            setRead({ key, candles: result.candles, at: Date.now() });
         },
         (error) => {
           if (abort.signal.aborted) return;
+          const failed =
+            error instanceof Error && error.message
+              ? error.message
+              : "Velas indisponíveis agora.";
           setRead((old) =>
             old?.key === key && old.candles
-              ? old
-              : {
-                  key,
-                  error:
-                    error instanceof Error && error.message
-                      ? error.message
-                      : "Velas indisponíveis agora.",
-                },
+              ? { ...old, failed }
+              : { key, error: failed },
           );
         },
       );
+    };
     void load();
-    // A tab nobody looks at asks for nothing.
+    // A tab nobody looks at asks for nothing; back in view, it asks at once
+    // for what a cycle would have read meanwhile.
     const timer = setInterval(() => {
       if (!document.hidden) void load();
-    }, 60_000);
+    }, CANDLES_READ_MS);
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - asked >= CANDLES_READ_MS)
+        void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       abort.abort();
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [enabled, key, pool, frame]);
   return read?.key === key ? read : undefined;
@@ -209,6 +286,8 @@ export function PriceChartControls({
   setMode,
   valueLabel,
   quote,
+  bars,
+  setBars,
 }: {
   frame: CandleFrame;
   setFrame: (frame: CandleFrame) => void;
@@ -217,6 +296,9 @@ export function PriceChartControls({
   setMode: (mode: PriceChartMode) => void;
   valueLabel: string;
   quote: string;
+  /** What the strip under the candles shows, and its switch. */
+  bars?: PriceChartBars;
+  setBars?: (bars: PriceChartBars) => void;
 }) {
   return (
     <div className="price-chart-controls">
@@ -257,6 +339,32 @@ export function PriceChartControls({
           ))}
         </div>
       )}
+      {setBars && (
+        <div
+          className="segmented"
+          role="group"
+          aria-label={uiText("Barras embaixo das velas")}
+        >
+          {(["volume", "fees"] as const).map((b) => (
+            <button
+              key={b}
+              type="button"
+              aria-pressed={b === bars}
+              className={b === bars ? "active" : undefined}
+              title={
+                b === "fees"
+                  ? uiText(
+                      "O que a pool pagou aos LPs em cada vela. Apagadas, as velas em que o preço esteve fora da faixa.",
+                    )
+                  : undefined
+              }
+              onClick={() => setBars(b)}
+            >
+              {uiText(b === "fees" ? "Taxas" : "Volume")}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -279,9 +387,18 @@ export function PriceChartSvg({
   frame,
   profile,
   zoom,
+  age,
+  bars: strip = "volume",
+  feesFailed = false,
 }: {
   model: PriceChartModel;
-  frame: CandleFrame;
+  frame: LifeFrame;
+  /** The strip under the candles. */
+  bars?: PriceChartBars;
+  /** The last read of the fees did not come. */
+  feesFailed?: boolean;
+  /** Of when the candles are, while they are old (CandlesAge). */
+  age?: ReactNode;
   /** Between the whole range and the candles close: offered when the two
    * are different drawings. */
   zoom?: { fit: PriceChartFit; choose: (fit: PriceChartFit) => void };
@@ -311,8 +428,15 @@ export function PriceChartSvg({
   const plotW = Math.max(80, W - right);
   const plotH = narrow ? 200 : W < 900 ? 240 : 280;
   const plotBottom = TOP + plotH;
-  const busiest = Math.max(0, ...candles.map((c) => c.volume ?? 0));
-  const bottom = busiest > 0 ? plotBottom + VOLUME_GAP + VOLUME_H : plotBottom;
+  const fees = strip === "fees";
+  const busiest = Math.max(
+    0,
+    ...candles.map((c) => (fees ? c.fees : c.volume) ?? 0),
+  );
+  // The strip keeps its place while the fees are read: the times under it
+  // do not jump at each switch.
+  const bottom =
+    busiest > 0 || fees ? plotBottom + VOLUME_GAP + VOLUME_H : plotBottom;
   const H = bottom + AXIS_H;
 
   const x = (t: number) => ((t - first) / span) * plotW;
@@ -354,10 +478,20 @@ export function PriceChartSvg({
         best = i;
     setHover({ index: best, y: ((clientY - box.top) / box.height) * H });
   };
-  const band = model.range && {
-    top: inside(model.range.high),
-    bottom: inside(model.range.low),
-  };
+  // One band across the chart, or the range as it was at each moment.
+  const bands = (
+    model.ranges?.map((range) => {
+      const from = Math.min(plotW, Math.max(0, x(range.from)));
+      const to = Math.min(plotW, Math.max(from, x(range.to)));
+      return { ...range, x: from, width: to - from };
+    }) ?? (model.range ? [{ ...model.range, x: 0, width: plotW }] : [])
+  )
+    .map((range) => ({
+      ...range,
+      top: inside(range.high),
+      bottom: inside(range.low),
+    }))
+    .filter((b) => b.bottom - b.top >= 1 && b.width > 0);
   const pointed =
     hover && hover.y >= TOP && hover.y <= plotBottom
       ? model.high - ((hover.y - TOP) / plotH) * (model.high - model.low)
@@ -367,6 +501,17 @@ export function PriceChartSvg({
       <PriceChartReadout
         model={model}
         candle={shown}
+        age={
+          <>
+            {age}
+            {fees && feesFailed && (
+              <span className="data-age is-stuck" role="status">
+                {uiText("Taxas não lidas agora")}
+              </span>
+            )}
+          </>
+        }
+        fees={fees}
         event={shown && events.find((e) => e.candle.t === shown.t)}
       />
       <svg
@@ -374,7 +519,7 @@ export function PriceChartSvg({
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label={uiText(
-          `Velas de ${model.unit}: último fechamento ${model.text(candles[candles.length - 1].close)}${model.range ? `, faixa de ${model.text(model.range.low)} a ${model.text(model.range.high)}` : ""}${model.average !== undefined ? `, custo médio ${model.text(model.average)}` : ""}${rebalanced ? `, ${countOf(rebalanced, "rebalanceamento", "rebalanceamentos")} no período` : ""}.`,
+          `Velas de ${model.unit}: último fechamento ${model.text(candles[candles.length - 1].close)}${model.range ? `, faixa de ${model.text(model.range.low)} a ${model.text(model.range.high)}` : ""}${model.average !== undefined ? `, custo médio ${model.text(model.average)}` : ""}${model.breakEven !== undefined ? `, empate ${model.text(model.breakEven)}` : ""}${rebalanced ? `, ${countOf(rebalanced, "rebalanceamento", "rebalanceamentos")} no período` : ""}.`,
         )}
         onPointerDown={(event) => pick(event.clientX, event.clientY)}
         onPointerMove={(event) => pick(event.clientX, event.clientY)}
@@ -400,21 +545,22 @@ export function PriceChartSvg({
             />
           ))}
         </g>
-        {band && band.bottom - band.top >= 1 && (
+        {bands.map((band) => (
           <rect
-            className="price-chart-range"
-            x={0}
-            width={plotW}
+            key={band.x}
+            className={`price-chart-range${model.ranges ? " is-step" : ""}`}
+            x={band.x}
+            width={band.width}
             y={band.top}
             height={band.bottom - band.top}
           >
             <title>
               {uiText(
-                `Faixa: ${model.text(model.range!.low)} a ${model.text(model.range!.high)}`,
+                `Faixa: ${model.text(band.low)} a ${model.text(band.high)}`,
               )}
             </title>
           </rect>
-        )}
+        ))}
         {bars.map((bar) => (
           <rect
             key={bar.y}
@@ -427,11 +573,16 @@ export function PriceChartSvg({
         ))}
         {busiest > 0 &&
           candles.map((c) => {
-            const height = ((c.volume ?? 0) / busiest) * VOLUME_H;
+            const value = (fees ? c.fees : c.volume) ?? 0;
+            const height = (value / busiest) * VOLUME_H;
             return height > 0 ? (
               <rect
                 key={c.t}
-                className={`price-chart-volume ${c.up ? "is-up" : "is-down"}`}
+                className={
+                  fees
+                    ? `price-chart-fees${c.inRange === false ? " is-out" : ""}`
+                    : `price-chart-volume ${c.up ? "is-up" : "is-down"}`
+                }
                 x={center(c.t) - body / 2}
                 width={body}
                 y={bottom - Math.max(1, height)}
@@ -473,6 +624,17 @@ export function PriceChartSvg({
                   />
                 </g>
               )}
+              {event.closed && (
+                <g className="price-chart-mark is-close">
+                  <title>{uiText(eventText(event.closed, model))}</title>
+                  <line x1={cx} x2={cx} y1={TOP} y2={plotBottom} />
+                  <circle
+                    cx={cx}
+                    cy={inside(event.closed.value ?? event.candle.close)}
+                    r={4.5}
+                  />
+                </g>
+              )}
               {event.last && (
                 <g className="price-chart-mark is-rebalance">
                   <title>
@@ -499,7 +661,12 @@ export function PriceChartSvg({
             <line
               key={tag.key}
               className={`price-chart-line ${tag.className}`}
-              x1={0}
+              // The edges of the last range, not of the ones before it.
+              x1={
+                model.ranges && tag.className === "is-edge"
+                  ? (bands.at(-1)?.x ?? 0)
+                  : 0
+              }
               x2={plotW}
               y1={Math.round(y(tag.value)) + 0.5}
               y2={Math.round(y(tag.value)) + 0.5}
@@ -596,6 +763,12 @@ export function PriceChartSvg({
             {uiText("Custo médio")}
           </span>
         )}
+        {model.breakEven !== undefined && (
+          <span>
+            <i className="price-chart-key is-even" />
+            {uiText("Empate com as taxas")}
+          </span>
+        )}
         {events.some((event) => event.opened) ? (
           <span>
             <i className="price-chart-key is-open" />
@@ -608,6 +781,12 @@ export function PriceChartSvg({
               {uiText(`Aberta em ${dateTimeText(opening.t)}, antes do período`)}
             </span>
           )
+        )}
+        {events.some((event) => event.closed) && (
+          <span>
+            <i className="price-chart-key is-close" />
+            {uiText("Saída")}
+          </span>
         )}
         {rebalanced > 0 && (
           <span>
@@ -644,8 +823,8 @@ export function PriceChartSvg({
   );
 }
 
-/** What happened within each candle: the opening and the rebalances, those
- * outside the drawn span left out. */
+/** What happened within each candle: the opening, the rebalances and the
+ * closing, those outside the drawn span left out. */
 export function chartEvents(
   marks: ChartMark[],
   candles: ChartCandle[],
@@ -654,6 +833,7 @@ export function chartEvents(
   const events: {
     candle: ChartCandle;
     opened?: ChartMark;
+    closed?: ChartMark;
     rebalances: number;
     last?: ChartMark;
   }[] = [];
@@ -666,6 +846,7 @@ export function chartEvents(
     let event = events.find((e) => e.candle === candle);
     if (!event) events.push((event = { candle, rebalances: 0 }));
     if (mark.kind === "open") event.opened = mark;
+    else if (mark.kind === "close") event.closed = mark;
     else {
       event.rebalances++;
       event.last = mark;
@@ -673,8 +854,13 @@ export function chartEvents(
   }
   return events;
 }
+const EVENTS = {
+  open: "Abertura",
+  close: "Saída",
+  rebalance: "Rebalanceamento",
+} as const;
 const eventText = (mark: ChartMark, model: Pick<PriceChartModel, "text">) =>
-  `${mark.kind === "open" ? "Abertura" : "Rebalanceamento"} em ${dateTimeText(mark.t)}${mark.value !== undefined ? ` · ${model.text(mark.value)}` : ""}`;
+  `${EVENTS[mark.kind]} em ${dateTimeText(mark.t)}${mark.value !== undefined ? ` · ${model.text(mark.value)}` : ""}`;
 const diamond = (x: number, y: number, r = 5) =>
   `M${x} ${y - r}L${x + r} ${y}L${x} ${y + r}L${x - r} ${y}Z`;
 
@@ -691,6 +877,7 @@ export function levelTags(
     | "takeProfit"
     | "stopLoss"
     | "average"
+    | "breakEven"
     | "range"
     | "text"
   >,
@@ -724,6 +911,12 @@ export function levelTags(
       model.average,
       uiText(narrow ? "méd." : "médio"),
       "is-average",
+    ),
+    ...tag(
+      "even",
+      model.breakEven,
+      uiText(narrow ? "emp." : "empate"),
+      "is-even",
     ),
     // The price now last: drawn over the others.
     ...tag("now", model.now, "", "is-now"),
@@ -760,20 +953,48 @@ function PriceChartTag({
   );
 }
 
+/** What the pool paid its LPs over these candles and, of it, how much came
+ * while the price was in the range. */
+export function feesReadout(candles: ChartCandle[]): [string, string][] {
+  const read = candles.filter((c) => c.fees !== undefined);
+  if (!read.length) return [["Taxas da pool", "—"]];
+  const sum = (list: ChartCandle[]) =>
+    list.reduce((total, c) => total + c.fees!, 0);
+  const all = sum(read);
+  const known = read.every((c) => c.inRange !== undefined);
+  return [
+    ["Taxas da pool", compactUsd(all)],
+    ...(known && all > 0 && candles.length > 1
+      ? ([
+          [
+            "com o preço na faixa",
+            `${Math.round((sum(read.filter((c) => c.inRange)) / all) * 100)}%`,
+          ],
+        ] as [string, string][])
+      : []),
+  ];
+}
+
 /** The line over the chart: the candle under the pointer, or the whole
  * period. Always there, so nothing moves when the pointer comes and goes. */
 function PriceChartReadout({
   model,
   candle,
   event,
+  age,
+  fees = false,
 }: {
   model: PriceChartModel;
+  age?: ReactNode;
+  /** The strip shows the fees: the readout says them instead. */
+  fees?: boolean;
   candle?: ChartCandle;
   /** What happened to the position within that candle. */
-  event?: { opened?: ChartMark; rebalances: number };
+  event?: { opened?: ChartMark; closed?: ChartMark; rebalances: number };
 }) {
   const { candles, text } = model;
   const volumes = candles.flatMap((c) => c.volume ?? []);
+  const paid = feesReadout(candle ? [candle] : candles);
   const shown = candle ?? {
     open: candles[0].open,
     close: model.now ?? candles[candles.length - 1].close,
@@ -791,9 +1012,11 @@ function PriceChartReadout({
       : []),
     ["Máx.", text(shown.high)],
     ["Mín.", text(shown.low)],
-    ...(shown.volume !== undefined
-      ? ([["Volume", compactUsd(shown.volume)]] as [string, string][])
-      : []),
+    ...(fees
+      ? paid
+      : shown.volume !== undefined
+        ? ([["Volume", compactUsd(shown.volume)]] as [string, string][])
+        : []),
   ];
   return (
     <p className="price-chart-readout">
@@ -813,6 +1036,7 @@ function PriceChartReadout({
         </span>
       ))}
       {event?.opened && <b>{uiText("Abertura")}</b>}
+      {event?.closed && <b>{uiText("Saída")}</b>}
       {!!event?.rebalances && (
         <b>
           {uiText(
@@ -820,6 +1044,7 @@ function PriceChartReadout({
           )}
         </b>
       )}
+      {age}
     </p>
   );
 }
@@ -854,10 +1079,17 @@ export function profileBars(
   }));
 }
 
-const frameSeconds = (frame: CandleFrame) =>
-  ({ "5m": 300, "30m": 1800, "1h": 3600, "4h": 14400 })[frame];
+export const frameSeconds = (frame: LifeFrame) =>
+  ({
+    "5m": 300,
+    "30m": 1800,
+    "1h": 3600,
+    "4h": 14400,
+    "12h": 43200,
+    "24h": 86400,
+  })[frame];
 
-const dateTimeText = (t: number) =>
+export const dateTimeText = (t: number) =>
   new Date(t * 1000).toLocaleString(uiLocale(), {
     day: "2-digit",
     month: "2-digit",

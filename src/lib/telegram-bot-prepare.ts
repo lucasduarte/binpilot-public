@@ -7,6 +7,7 @@ import {
   autoGridWide,
   autoGridWideWarning,
   autoGridRebuildText,
+  autoGridAboveText,
   autoGridTriggerCaveat,
   autoGridTriggerLabel,
   gridName,
@@ -38,6 +39,7 @@ import { FAST_OPEN_LABEL } from "./opening-checks";
 import { worldOf } from "./portfolio-world";
 import { usdText } from "./portfolio-usd-totals";
 import { QUOTE_DECIMALS, USDC_MINT } from "./quote";
+import { openingPicture } from "./range-picture";
 import { assertUsdcWorldEnabled, usdcWorldState } from "./usdc-flag";
 import { assertUsdcOpenAmount, usdcCapsLine } from "./usdc-limits";
 import { usdcTotalAtReview } from "./auto-grid-guard";
@@ -87,6 +89,8 @@ import {
   prepareClaim,
 } from "./telegram-bot-prepare-exit";
 import { prepareRebalance, prepareReshape } from "./telegram-bot-prepare-shape";
+import { prepareMove, prepareRemove } from "./telegram-bot-prepare-part";
+import { openingContext } from "./telegram-bot-opening-context";
 import { prepareAdd } from "./telegram-bot-prepare-add";
 import { prepareFollow } from "./telegram-bot-prepare-follow";
 import { prepareTpsl } from "./telegram-bot-prepare-tpsl";
@@ -133,6 +137,8 @@ export function createBotPrepare(bot: BotContext) {
     const { settings, tolerance } = opening;
     const input: OperationInput = { ...opening.input, ...hookAck(pool) };
     await release();
+    // Asked now, collected after the plan: lines of the review only.
+    const contextRead = openingContext(bot, run.wallet, pool);
     const [{ op, reviewHash }, cap] = await Promise.all([
       bot.planOperation(
         input,
@@ -146,6 +152,7 @@ export function createBotPrepare(bot: BotContext) {
     // On the operation's id too: a review rebuilt from the operation alone
     // (the slippage retry, after the command list rolled over) keeps it.
     if (command.notRecommended) await rememberNotRecommended(op.id, d.store);
+    const context = await contextRead;
     const pair = pairName(pool);
     const bins = Number(op.details.autoGridBins);
     // The dollar world's review: the network cost stays in SOL (fees and rent
@@ -182,7 +189,7 @@ export function createBotPrepare(bot: BotContext) {
           ...(dollar
             ? ["💵 Pool em dólar (USDC): tudo em USD, nunca misturado com SOL"]
             : []),
-          `📏 ${settings.widthPercent}% abaixo${
+          `📏 ${settings.widthPercent}% abaixo${autoGridAboveText(settings)}${
             Number.isFinite(bins) && bins > 0 ? ` · ${bins} bins` : ""
           } · ${rangeText(
             {
@@ -221,6 +228,7 @@ export function createBotPrepare(bot: BotContext) {
                 ...(capsLine ? [`🧮 ${capsLine}`] : []),
               ]
             : costLines(op)),
+          ...context.lines,
           ...warnings,
           ...bot.checkLines(op),
         ],
@@ -231,8 +239,22 @@ export function createBotPrepare(bot: BotContext) {
         reviewHash,
         label: `Abrir ${name} ${pair}`,
         emoji: "🔁",
+        picture: openingPicture({
+          pool,
+          minBin: op.input.minBin ?? input.minBin!,
+          maxBin: op.input.maxBin ?? input.maxBin!,
+          activeId: Number(op.details.activeId ?? pool.activeId),
+          strategy: op.input.strategy ?? "bidask",
+          amount: dollar
+            ? usdAmountText(dollarAmount)
+            : `${command.amountSol} SOL`,
+          value: cap,
+          name,
+        }),
       },
-      ...(bot.attentionOf(op, warnings) || command.notRecommended
+      ...(bot.attentionOf(op, warnings) ||
+      command.notRecommended ||
+      context.brake
         ? { attention: true as const }
         : {}),
     };
@@ -415,6 +437,7 @@ export function createBotPrepare(bot: BotContext) {
       // with its switch off): a plain number can only be the SOL one.
       command.name === "seguir" ||
         command.name === "reshape" ||
+        command.name === "mover" ||
         ((command.name === "zapout" || command.name === "fecharvender") &&
           !usdcWorldState().sell),
     );
@@ -435,22 +458,32 @@ export function createBotPrepare(bot: BotContext) {
       return prepareClose(at, command);
     if (command.name === "rebalancear") return prepareRebalance(at, command);
     if (command.name === "fecharvender") return prepareExitSell(at);
+    if (command.name === "retirar") return prepareRemove(at, command);
+    // A ladder's part takes no follower, no TP/SL and no move of its range
+    // (split-ladder-*.ts): the typed commands too, like the panel and the
+    // taps. Its own refusal comes first: "use ♻️ Reshape" would send the
+    // owner to another one.
+    const refuseLadderPart = async () => {
+      const ladders = (await bot.d.ladders?.list(wallet)) ?? [];
+      if (
+        ladders.some(
+          (rule) =>
+            rule.state !== "ended" &&
+            rule.parts.some((part) => part.position === position.address),
+        )
+      )
+        throw new RefusalError("limit", LADDER_OWNS_POSITION);
+    };
+    if (command.name === "mover") {
+      await refuseLadderPart();
+      return prepareMove(at, command);
+    }
     if (command.name === "coletar") return prepareClaim(at, command);
     if (command.name === "reshape" && command.edgeFlip !== undefined)
       return prepareEdgeFlip(at, command);
     if (command.name === "reshape") return prepareReshape(at, command);
     if (command.name === "adicionar") return prepareAdd(at, command);
-    // A ladder's part takes no follower nor TP/SL (split-ladder-*.ts): the
-    // typed commands too, like the panel and the taps.
-    const ladders = (await bot.d.ladders?.list(wallet)) ?? [];
-    if (
-      ladders.some(
-        (rule) =>
-          rule.state !== "ended" &&
-          rule.parts.some((part) => part.position === position.address),
-      )
-    )
-      throw new RefusalError("limit", LADDER_OWNS_POSITION);
+    await refuseLadderPart();
     if (command.name === "seguir") return prepareFollow(at, command);
     return prepareTpsl(at, command);
   }
@@ -569,7 +602,10 @@ export function createBotPrepare(bot: BotContext) {
       bot.pending.delete(id);
       await bot.runApproved(entry, "x", async () => undefined, { sending });
     };
-    if (!fast) return { entry };
+    if (!fast) {
+      bot.track(bot.showPicture(entry));
+      return { entry };
+    }
     if (options.deferFast) return { entry, runFast };
     await runFast();
     return { entry };
@@ -594,6 +630,7 @@ export function createBotPrepare(bot: BotContext) {
   /** Release a review (its plan cancelled); `screen` replaces the card. */
   async function discard(entry: Pending, screen?: Screen) {
     bot.pending.delete(entry.nonce);
+    bot.dropPicture(entry);
     if (entry.kind === "operation" && !entry.keep)
       await d
         .cancel(entry.opId, entry.wallet)

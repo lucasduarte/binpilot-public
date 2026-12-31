@@ -5,7 +5,7 @@ import {
   followStartSettings,
   type FollowTriggerSettings,
 } from "./range-follow-trigger";
-import { errorText, exitRuleBase } from "./telegram-format";
+import { errorText, exitRuleBase, formatLocalTime } from "./telegram-format";
 import {
   actionsScreen,
   addScreen,
@@ -14,8 +14,11 @@ import {
   homeScreen,
   maxChipSol,
   maxChipUsd,
+  menuData,
+  moreScreen,
+  positionScreen,
   tpslScreen,
-  transportLabel,
+  type PositionSection,
   type Screen,
 } from "./telegram-menu";
 import { tpslExitFee, trailingSuggestion } from "./telegram-prefs";
@@ -50,7 +53,15 @@ import {
   commandFor,
   bounded,
 } from "./telegram-bot-lines";
+import type { SweepKeepToken } from "./wallet-sweep";
+import { ladderRef } from "./telegram-menu-ladder";
+import { moveFuel } from "./move-fuel";
 import type { BotContext } from "./telegram-bot-context";
+
+/** Less SOL than this may be running out (move-fuel.ts). */
+const LITTLE_SOL = 1;
+/** The home never waits long for a detail. */
+const HOME_FUEL_WAIT_MS = 1_500;
 
 /** Screens of the Telegram menu (telegram-bot.ts): home, ⚠️ Ações, TP/SL,
  * the follower and ➕ Adicionar, and the command an operation's button
@@ -59,75 +70,200 @@ import type { BotContext } from "./telegram-bot-context";
 export function createBotViews(bot: BotContext) {
   const { d } = bot;
   // ---- menu --------------------------------------------------------------------
-  /** Any read failure shows "—"; the home screen never fails. */
-  async function homeView(): Promise<Screen> {
+  /** `/menu` and `/pools`. A read that fails is said or left out; the home
+   * never fails, but for a 🔄 (`strict`): the positions not read, the screen
+   * of before stays. */
+  async function homeView(
+    chatId: number,
+    page: number,
+    strict = false,
+  ): Promise<Screen> {
     const wallet = d.wallet();
-    let transport: string | undefined;
-    let paused = false;
-    try {
-      const s = await d.status();
-      transport = transportLabel(s.transport, s.tip);
-      paused = !!s.automationPaused;
-    } catch (error) {
-      logSwallowed("telegram-bot:homeView#1", error);
-      transport = undefined;
-    }
-    const [price, snapshot] = await Promise.all([
-      d
-        .solPrice()
-        .catch(
-          (error) => (
-            logSwallowed("telegram-bot:homeView#2", error),
-            undefined
-          ),
-        ),
+    const [status, price, book, out, outside] = await Promise.all([
+      Promise.resolve()
+        .then(() => d.status())
+        .catch((error) => {
+          logSwallowed("telegram-bot:homeView#1", error);
+        }),
+      d.solPrice().catch((error) => {
+        logSwallowed("telegram-bot:homeView#2", error);
+      }),
       wallet
-        ? d
-            .portfolio(wallet)
-            .catch(
-              (error) => (
-                logSwallowed("telegram-bot:homeView#3", error),
-                undefined
-              ),
-            )
+        ? bot.readBook(chatId, wallet).catch((error) => {
+            if (strict) throw error;
+            logSwallowed("telegram-bot:homeView#3", error);
+          })
         : undefined,
+      wallet ? bot.outOf(wallet) : undefined,
+      // Never fails and never holds the home for long.
+      page === 0 ? bot.outsideHome(chatId) : [],
     ]);
+    // Only with little SOL: the operations are not read for a home that has
+    // nothing to say of it.
+    const fuel =
+      wallet && book?.balanceSol !== undefined && book.balanceSol < LITTLE_SOL
+        ? moveFuel(
+            book.balanceSol,
+            await bounded(d.operations(wallet), HOME_FUEL_WAIT_MS, []).catch(
+              (error) => (logSwallowed("telegram-bot:homeView#4", error), []),
+            ),
+            d.now(),
+          )
+        : undefined;
+    const names = new Map(
+      (book?.every ?? []).map((p) => [p.pool.address, p.pool.name]),
+    );
+    // The loose positions only: a ladder has its own card and its own stop.
+    // Never holds the home: late or unread, the line is not said.
+    const noStop =
+      wallet && book?.positions.length
+        ? await bounded(
+            bot.noStopOf(wallet, book.positions),
+            HOME_FUEL_WAIT_MS,
+            undefined,
+          )
+        : undefined;
     return homeScreen({
-      solPriceUsd: price,
-      wallet,
-      balanceSol: snapshot?.sol,
-      positions: snapshot?.positions,
+      page,
       vaultUnlocked: !!d.vault(),
-      transport,
-      automationPaused: paused,
+      automationPaused: !!status?.automationPaused,
+      exitsPaused: !!(status?.exitsPaused ?? status?.automationPaused),
+      ...(wallet ? {} : { noWallet: true }),
+      ...(price !== undefined ? { solPriceUsd: price } : {}),
+      ...(out ? { out } : {}),
+      ...(noStop ? { noStop } : {}),
+      ...(outside.length ? { outside } : {}),
+      ...(book
+        ? {
+            positions: book.positions,
+            refs: book.refs,
+            totalsOf: book.every,
+            balanceSol: book.balanceSol,
+            ...(fuel ? { fuel } : {}),
+            ...(book.readAt !== undefined
+              ? { time: formatLocalTime(book.readAt) }
+              : {}),
+            ladders: book.running.map((rule) => ({
+              text: `🪜 ${names.get(rule.pool) ?? rule.pool.slice(0, 6)} · escada ${rule.parts.filter((p) => p.state === "open").length}/${rule.parts.length}${rule.state === "paused" ? " ⏸" : ""}`,
+              data: menuData.ladder(ladderRef(rule), 0),
+              parts: book.every.filter((position) =>
+                rule.parts.some((part) => part.position === position.address),
+              ),
+            })),
+          }
+        : {}),
     });
   }
+  /** "☰ Mais". */
+  async function moreView(): Promise<Screen> {
+    const wallet = d.wallet();
+    const status = await Promise.resolve()
+      .then(() => d.status())
+      .catch(
+        (error) => (logSwallowed("telegram-bot:moreView", error), undefined),
+      );
+    return moreScreen({
+      paused: !!status?.automationPaused,
+      exitsPaused: !!(status?.exitsPaused ?? status?.automationPaused),
+      performance: !!d.performance,
+      ...(wallet && (await bot.fastOpenOn(wallet)) ? { fast: true } : {}),
+    });
+  }
+  /** "⚠️ Ações em todas". */
   async function actionsView(): Promise<Screen> {
     const wallet = d.wallet();
-    const [positions, status] = await Promise.all([
-      wallet
-        ? bot
-            .readPositions(wallet)
-            .catch(
-              (error) => (
-                logSwallowed("telegram-bot:actionsView#1", error),
-                undefined
-              ),
-            )
-        : undefined,
-      Promise.resolve(d.status()).catch(
-        (error) => (
-          logSwallowed("telegram-bot:actionsView#2", error),
-          undefined
-        ),
-      ),
-    ]);
+    const positions = wallet
+      ? await bot
+          .readPositions(wallet)
+          .catch(
+            (error) => (
+              logSwallowed("telegram-bot:actionsView", error),
+              undefined
+            ),
+          )
+      : undefined;
     return actionsScreen({
       positions,
-      paused: !!status?.automationPaused,
       ...(wallet && (await bot.fastOpenOn(wallet)) ? { fast: true } : {}),
       ...(usdcWorldState().sell ? { dollarSell: true } : {}),
     });
+  }
+  /** A position's card, or one of its sections: the same reads and the same
+   * switches wherever it is drawn from (a tap on it, or a switch redrawn).
+   * `keep`: the list just saved, when the tap changed it. */
+  async function positionView(
+    chatId: number,
+    located: Located,
+    ref: string,
+    options: {
+      section?: PositionSection;
+      keep?: readonly SweepKeepToken[];
+    } = {},
+  ): Promise<Screen> {
+    const { wallet, position } = located;
+    const [rules, blocking, marketCapUsd, keep, fast, out] = await Promise.all([
+      bot.rulesFor(wallet),
+      bot.blockingOf(wallet, position.address),
+      bot.capOf(position.pool),
+      // null: unreadable, said so on the card (never "nenhum").
+      options.keep ??
+        bot
+          .keepOf(wallet)
+          .catch(
+            (error) => (logSwallowed("telegram-bot:positionView", error), null),
+          ),
+      bot.fastOpenOn(wallet),
+      bot.outOf(wallet),
+    ]);
+    const since = out.get(position.address);
+    const readAt = bot.readAtOf(position);
+    return positionScreen({
+      position,
+      ...(readAt !== undefined ? { time: formatLocalTime(readAt) } : {}),
+      rules,
+      ref,
+      marketCapUsd,
+      keep,
+      feesAbove: !!d.feesAbove,
+      feesInRange: !!d.feesInRange,
+      rebalanceNow: !!d.followers.rebalanceNow,
+      exitSell: !!d.followers.exitSell,
+      gridActivation: !!d.followers.gridActivation,
+      nextFloor: !!d.floors,
+      ...(located.around ? { around: located.around } : {}),
+      ...(since ? { out: since } : {}),
+      now: d.now(),
+      ...(usdcWorldState().sell ? { dollarSell: true } : {}),
+      ...(fast ? { fast } : {}),
+      ...(options.section ? { section: options.section } : {}),
+      ...(blocking
+        ? { blocking: await bot.commandRef(chatId, blocking.id) }
+        : {}),
+    });
+  }
+  /** Chats whose 90 days are being read: a second tap adds nothing. */
+  const reading = new Set<number>();
+  const performanceReading = (chatId: number) => reading.has(chatId);
+  /** "/desempenho" and "📅 Desempenho": in a new message, since reading the
+   * history of 90 days takes tens of seconds with many pools. */
+  async function sendPerformance(chatId: number) {
+    const wallet = d.wallet();
+    if (!wallet || !d.performance)
+      return void (await bot.send(
+        chatId,
+        "Sem carteira para ler o histórico. Abra o cofre no painel.",
+      ));
+    if (reading.has(chatId))
+      return void (await bot.send(chatId, "Ainda lendo o histórico."));
+    reading.add(chatId);
+    try {
+      await bot.send(chatId, "📊 Lendo o histórico de 90 dias na Meteora…");
+      await bot.send(chatId, await d.performance(wallet));
+    } catch (error) {
+      await bot.send(chatId, `❌ ${bot.failure(error)}`);
+    } finally {
+      reading.delete(chatId);
+    }
   }
   /** The TP/SL screen; chip taps reuse the stored state (no reads). */
   async function tpslView(
@@ -197,12 +333,21 @@ export function createBotViews(bot: BotContext) {
           : {}),
         realizablePnl,
         trailing,
+        // Stated like the trailing: what the rule has, or off.
+        outOfRange: config?.outOfRange
+          ? {
+              minutes: config.outOfRange.minutes,
+              downsideOnly: !!config.outOfRange.downsideOnly,
+            }
+          : null,
+        maxAgeHours: config?.maxAgeHours ?? null,
       },
       trailingMemo: trailing ?? trailingSuggestion(prefs),
       exitCost,
       // What a save gives each exit: the rule's own, or the Ajustes
       // setting for a new rule.
       priorityFeeLamports: base?.priorityFeeLamports ?? tpslExitFee(prefs),
+      readAt: bot.readAtOf(located.position) ?? d.now(),
       expiresAt: d.now() + TELEGRAM_MENU_TTL_MS,
     };
     bot.tpStates.set(chatId, state);
@@ -311,7 +456,10 @@ export function createBotViews(bot: BotContext) {
     // Once open the options stay open: rows that went away with the last of
     // them would put "🗑 Desligar" or "✅ Salvar" under the thumb.
     state.more ||=
-      !!state.selection.realizablePnl || !!state.selection.trailing;
+      !!state.selection.realizablePnl ||
+      !!state.selection.trailing ||
+      !!state.selection.outOfRange ||
+      typeof state.selection.maxAgeHours === "number";
     return tpslScreen({
       position: state.position,
       rule: state.rule,
@@ -321,6 +469,7 @@ export function createBotViews(bot: BotContext) {
       confirmBelowCost: state.confirmBelowCost,
       priorityFeeLamports: state.priorityFeeLamports,
       more: state.more,
+      readAt: state.readAt,
       now: d.now(),
     });
   };
@@ -466,7 +615,11 @@ export function createBotViews(bot: BotContext) {
   }
   return {
     homeView,
+    performanceReading,
+    moreView,
     actionsView,
+    positionView,
+    sendPerformance,
     tpslView,
     followView,
     tpStateFor,

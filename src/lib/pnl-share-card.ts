@@ -3,6 +3,8 @@ import { weights } from "./math";
 import { positionMetrics } from "./position-monitor";
 import { formatNumber } from "./display-format";
 import { isMintPrefixSymbol } from "./tokens";
+import { closedResultPnl, resultPnl } from "./position-unit";
+import type { PositionStory } from "./position-story";
 
 export interface PnlShareModel {
   state: "open" | "closed" | "mixed";
@@ -20,6 +22,9 @@ export interface PnlShareModel {
     /** A calendar day's or week's closes ("10/10", "05/10–11/10"): the
      * card says the period instead of the opening day. */
     period?: string;
+    /** A period's closes by their sign: what the winning ones made and what
+     * the losing ones took (≤ 0). Their sum is the PnL. */
+    gross?: Partial<Record<"usd" | "sol", { profit: number; loss: number }>>;
   };
   observedAt?: string;
   pnlStatus?: "ready" | "partial" | "unavailable";
@@ -55,6 +60,9 @@ export interface PnlShareModel {
   distribution: { minBin: number; maxBin: number; weight: number }[];
   distributionSource: "snapshot" | "planned" | "unavailable";
   position?: string;
+  /** A closed position's life, for the card's price chart: the candles are
+   * read only when the owner asks for it. */
+  story?: PositionStory;
 }
 const finite = (n: unknown): number | undefined =>
   typeof n === "number" && Number.isFinite(n) ? n : undefined;
@@ -67,7 +75,10 @@ const date = (n: unknown) =>
     ? Date.parse(n)
     : undefined;
 
-export function walletClosedShareModel(p: WalletClosedPosition): PnlShareModel {
+export function walletClosedShareModel(
+  closedPosition: WalletClosedPosition,
+): PnlShareModel {
+  const p = { ...closedPosition, pnl: closedResultPnl(closedPosition.pnl) };
   const opened = date(p.pnl.openedAt),
     closed = date(p.pnl.closedAt);
   return {
@@ -203,8 +214,8 @@ export function pnlShareModel(
   const lower = positive(data.minPrice),
     upper = positive(data.maxPrice);
   const pnl =
-    op.input.action === "close" && op.status === "completed"
-      ? op.closedPnl
+    op.input.action === "close" && op.status === "completed" && op.closedPnl
+      ? closedResultPnl(op.closedPnl)
       : undefined;
   return {
     state: "closed",
@@ -244,15 +255,16 @@ export function pnlShareModel(
   };
 }
 
-// Reuse the dashboard's valuation and historical currency bases. An open
-// position is a snapshot of current PnL, never a synthetic closing operation.
+// Reuse the dashboard's valuation and each currency's own result (resultPnl).
+// An open position is a snapshot of current PnL, never a synthetic closing
+// operation.
 export function openPnlShareModel(
   p: Position,
   observedAt: string,
 ): PnlShareModel {
   const observed = date(observedAt),
     opened = date(p.openedAt);
-  const pnl = p.pnl?.status !== "unavailable" ? p.pnl : undefined;
+  const pnl = p.pnl?.status !== "unavailable" ? resultPnl(p) : undefined;
   const bins =
     Number.isSafeInteger(p.minBin) &&
     Number.isSafeInteger(p.maxBin) &&

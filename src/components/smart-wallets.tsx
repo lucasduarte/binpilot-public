@@ -16,7 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "@/lib/terminal-api";
 import { cardPrice, cardSol } from "@/lib/card-format";
-import { compactUsd, formatNumber } from "@/lib/display-format";
+import { compactUsd, signedPercentText } from "@/lib/display-format";
 import { binPrice } from "@/lib/math";
 import {
   marketCapToken,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/market-cap-scale";
 import { pricedInDollars } from "@/lib/token-side";
 import { strategyLabels } from "@/lib/strategies";
+import { pollRead } from "@/lib/data-age";
 import {
   SMART_WALLET_LIMIT,
   withSmartRangeMarketCaps,
@@ -42,6 +43,8 @@ import { GmgnLink } from "./gmgn-link";
 import { useNarrowScreen } from "./use-narrow-screen";
 import { WalletForm, walletSaveBody } from "./wallet-form";
 import { createPoll, usePoll, type Poll } from "./shared-poll";
+import { BusyButton } from "./busy-button";
+import { DataAge, useAgeKind } from "./data-age";
 import { TokenPair } from "./token-avatar";
 import {
   addClocks,
@@ -66,6 +69,9 @@ export const createSmartWalletsPoll = (): Poll<SmartWalletsView> =>
     (signal) => api<SmartWalletsView>("smart-wallets", undefined, signal),
     15000,
   );
+
+/** Four reads without an answer: what is shown says since when. */
+const SMART_STALE_MS = 60_000;
 
 /** What "Copiar" opens the wizard with. */
 export interface SmartCopyTarget {
@@ -95,9 +101,7 @@ const READING = "lendo…";
 /** Hidden mode hides the amounts, as in Carteiras; percentages stay. */
 const veil = (hidden: boolean, text: string) => (hidden ? "••••••" : text);
 const percent = (value?: number) =>
-  value === undefined
-    ? ""
-    : `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatNumber(Math.abs(value), { maximumFractionDigits: 1 })}%`;
+  value === undefined ? "" : signedPercentText(value, 1);
 const tone = (value?: number) =>
   !value ? "" : value < 0 ? "negative" : "positive";
 
@@ -181,7 +185,7 @@ function EventRow({
   event: SmartWalletEvent;
   now: number;
   hidden: boolean;
-  onCopy: (target: SmartCopyTarget) => void;
+  onCopy: (target: SmartCopyTarget) => unknown;
 }) {
   const opened = event.kind === "opened";
   const historicalCap =
@@ -257,10 +261,10 @@ function EventRow({
         {facts.length > 0 && <div className="smart-facts">{facts}</div>}
       </div>
       {opened && (
-        <button
-          type="button"
+        <BusyButton
           className="button small"
-          onClick={() =>
+          busyText="Lendo a pool…"
+          onPress={() =>
             onCopy({
               pool: event.pool,
               label: event.label,
@@ -271,7 +275,7 @@ function EventRow({
           }
         >
           <Copy size={14} aria-hidden="true" /> {uiText("Copiar")}
-        </button>
+        </BusyButton>
       )}
     </li>
   );
@@ -288,7 +292,7 @@ function HolderRow({
   group: SmartPoolGroup;
   capUsd?: number;
   hidden: boolean;
-  onCopy: (target: SmartCopyTarget) => void;
+  onCopy: (target: SmartCopyTarget) => unknown;
 }) {
   const detail = holder.details[0];
   const range = detail
@@ -339,8 +343,7 @@ function HolderRow({
         <span aria-hidden="true" />
         {holder.outOfRange ? uiText("Fora da faixa") : uiText("Na faixa")}
       </span>
-      <button
-        type="button"
+      <BusyButton
         className="button small"
         disabled={!detail}
         title={
@@ -348,7 +351,8 @@ function HolderRow({
             ? undefined
             : uiText("A faixa desta posição ainda está sendo lida.")
         }
-        onClick={() =>
+        busyText="Lendo a pool…"
+        onPress={() =>
           detail &&
           onCopy({
             pool: detail.pool,
@@ -360,7 +364,7 @@ function HolderRow({
         }
       >
         <Copy size={14} aria-hidden="true" /> {uiText("Copiar")}
-      </button>
+      </BusyButton>
     </li>
   );
 }
@@ -373,8 +377,8 @@ function PoolGroup({
 }: {
   group: SmartPoolGroup;
   hidden: boolean;
-  onCopy: (target: SmartCopyTarget) => void;
-  onOpenPool: (pool: SmartPool) => void;
+  onCopy: (target: SmartCopyTarget) => unknown;
+  onOpenPool: (pool: SmartPool) => unknown;
 }) {
   const scale = poolValueScale(group.pool, "mc");
   const capUsd = useTokenMarketCap(
@@ -410,14 +414,14 @@ function PoolGroup({
             </span>
           )}
           <span>{uiText(veil(hidden, cardSol(group.valueSol)))}</span>
-          <button
-            type="button"
+          <BusyButton
             className="button small"
             title={uiText("Abrir uma posição sua nesta pool")}
-            onClick={() => onOpenPool(group.pool)}
+            busyText="Lendo a pool…"
+            onPress={() => onOpenPool(group.pool)}
           >
             <Plus size={14} aria-hidden="true" /> {uiText("Abrir posição")}
-          </button>
+          </BusyButton>
         </div>
       </header>
       <ul className="smart-holders">
@@ -458,10 +462,13 @@ export function SmartWallets({
   poll: Poll<SmartWalletsView>;
   hidden: boolean;
   notify: (text: string) => void;
-  onCopy: (target: SmartCopyTarget) => void;
-  onOpenPool: (pool: SmartPool) => void;
+  onCopy: (target: SmartCopyTarget) => unknown;
+  onOpenPool: (pool: SmartPool) => unknown;
 }) {
-  const { data, error, loading } = usePoll(poll);
+  const state = usePoll(poll);
+  const { data, error, loading } = state;
+  const read = pollRead(state);
+  const age = useAgeKind(read, SMART_STALE_MS);
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
   const [saving, setSaving] = useState(false);
@@ -703,7 +710,11 @@ export function SmartWallets({
       ) : (
         <p className="smart-empty">
           {uiText(
-            "Nenhuma abertura ou fechamento desde que as carteiras foram adicionadas. O que já estava aberto aparece em Posições abertas.",
+            !data
+              ? error
+                ? "Não consegui ler as carteiras agora."
+                : "Lendo as carteiras…"
+              : "Nenhuma abertura ou fechamento desde que as carteiras foram adicionadas. O que já estava aberto aparece em Posições abertas.",
           )}
         </p>
       )}
@@ -737,7 +748,13 @@ export function SmartWallets({
         ))
       ) : (
         <p className="smart-empty panel">
-          {uiText("Nenhuma posição aberta nas smart wallets.")}
+          {uiText(
+            !data
+              ? error
+                ? "Não consegui ler as posições das smart wallets agora."
+                : "Lendo as posições…"
+              : "Nenhuma posição aberta nas smart wallets.",
+          )}
         </p>
       )}
     </section>
@@ -745,6 +762,9 @@ export function SmartWallets({
   return (
     <section className="smart-wallets" aria-label={uiText("Smart wallets")}>
       {!poolsFirst && walletsPanel}
+      {age === "stuck" && (
+        <DataAge read={read} staleMs={SMART_STALE_MS} every="15 s" />
+      )}
       <div key="columns" className="smart-columns">
         {poolsFirst ? [pools, feed] : [feed, pools]}
       </div>
@@ -819,7 +839,7 @@ export function SmartWalletToasts({
 }: {
   poll: Poll<SmartWalletsView>;
   hidden: boolean;
-  onCopy: (target: SmartCopyTarget) => void;
+  onCopy: (target: SmartCopyTarget) => unknown;
   onOpenTab: () => void;
 }) {
   const { data } = usePoll(poll);
@@ -918,22 +938,22 @@ export function SmartWalletToasts({
               : ""}
           </button>
           {event.kind === "opened" && (
-            <button
-              type="button"
+            <BusyButton
               className="button small"
-              onClick={() => {
-                dismiss(event.id);
-                onCopy({
+              busyText="Lendo a pool…"
+              onPress={async () => {
+                await onCopy({
                   pool: event.pool,
                   label: event.label,
                   minBin: event.minBin,
                   maxBin: event.maxBin,
                   strategy: event.strategy,
                 });
+                dismiss(event.id);
               }}
             >
               <Copy size={14} aria-hidden="true" /> {uiText("Copiar")}
-            </button>
+            </BusyButton>
           )}
           <button
             type="button"

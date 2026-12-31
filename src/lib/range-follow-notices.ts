@@ -64,6 +64,16 @@ import { followWaitingText, isFollowWaitingText } from "./range-follow-trigger";
 import type { Operation, OperationInput, RangeFollowRule } from "./types";
 import type { FollowRead, Job } from "./range-follow-state";
 
+/** How Telegram says it (notify.ts): the short line, what is always in sight
+ * under it, the folded part, the movement it is a step of, and no sound for
+ * what the bot goes on to do by itself. */
+type FollowTelegram = Pick<
+  NotificationEvent,
+  "headline" | "brief" | "fold" | "rangeNow" | "move" | "quiet"
+>;
+/** A failure the follower goes on from by itself: a step of the movement,
+ * over its message and without sound. */
+export const RETRIES_ALONE = { move: "step", quiet: true } as const;
 export function followEvent(
   rule: RangeFollowRule,
   type: "follow-moved" | "follow-failed" | "range-enter",
@@ -75,12 +85,13 @@ export function followEvent(
   options: {
     level?: "info" | "warning" | "error";
     subject?: string;
-    /** The short Telegram line (notify.ts `headline`). */
-    headline?: NotificationEvent["headline"];
-  } = {},
+  } & FollowTelegram = {},
 ): NotificationEvent {
+  const { level: _level, subject: _subject, ...telegram } = options;
+  void _level;
+  void _subject;
   return {
-    ...(options.headline ? { headline: options.headline } : {}),
+    ...telegram,
     type,
     wallet: rule.wallet,
     pool: rule.pool,
@@ -131,6 +142,52 @@ export function gridRebalanceHeadline(
     ? completedHeadline(move)
     : rebalancedHeadline(move, how.manual);
 }
+/** The same on Telegram: what the cycle made (and the fees collected) is the
+ * line under it, before the range now. */
+export function gridRebuildTelegram(
+  rule: RangeFollowRule,
+  gain?: string,
+  soldNothing = false,
+  fees?: string,
+): Pick<FollowTelegram, "headline" | "brief"> {
+  const made = cycleGainText(rule, gain);
+  const line = [
+    soldNothing ? "nada vendido" : made ? `ciclo ${made}` : "",
+    fees ?? "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return {
+    headline: { emoji: "🔝", text: "faixa refeita acima do topo" },
+    ...(line ? { brief: [line[0].toUpperCase() + line.slice(1)] } : {}),
+  };
+}
+const cycleGainText = (rule: RangeFollowRule, gain?: string) => {
+  const quote = ruleQuote(rule);
+  return gain === undefined
+    ? undefined
+    : ptSignedAmount(
+        new Decimal(gain)
+          .div(new Decimal(10).pow(QUOTE_DECIMALS[quote]))
+          .toNumber(),
+        quote,
+      );
+};
+/** The range the chain read says, as a notice's `rangeNow`. Bins and tokens
+ * are both the rule's view (grid-mirror.ts), where the token is X: its price
+ * and its market cap read the same as in the real pool. */
+export const noticeRange = (
+  chain: Pick<FollowRead, "tokenX" | "tokenY" | "snapshot">,
+): NonNullable<FollowTelegram["rangeNow"]> => ({
+  minBin: chain.snapshot.minBin,
+  maxBin: chain.snapshot.maxBin,
+  activeId: chain.snapshot.activeId,
+  pool: {
+    binStep: chain.snapshot.binStep,
+    x: { ...chain.tokenX, symbol: "" },
+    y: { ...chain.tokenY, symbol: "" },
+  },
+});
 /** Above the top: everything sold and the range rebuilt at the price, with
  * what the closed cycle made (atomic units of the quote), when known. */
 export function gridRebuildHeadline(
@@ -138,16 +195,7 @@ export function gridRebuildHeadline(
   gain?: string,
   soldNothing = false,
 ) {
-  const quote = ruleQuote(rule);
-  const made =
-    gain !== undefined
-      ? ptSignedAmount(
-          new Decimal(gain)
-            .div(new Decimal(10).pow(QUOTE_DECIMALS[quote]))
-            .toNumber(),
-          quote,
-        )
-      : undefined;
+  const made = cycleGainText(rule, gain);
   return {
     emoji: "🔝",
     text: `: refez a faixa acima do topo${soldNothing ? " (nada vendido)" : made ? ` · ciclo ${made}` : ""}`,
@@ -613,6 +661,38 @@ export const blocksWords = (episode: AutoGridEpisode) => {
  * plan of it had). */
 export const episodeBlocks = (episode: AutoGridEpisode) =>
   Math.max(episode.blocks ?? 0, episodeProgress(episode).total);
+/** "1 de 2 blocos prontos", of the whole movement: a new plan holds only the
+ * blocks still to do, and its own count would start again from zero. */
+export function episodeReadyText(episode: AutoGridEpisode) {
+  const total = episodeBlocks(episode);
+  const { done, total: planned } = episodeProgress(episode);
+  const ready = Math.max(0, total - (planned - done));
+  return `${ready} de ${countOf(total, "bloco pronto", "blocos prontos")}`;
+}
+/** The movement in blocks under way, in the one message it has on Telegram:
+ * "⏳ PAIR · refazendo a faixa / 1 de 2 blocos prontos". */
+export const episodeTelegram = (
+  episode: AutoGridEpisode,
+  /** What else is said on that line ("um não entrou, repito"). */
+  also?: string,
+) =>
+  ({
+    headline: {
+      emoji: "⏳",
+      text: episode.kind === "rebuild" ? "refazendo a faixa" : "rebalanceando",
+    },
+    brief: [`${episodeReadyText(episode)}${also ? ` · ${also}` : ""}`],
+    move: "step",
+  }) satisfies FollowTelegram;
+/** How it went, for the folded part of its end: the blocks, how many
+ * transactions they took when some had to be sent again, and the wallet. */
+export function episodeEndedLine(episode: AutoGridEpisode, left?: string) {
+  const total = episodeBlocks(episode);
+  return [
+    `${countOf(total, "bloco", "blocos")}${episode.sends > total ? ` em ${countOf(episode.sends, "envio", "envios")}, porque o preço andou` : ""}.`,
+    left ?? "Nada ficou na carteira.",
+  ];
+}
 /** The rule's message while an episode runs. */
 export const episodeMessage = (
   rule: RangeFollowRule,
@@ -680,6 +760,11 @@ export function rebalanceNowEndText(
     outcome.startsWith("rebalance-now")
   )
     return String(trace.reason ?? rule?.message ?? "Nada foi enviado.");
+  if (outcome === "episode-fee-token") return String(trace.reason);
+  if (outcome === "episode-already-shaped")
+    return `A posição já está no formato do ${gridName(rule?.grid)} neste preço: não há o que rebalancear. Nada foi enviado.`;
+  if (rule?.grid?.episode)
+    return `O rebalanceamento em blocos começou, mas o primeiro bloco ainda não saiu. O ${gridName(rule.grid)} continua sozinho: acompanhe pelo card da posição.`;
   if (["cooldown", "failure-backoff", "price-retry-wait"].includes(outcome))
     return (
       (rule && rebalanceNowHoldRefusal(rule, Date.now())) ??

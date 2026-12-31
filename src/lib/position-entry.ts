@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { currentLanguage } from "./i18n";
 import { z } from "zod";
 import { positionMetrics } from "./position-monitor";
 import { solPriceOf } from "./position-capital";
@@ -67,7 +68,8 @@ const mismatch = (chosen: EntryCurrency) =>
 /** An amount as the owner types it, pt-BR only: "2.000" and "1.500" are
  * thousands (a dot followed by groups of exactly 3 digits), "2.000,50" is
  * 2000.5, "2,5" is 2.5, "12.5" is 12.5; "2,000.50", as the app writes it,
- * is 2000.5 too (no other reading). A comma before exactly 3 digits
+ * is 2000.5 too (no other reading). In English "2.000" may be 2: refused as
+ * well. A comma before exactly 3 digits
  * ("2,000", "1,234,567") is the US way, which reads as a decimal here:
  * refused, never guessed. A currency other than US$/USD/SOL (R$, €, …) is
  * refused, never saved as US$; one that differs from `currency` too. */
@@ -114,6 +116,8 @@ export function readEntryAmount(
       return { error: ENTRY_AMBIGUOUS };
     plain = `${integer.split(".").join("")}.${fraction}`;
   } else if (dots) {
+    if (dots === 1 && grouped(text, ".") && currentLanguage() === "en")
+      return { error: ENTRY_AMBIGUOUS };
     if (grouped(text, ".")) plain = text.split(".").join("");
     else if (dots === 1) plain = text;
     else return { error: ENTRY_INVALID };

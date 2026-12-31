@@ -5,6 +5,9 @@ import { positionCapital } from "@/lib/position-capital";
 import type { Position } from "@/lib/types";
 import { capitalAmount, capitalParts } from "./position-capital-view";
 import { positionWorld } from "./usdc-ui";
+import { DataAge, useAgeKind } from "./data-age";
+import { isAged, type ReadState } from "@/lib/data-age";
+import { PORTFOLIO_STALE_MS } from "@/lib/portfolio-sync";
 import { countedPosition, countedUnit } from "@/lib/position-unit";
 
 /** "Valor agora" at the top of Retirar and Encerrar: the very figure of the
@@ -14,13 +17,18 @@ import { countedPosition, countedUnit } from "@/lib/position-unit";
  * withdrawals): said, so the figure is never read as what this exit
  * returns. Display only. */
 export function ExitValueNow({
-  position: read,
+  position: shown,
+  read,
   veil,
 }: {
+  /** The position as of the last read, not as it was when the dialog opened. */
   position: Position;
+  /** That read: said only once it is old (lib/data-age.ts). */
+  read?: ReadState;
   veil: (value: string) => string;
 }) {
-  const position = countedPosition(read);
+  const aged = isAged(useAgeKind(read ?? {}, PORTFOLIO_STALE_MS));
+  const position = countedPosition(shown);
   const dollar = positionWorld(position) === "USDC";
   const currency = countedUnit(position);
   const capital = positionCapital(position, currency);
@@ -38,9 +46,14 @@ export function ExitValueNow({
     (capital.claimed ?? 0) > 0 ||
     parts.some((part) => part.key === "other" && (capital.other ?? 0) > 0);
   return (
-    <p className="exit-value-now" aria-label={uiText("Valor agora")}>
+    <p
+      className="exit-value-now"
+      aria-label={uiText("Valor agora")}
+      data-aged={aged ? "" : undefined}
+    >
       <small>{uiText("Valor agora")}</small>
-      <strong>{uiText(veil(total))}</strong>
+      <strong className="fades">{uiText(veil(total))}</strong>
+      {aged && <DataAge read={read!} staleMs={PORTFOLIO_STALE_MS} />}
       {inPosition.length > 0 && (
         <small>
           {uiText(

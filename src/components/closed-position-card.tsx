@@ -14,6 +14,7 @@ import { useCardCurrency } from "./card-currency";
 import { QuoteChip } from "./quote-chip";
 import { cardAmount, cardNumber, type CardCurrency } from "@/lib/card-format";
 import { SOL, isMintPrefixSymbol } from "@/lib/tokens";
+import { closedResultPnl } from "@/lib/position-unit";
 import { fmtQuoteAmount } from "@/lib/quote";
 import { quoteSigned } from "./usdc-ui";
 import type { ClosedPositionPnl, Pool } from "@/lib/types";
@@ -118,7 +119,7 @@ export function ClosedPositionCard({
   tokens,
   fallbackName,
   position,
-  pnl,
+  pnl: recorded,
   bins,
   hidden,
   titleMode = "pair",
@@ -133,6 +134,9 @@ export function ClosedPositionCard({
   children,
 }: ClosedPositionCardProps) {
   const [chosenCurrency] = useCardCurrency();
+  const pnl = recorded && closedResultPnl(recorded);
+  // A closed dollar-world record (TOKEN-USDC pool) is in US$ alone: the SOL
+  // choice never converts it and there is no SOL side to show.
   const dollar = pnl?.quote === "USDC";
   const currency: CardCurrency = dollar ? "usd" : chosenCurrency;
   const display = useDisplayPool({

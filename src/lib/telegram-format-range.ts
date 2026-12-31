@@ -1,7 +1,9 @@
-import { usdPrice } from "./card-format";
+import { cardAmount, usdPrice } from "./card-format";
+import { breakEven, positionOutcome } from "./position-outcome";
+import { signedPercent } from "./range-level";
 import Decimal from "decimal.js";
 import { binPrice } from "./math";
-import { compactUsd, formatNumber } from "./display-format";
+import { compactUsd } from "./display-format";
 import {
   marketCapEdges,
   marketCapScale,
@@ -19,6 +21,7 @@ import { rangeGluedBelowPrice } from "./range-follow-policy";
 import { pricedInDollars, tokenIsInverted, tokenPrice } from "./token-side";
 import type { Pool, Position } from "./types";
 import { formatPrice } from "./telegram-format-basics";
+import { rangeExitMoves, rangeReturnShort, rangeReturnText } from "./range-out";
 
 /** Where the active bin sits in the range: ▕───●────▏, ◀▕────▏ (below),
  * ▕────▏▶ (above). Linear in bins = logarithmic in price, like the chart. */
@@ -110,47 +113,6 @@ export function rangeGapAbove(
     glued: solOnly && rangeGluedBelowPrice(position),
   };
 }
-/** "≈1.23%": two decimals under 10, one under 100, none above. A value
- * below 100 is never printed as 100 (99.95 and up read "≈99.9%"). */
-const gapPercent = (percent: number) => {
-  const text = formatNumber(percent, {
-    maximumFractionDigits: percent < 10 ? 2 : percent < 100 ? 1 : 0,
-  });
-  return `≈${percent < 100 && text === "100" ? "99.9" : text}%`;
-};
-const binsText = (bins: number) => `${bins} ${bins === 1 ? "bin" : "bins"}`;
-/** Where the price is in the range, one line that EVERY card has (a line
- * that came and went as the price crossed the range's top moved the
- * buttons under it):
- *   "🟢 Topo a 8 bins · base a 12 bins"        in the range
- *   "🟡 Entra na faixa se cair 1 bin (≈1.23%)" glued to the price
- *   "🔴 12 bins acima · entra se cair ≈13.8%"  above it
- *   "🔴 12 bins abaixo · entra se subir ≈16.1%" below it
- * The percent is how much the price has to move to be back in the range,
- * from the bin step. `inverted` as rangeStatus: the words follow an inverted
- * pool's token (its top is the range's lowest bin). */
-export function rangeDetailLine(
-  position: Parameters<typeof rangeGapAbove>[0],
-  inverted = false,
-) {
-  // Mirrored for an inverted pool, like its bar (rangeLine).
-  const [min, max, active] = inverted
-    ? [-position.maxBin, -position.minBin, -position.activeId]
-    : [position.minBin, position.maxBin, position.activeId];
-  if (active >= min && active <= max)
-    return `🟢 Topo a ${binsText(max - active)} · base a ${binsText(active - min)}`;
-  const above = active > max;
-  const bins = above ? active - max : min - active;
-  const step = 1 + position.pool.binStep / 10_000;
-  const percent = above ? (1 - step ** -bins) * 100 : (step ** bins - 1) * 100;
-  const move =
-    position.pool.binStep > 0 && Number.isFinite(percent)
-      ? gapPercent(percent)
-      : "";
-  if (!inverted && rangeGapAbove(position)?.glued)
-    return `🟡 Entra na faixa se cair 1 bin${move ? ` (${move})` : ""}`;
-  return `🔴 ${binsText(bins)} ${above ? "acima" : "abaixo"} · entra se ${above ? "cair" : "subir"}${move ? ` ${move}` : ""}`;
-}
 /** The symbol of the compact list: 🟢 in the range, 🟡 glued to the price
  * (rangeGapAbove), 🔴 out of it. */
 export const rangeDot = (position: Position) =>
@@ -159,15 +121,74 @@ export const rangeDot = (position: Position) =>
     : rangeGapAbove(position)?.glued
       ? "🟡"
       : "🔴";
-/** `inverted`: an inverted pool (SOL is X, token-side.ts), where the pool
- * price below the range is the token's price (and market cap) above it. */
-export const rangeStatus = (position: Position, inverted = false) => {
+/** Where the price is, for the card's title: "🟢 na faixa", "🟡 colada no
+ * preço", "🔴 abaixo da faixa há 2 dias". Above or below in the token's price
+ * (an inverted pool is mirrored, token-side.ts), whatever the pool's own.
+ * `out`: how long it has been out ("há 2 dias"), when known. */
+export const rangeStatus = (position: Position, out = "") => {
   const side = rangeSide(position);
   if (side === "in") return "🟢 na faixa";
   if (rangeGapAbove(position)?.glued) return "🟡 colada no preço";
-  return `🔴 fora · ${(side === "above") !== inverted ? "acima" : "abaixo"}`;
+  return `🔴 ${tokenRangeSide(position)} da faixa${out ? ` ${out}` : ""}`;
 };
-/** Prices at the range edges (bins stay internal). */
+/** "acima" / "abaixo" of the range, in the token's price. */
+export const tokenRangeSide = (
+  position: Parameters<typeof rangeSide>[0] & { pool: Pick<Pool, "x" | "y"> },
+) =>
+  (rangeSide(position) === "above") !== tokenIsInverted(position.pool)
+    ? "acima"
+    : "abaixo";
+/** "Agora $41.8M · sai com −2.9% ou +6.7%" in the range, "Agora $18.70M ·
+ * rende se subir 3.3%" out of it: the token's market cap now (its price in
+ * US$ or in the pool's quote without one) and what the price has to do.
+ * `alone`: only the price (the move has its own line, rangeMoveLine). One
+ * line on every card, so the price crossing an edge moves no button. */
+export function nowForms(
+  position: Position,
+  value?: TokenValue,
+  alone = false,
+): string[][] {
+  const usd = tokenValueUsd(value);
+  const poolPrice =
+    tokenPrice(position.pool, position.pool.price) ?? position.pool.price;
+  const now = positiveNumber(usd)
+    ? valueScaleText(usd, tokenValueScale(value))
+    : pricedInDollars(position.pool)
+      ? usdPrice(poolPrice)
+      : formatPrice(poolPrice);
+  const move = alone ? undefined : rangeMoveForms(position);
+  return [[`Agora ${now}`], ...(move ? [move] : [])];
+}
+function rangeMoveForms(position: Position): string[] | undefined {
+  const moves = rangeExitMoves(position);
+  if (moves)
+    return [
+      `sai com ${moves.down} ou ${moves.up}`,
+      `sai ${moves.down} / ${moves.up}`,
+    ];
+  if (rangeSide(position) === "in") return undefined;
+  const short = rangeReturnShort(
+    position,
+    tokenRangeSide(position) === "acima" ? "above" : "below",
+  );
+  return short ? [short] : undefined;
+}
+/** The same move on a line of its own: "Sai da faixa com −2.9% ou +6.7%",
+ * "Volta a render se subir 3.3%". Always a line. */
+export function rangeMoveLine(position: Position) {
+  const moves = rangeExitMoves(position);
+  if (moves) return `Sai da faixa com ${moves.down} ou ${moves.up}`;
+  if (rangeSide(position) === "in") return "Na faixa";
+  return (
+    rangeReturnText(
+      position,
+      tokenRangeSide(position) === "acima" ? "above" : "below",
+    ) ?? "Fora da faixa"
+  );
+}
+/** Prices at the range edges (bins stay internal): from where the lowest bin
+ * starts to where the highest one ends, as the panel's card
+ * (position-monitor.ts positionMetrics). */
 export function rangeEdges(
   position: Pick<Position, "minBin" | "maxBin"> & {
     pool: Pick<Pool, "binStep" | "x" | "y">;
@@ -176,12 +197,44 @@ export function rangeEdges(
   const { pool } = position;
   const price = (bin: number) =>
     binPrice(bin, pool.binStep, pool.x.decimals, pool.y.decimals);
-  return { min: price(position.minBin), max: price(position.maxBin) };
+  return { min: price(position.minBin), max: price(position.maxBin + 1) };
 }
 /** A range (bins) at its pool's active bin. */
 export type RangeAt = Pick<Position, "minBin" | "maxBin" | "activeId"> & {
   pool: Pick<Pool, "binStep" | "x" | "y">;
 };
+/** Where the position breaks even, the fees so far included
+ * (position-outcome.ts): "⚖️ Empata em $41.2M (−1.4%)", in the range's own
+ * scale, and "Em dólar, empata em …" for a SOL pool the owner counts in
+ * dollars (the bold result over it is in SOL). Always a line: what is not
+ * known is a "—", so it never moves a button. */
+export function breakEvenForms(
+  position: Position,
+  value?: TokenValue,
+): string[][] {
+  const outcome = positionOutcome(position);
+  if (!outcome) return [["Empate —"]];
+  const even = breakEven(outcome);
+  const dollars =
+    outcome.unit === "usd" && quoteOfPool(position.pool) !== "USDC";
+  if (even.kind === "paid") return [["As taxas já pagaram a posição"]];
+  if (even.kind === "short") {
+    const missing = cardAmount(even.missing, outcome.unit);
+    return [[`Faltam ${missing} de taxas para empatar`, `Faltam ${missing}`]];
+  }
+  const usd = tokenValueUsd(value);
+  const level = positiveNumber(usd)
+    ? valueScaleText((usd * even.price) / outcome.now, tokenValueScale(value))
+    : pricedInDollars(position.pool)
+      ? usdPrice(even.price)
+      : formatPrice(even.price);
+  const at = `${level} (${signedPercent((even.price / outcome.now - 1) * 100)})`;
+  return [
+    dollars
+      ? [`Em dólar, empata em ${at}`, `Em $, empata em ${at}`]
+      : [`Empata em ${at}`],
+  ];
+}
 const positiveNumber = (value: number | undefined): value is number =>
   value !== undefined && Number.isFinite(value) && value > 0;
 /** A range in its token's market cap (the range notices' scale), or in its
@@ -230,16 +283,16 @@ export function rangeText(
     return `${formatPrice(1 / max)} – ${formatPrice(1 / min)}`;
   return `${formatPrice(min)} – ${formatPrice(max)}`;
 }
-/** "📏 MC $640K ━━━●━━━ $1.5M" (the range edges in market cap, low → high:
- * an inverted pool's bar is mirrored); without it, the token's prices
- * "📏 0.0₅3123 ━━━●━━━ 0.0₅3912" (mirrored too, token-side.ts). */
+/** "📏 $640K ━━━●━━━ $1.5M" (the range edges in market cap, or in US$ price,
+ * low → high: an inverted pool's bar is mirrored); without the token's value,
+ * its prices "📏 0.0₅3123 ━━━●━━━ 0.0₅3912" (mirrored too, token-side.ts). */
 export function rangeLine(position: Position, marketCapUsd?: TokenValue) {
   const cap = marketCapRange(position, marketCapUsd);
   if (cap) {
     const track = cap.inverted
       ? rangeTrack(-position.maxBin, -position.minBin, -position.activeId)
       : rangeTrack(position.minBin, position.maxBin, position.activeId);
-    return `📏 ${valueScaleLabel(cap.scale)} ${valueScaleText(cap.low, cap.scale)} ${track} ${valueScaleText(cap.high, cap.scale)}`;
+    return `📏 ${valueScaleText(cap.low, cap.scale)} ${track} ${valueScaleText(cap.high, cap.scale)}`;
   }
   const { min, max } = rangeEdges(position);
   if (pricedInDollars(position.pool))
@@ -247,6 +300,16 @@ export function rangeLine(position: Position, marketCapUsd?: TokenValue) {
   if (tokenIsInverted(position.pool))
     return `📏 ${formatPrice(tokenPrice(position.pool, max))} ${rangeTrack(-position.maxBin, -position.minBin, -position.activeId)} ${formatPrice(tokenPrice(position.pool, min))}`;
   return `📏 ${formatPrice(min)} ${rangeTrack(position.minBin, position.maxBin, position.activeId)} ${formatPrice(max)}`;
+}
+/** The bar of that line alone ("━━━●━━━"), mirrored as it is there. */
+export function positionTrack(position: Position, marketCapUsd?: TokenValue) {
+  const cap = marketCapRange(position, marketCapUsd);
+  const mirrored = cap
+    ? cap.inverted
+    : !pricedInDollars(position.pool) && tokenIsInverted(position.pool);
+  return mirrored
+    ? rangeTrack(-position.maxBin, -position.minBin, -position.activeId)
+    : rangeTrack(position.minBin, position.maxBin, position.activeId);
 }
 /** "💎 MC $1.2M", "💲 Preço $0.0₅6907" with the token's price in US$;
  * without either the pool's price "💲 Preço 0.0₅6907". */

@@ -1,12 +1,12 @@
 import { cardPrice } from "./card-format";
-import { formatNumber } from "./display-format";
+import { formatNumber, signOf } from "./display-format";
 import {
   displayedPnlPercent,
   positionPnlPercent,
 } from "./position-pnl-display";
 import { isMintPrefixSymbol } from "./tokens";
 import { worldOf } from "./portfolio-world";
-import { resultPnl } from "./position-unit";
+import { closedResultPnl, resultPnl } from "./position-unit";
 import { usdText } from "./portfolio-usd-totals";
 import { fmtQuoteAmount } from "./quote";
 import { usage } from "./telegram-commands";
@@ -25,6 +25,10 @@ export const shortAddress = (value: string) =>
 /** A section: lines already escaped/HTML. */
 export const quote = (lines: string[]) =>
   `<blockquote>${lines.filter(Boolean).join("\n")}</blockquote>`;
+/** The same folded: Telegram shows its first lines and opens it on a tap.
+ * For what explains a screen, never for what warns. */
+export const quoteFold = (lines: string[]) =>
+  `<blockquote expandable>${lines.filter(Boolean).join("\n")}</blockquote>`;
 export const accountLink = (address: string, label = shortAddress(address)) =>
   `<a href="https://solscan.io/account/${encodeURIComponent(address)}">${escapeHtml(label)}</a>`;
 export const gmgnLink = (mint: string) =>
@@ -116,10 +120,19 @@ export const STRATEGY_LABELS: Record<Strategy, string> = {
 
 export const helpText = () =>
   [
-    "<b>❓ Comandos</b>",
-    quote(Object.values(usage).map(escapeHtml)),
-    `<i>${escapeHtml("<n> = número do /pools (cada mundo conta desde 1; dólar: d1, d2…; com os dois mundos, SOL: s1, s2…) ou endereço da posição (6+ caracteres).")}</i>`,
-    "<i>Cole o CA de um token (ou um link) para abrir uma pool.</i>",
+    "<b>❓ Ajuda</b>",
+    "/menu abre tudo · /panico pausa as automações",
+    "Cole o endereço de um token para abrir uma pool.",
+    quoteFold(
+      [
+        "Comandos para digitar; o número é a ordem da posição na tela inicial (em dólar: d1, d2…):",
+        "/zapout 1 · /encerrar 1 · /coletar 1 · /reshape 1 bidask",
+        "/tpsl 1 30 15 · /adicionar 1 2",
+        "Todos, com o que cada um aceita:",
+        ...Object.values(usage),
+        "<n> = esse número (com posições em SOL e em dólar, SOL: s1, s2…) ou o endereço da posição (6+ caracteres).",
+      ].map(escapeHtml),
+    ),
   ].join("\n");
 
 /** Tiny prices need significant digits, not fixed decimals; below 0.01 the
@@ -141,10 +154,12 @@ export function formatSolAmount(value: number | undefined, digits = 4) {
 }
 export function formatSignedPercent(value: number | undefined, fixed = false) {
   if (value === undefined || !Number.isFinite(value)) return "—";
-  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
-  return `${sign}${formatNumber(Math.abs(value), { maximumFractionDigits: 1, ...(fixed ? { minimumFractionDigits: 1 } : {}) })}%`;
+  const text = formatNumber(Math.abs(value), {
+    maximumFractionDigits: 1,
+    ...(fixed ? { minimumFractionDigits: 1 } : {}),
+  });
+  return `${signOf(value, text)}${text}%`;
 }
-const sign = (value: number) => (value > 0 ? "+" : value < 0 ? "−" : "");
 /** What a position holds now, in its own world's unit: SOL ("1.6 SOL") or US$
  * ("$12,34"); "—" when unknown. Never a SOL figure for a dollar position. */
 export const positionValueText = (
@@ -175,16 +190,22 @@ export function usdAmountText(decimal: string) {
 }
 export function formatSignedSol(value: number) {
   const abs = Math.abs(value);
-  return `${sign(value)}${formatNumber(
+  const text = formatNumber(
     abs,
     abs >= 1 || abs === 0
       ? { maximumFractionDigits: 4 }
       : { maximumSignificantDigits: 3 },
-  )} SOL`;
+  );
+  return `${signOf(value, text)}${text} SOL`;
 }
 /** "+$0.60". */
-export const formatSignedUsd = (value: number) =>
-  `${sign(value)}$${formatNumber(Math.abs(value), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export function formatSignedUsd(value: number) {
+  const text = formatNumber(Math.abs(value), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${signOf(value, text)}$${text}`;
+}
 
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -210,18 +231,14 @@ export const realizedDollars = (realized: {
     ? (realized.usd / realized.basisUsd) * 100
     : undefined,
 ];
-/** The dollars of a closed SOL position beside its SOL result: the real ones;
- * with an "Entrada" applied both are over what the owner typed, so the
- * dollars are the re-based ones too (as resultPnl does for an open one). */
+/** The dollars of a closed SOL position beside its SOL result
+ * (closedResultPnl): the real ones. */
 export const closedDollars = (
-  pnl: Pick<
-    ClosedPositionPnl,
-    "usd" | "usdPercent" | "usdHistorical" | "usdHistoricalPercent" | "entry"
-  >,
-): [usd?: number, percent?: number] =>
-  pnl.entry?.status === "applied"
-    ? [pnl.usd, pnl.usdPercent]
-    : [pnl.usdHistorical, pnl.usdHistoricalPercent];
+  pnl: ClosedPositionPnl,
+): [usd?: number, percent?: number] => {
+  const { usd, usdPercent } = closedResultPnl(pnl);
+  return [usd, usdPercent];
+};
 /** The result of a SOL-pool position in dollars, as the panel's "Resultado em
  * $" says it: against the dollars put in, each deposit at the price of its
  * day, never the SOL result at today's price. Undefined in the dollar world:

@@ -4,9 +4,12 @@ import {
   escapeHtml,
   formatSolAmount,
   pairName,
+  positionTrack,
   quote,
+  rangeStatus,
   rangeText,
 } from "./telegram-format";
+import { dualAmountText } from "./telegram-dual";
 import { worldOf } from "./portfolio-world";
 import { usdText } from "./portfolio-usd-totals";
 import { STRATEGY_CHOICES } from "./telegram-prefs";
@@ -34,6 +37,23 @@ export const strategyRows = (
       button(check(s === selected, MENU_STRATEGY_LABELS[s]), data(s)),
     ),
   );
+/** "💰 Na posição: 1.2M ALFA + 12.4 SOL": what the position holds now, each
+ * side it has (the range's shape moves exactly this, nothing from the
+ * wallet). One token only says so. */
+export function holdsLine(position: Position) {
+  const sides = [
+    [position.amountX, position.pool.x.symbol],
+    [position.amountY, position.pool.y.symbol],
+  ].flatMap(([amount, symbol]) => {
+    const text = dualAmountText(amount);
+    return text === "0"
+      ? []
+      : [`${text} ${escapeHtml(symbol.replace(/[\s\p{Cc}]+/gu, " ").trim())}`];
+  });
+  return sides.length
+    ? `💰 Na posição: ${sides.join(" + ")}${sides.length === 1 ? " (só um lado)" : ""}`
+    : "💰 Na posição: nada (vazia)";
+}
 export function reshapeScreen(input: {
   position: Position;
   ref: string;
@@ -49,6 +69,10 @@ export function reshapeScreen(input: {
       `<b>♻️ Reshape</b> · ${escapeHtml(pairName(position.pool))}`,
       quote([
         `📏 Mesma faixa · ${rangeText(position, input.marketCapUsd)}`,
+        // Where the price is in it and what there is to spread: the shape
+        // picked moves exactly this.
+        `📍 Preço ${positionTrack(position, input.marketCapUsd)} · ${rangeStatus(position)}`,
+        holdsLine(position),
         `🧩 Atual ${MENU_STRATEGY_LABELS[current]}`,
         ...(input.fast ? [FAST_ACTIONS_LINE] : []),
       ]),

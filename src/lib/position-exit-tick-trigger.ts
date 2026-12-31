@@ -25,7 +25,7 @@ export async function startTickTrigger(
   const { d, jobs, stamp, update } = service;
   const { id, job, trace } = run;
   let rule = run.rule!;
-  const { fee } = reading;
+  const { fee, monitorPatch } = reading;
   // holdTickDecision ended every evaluation whose decision is no trigger.
   const decision = reading.decision as TriggerDecision;
   trace.trigger = decision.kind;
@@ -48,7 +48,20 @@ export async function startTickTrigger(
   // The trailing peak this reading saw is kept as well, whatever comes
   // of the exit (a take profit that cannot be built leaves the position
   // open, and its floor must be the one of the real peak).
+  // So is the count of the time out of the range and of a price level: the
+  // position was seen there by this reading, whatever comes of the exit.
+  const timed = !!(rule.config.outOfRange || rule.config.levels);
   const seen: Partial<PositionExitRule> = {
+    ...(timed || rule.lastInRange !== monitorPatch.lastInRange
+      ? {
+          outOfRangeSince: monitorPatch.outOfRangeSince,
+          outOfRangeSide: monitorPatch.outOfRangeSide,
+          levelSince: monitorPatch.levelSince,
+          levelKind: monitorPatch.levelKind,
+          rangeObservedAt: monitorPatch.rangeObservedAt,
+          lastInRange: monitorPatch.lastInRange,
+        }
+      : {}),
     // The pool reading of the fee-decay exit, so that a build that
     // fails does not read and count it again before its time.
     ...fee.patch,

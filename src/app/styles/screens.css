@@ -113,6 +113,14 @@
   font-size: var(--fs-20);
   overflow-wrap: anywhere;
 }
+.wallet-watch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.wallet-watch-heading > .error-banner {
+  flex-basis: 100%;
+}
 /* The SOL balance, small beside the name (the strip below is the Painel's). */
 .watch-balance {
   color: var(--muted);

@@ -48,10 +48,6 @@ export const reshapeBlocksSeparate = (
   tokens: readonly { transferTax?: Pick<TokenTransferTax, "status"> }[],
 ) => tokens.some((token) => token.transferTax?.status !== "none");
 
-/** The plan operation of a reshape in blocks with one profile. */
-export const isReshapeEpisode = (
-  op: Pick<Operation, "input" | "reshapeEpisode">,
-) => op.input.action === "reshape" && !!op.reshapeEpisode;
 /** Its blocks are being sent (not cancelled). */
 export const reshapeEpisodeRunning = (
   op: Pick<Operation, "reshapeEpisode" | "cancelledAt">,

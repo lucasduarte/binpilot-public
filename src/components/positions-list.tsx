@@ -13,7 +13,11 @@ import {
 import { parseColumnPreset, type ColumnPreset } from "@/lib/scanner-columns";
 import { SortHeader } from "./sort-header";
 import { cardAmount, cardSol } from "@/lib/card-format";
-import { compactPercent, formatNumber } from "@/lib/display-format";
+import {
+  compactPercent,
+  formatNumber,
+  signedPercentText,
+} from "@/lib/display-format";
 import { fmtQuoteAmount, type Quote } from "@/lib/quote";
 import type { Position } from "@/lib/types";
 import { positionCapital } from "@/lib/position-capital";
@@ -275,7 +279,7 @@ export function PositionPnlCell({
             veil(
               pnl?.usdPercent === undefined
                 ? "—%"
-                : `${pnl.usdPercent > 0 ? "+" : ""}${formatNumber(pnl.usdPercent, { maximumFractionDigits: 2 })}%`,
+                : signedPercentText(pnl.usdPercent, 2),
             ),
           )}
         </small>

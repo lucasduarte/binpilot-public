@@ -1,4 +1,6 @@
 "use client";
+import { ageSpan } from "@/lib/data-age";
+import { useNow } from "./use-now";
 import { uiText } from "@/lib/i18n";
 import { formatNumber } from "@/lib/display-format";
 
@@ -35,11 +37,20 @@ import {
 } from "@/lib/transaction-notices";
 export type { TransactionNotice } from "@/lib/transaction-notices";
 
+/** " · há 3 min", from the first whole minute on (no ticking seconds). */
+function ElapsedSince({ at }: { at: number }) {
+  const now = useNow();
+  return now - at >= 60_000 ? (
+    <span>{uiText(` · há ${ageSpan(now - at)}`)}</span>
+  ) : null;
+}
+
 export function TransactionDockCard({
   notice,
   operation,
   activity,
   connectionError,
+  silentSince,
   onDetails,
   onDismiss,
   onRetrySlippage,
@@ -57,6 +68,8 @@ export function TransactionDockCard({
   operation?: Operation;
   activity?: ExecutionActivity | null;
   connectionError?: boolean;
+  /** Since when nobody answers about this operation (ms). */
+  silentSince?: number;
   onDetails: () => void;
   onDismiss: () => void;
   onRetrySlippage?: (bps: number) => void;
@@ -136,6 +149,9 @@ export function TransactionDockCard({
         <>
           <div className="transaction-dock-count">
             {uiText(view.done)}/{view.total} {uiText("confirmadas")}
+            {running && operation && (
+              <ElapsedSince at={Date.parse(operation.createdAt)} />
+            )}
           </div>
           <progress
             aria-label={uiText("Transações confirmadas")}
@@ -172,13 +188,14 @@ export function TransactionDockCard({
           )}
         </p>
       )}
-      {connectionError && (
-        <p className="transaction-dock-detail">
+      {connectionError || (running && silentSince !== undefined) ? (
+        <p className="transaction-dock-detail" role="status">
           {uiText(
             "Reconectando ao servidor. A transação pode continuar na rede.",
           )}
+          {silentSince !== undefined && <ElapsedSince at={silentSince} />}
         </p>
-      )}
+      ) : null}
       {slippageFailure && !running && onRetrySlippage && (
         <div className="transaction-dock-slippage">
           {!reshapeRefresh && (

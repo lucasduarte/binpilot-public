@@ -1,3 +1,10 @@
+import { uiLocale } from "./i18n";
+
+/**
+ * Numbers always render with a dot decimal and comma thousands
+ * ("2,792.23", "0.27 SOL", "-26.85%"), even though the UI copy is pt-BR.
+ * Dates and times keep "pt-BR"; route only NUMBER formatting through here.
+ */
 export const NUMBER_LOCALE = "en-US";
 const numberFormats = new Map<string, Intl.NumberFormat>();
 export function numberFormat(options: Intl.NumberFormatOptions = {}) {
@@ -14,6 +21,18 @@ export function formatNumber(
   options?: Intl.NumberFormatOptions,
 ) {
   return numberFormat(options).format(value);
+}
+/** The sign of a figure already written without one (`text`): the panel's
+ * minus (U+2212) or "+", and none for a value that rounds to zero ("0%",
+ * never "−0%"). */
+export const signOf = (value: number, text: string) =>
+  /[1-9]/.test(text) ? (value < 0 ? "−" : "+") : "";
+/** "+12.3%" / "−4%" / "0%", up to `digits` decimals. */
+export function signedPercentText(value: number, digits: number) {
+  const text = formatNumber(Math.abs(value), {
+    maximumFractionDigits: digits,
+  });
+  return `${signOf(value, text)}${text}%`;
 }
 /** "$2,792.23" / "−$3.00": dot decimals, "$" prefix, the panel's minus
  * sign (U+2212, as compactUsd); a value that rounds to zero has no sign. */
@@ -48,15 +67,22 @@ export function compactUsd(value?: number) {
     ? "—"
     : `${value < 0 ? "−" : ""}$${compactNumber(Math.abs(value))}`;
 }
+/** "25/12" of an ISO day ("2026-12-25"); "12/25" in English. */
+export const dayAndMonth = (day: string) =>
+  uiLocale() === "en-US"
+    ? `${day.slice(5, 7)}/${day.slice(8, 10)}`
+    : `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 /** Annualized/ratio percentages: one decimal, K/M/B suffixes when large. */
 export function compactPercent(value?: number, signed = false) {
   if (value === undefined || !Number.isFinite(value)) return "—";
-  const sign = value < 0 ? "−" : signed && value > 0 ? "+" : "";
   const abs = Math.abs(value);
   const text =
     abs >= 1000
       ? compactNumber(abs)
       : formatNumber(abs, { maximumFractionDigits: abs >= 100 ? 0 : 1 });
+  // What rounds to zero has no side: "0%", never "−0%".
+  if (text === "0") return "0%";
+  const sign = value < 0 ? "−" : signed && value > 0 ? "+" : "";
   return `${sign}${text}%`;
 }
 /** Short elapsed time: "25 min", "3 h 12 min", "2 d 4 h". */

@@ -8,9 +8,12 @@ import { SOL, isMintPrefixSymbol } from "@/lib/tokens";
 import { quoteOfPool } from "@/lib/quote";
 import { pnlShareModel, openPnlShareModel } from "@/lib/pnl-share-card";
 import type { PnlShareModel } from "@/lib/pnl-share-card";
+import { operationStory, storyChartModel } from "@/lib/position-story";
 import { renderPnlCard } from "@/lib/render-pnl-card";
 import { useCardCurrency } from "./card-currency";
+import { lifeCandlesPath, useLifeCandles } from "./closed-story";
 import { Modal } from "./modal";
+import { frameSeconds } from "./position-price-chart";
 import { cardAmount } from "@/lib/card-format";
 import {
   loadPnlMeme,
@@ -23,6 +26,14 @@ import {
 /** Stable empty history for share models that need none: a fresh `[]` per
  * render would recompute the card model and redraw the canvas. */
 export const NO_OPS: Operation[] = [];
+
+/** The meme the card is drawn with. The chart takes its place from the moment
+ * it is asked for: what the box says is what is drawn, also while the candles
+ * load or fail. */
+export const cardMeme = <Meme,>(
+  meme: Meme | undefined,
+  o: { showMeme: boolean; showChart: boolean; hideValues: boolean },
+) => (o.showMeme && !o.showChart && !o.hideValues ? meme : undefined);
 
 /** Draws the card once fonts (and the meme, when there is one) are ready.
  * A meme that fails to load never blocks the card: it is drawn without
@@ -97,6 +108,7 @@ export function PnlShareDialog({
   const [pngUrl, setPngUrl] = useState<string | null>(null);
   const [selectedMeme, setMeme] = useState<PnlMeme>();
   const [showMeme, setShowMeme] = useState(true);
+  const [showChart, setShowChart] = useState(false);
   const memeDeck = useRef<PnlMeme[]>([]);
   const pngBlob = useRef<Blob | null>(null);
   const generation = useRef(0);
@@ -127,7 +139,10 @@ export function PnlShareDialog({
       shareModel ||
       (position
         ? openPnlShareModel(position, observedAt || "")
-        : pnlShareModel(operation!, operations));
+        : {
+            ...pnlShareModel(operation!, operations),
+            story: operationStory(operation!, operations),
+          });
     const prefixed =
       !!mintX &&
       [mintX, mintY].some(
@@ -155,7 +170,25 @@ export function PnlShareDialog({
   const hideValues = !showValues;
   const mood = pnlMemeMood(unit === "usd" ? model.usd : model.sol);
   const meme = selectedMeme?.mood === mood ? selectedMeme : undefined;
-  const drawnMeme = showMeme && !hideValues ? meme : undefined;
+  const candles = useLifeCandles(
+    model.story ? lifeCandlesPath(model.story) : "",
+    showChart && !!model.story,
+  );
+  const chart = useMemo(() => {
+    const drawn =
+      showChart && model.story && candles.read
+        ? storyChartModel(model.story, candles.read.candles)
+        : undefined;
+    return (
+      drawn && {
+        model: drawn,
+        seconds: frameSeconds(candles.read!.frame),
+        cause: model.story!.cause,
+      }
+    );
+  }, [showChart, model, candles.read]);
+  const withMeme = showMeme && !showChart;
+  const drawnMeme = cardMeme(meme, { showMeme, showChart, hideValues });
   const availableMemes = PNL_MEMES.filter((item) => item.mood === mood);
   useEffect(() => {
     const deck = shufflePnlMemes(Math.random, undefined, mood);
@@ -220,7 +253,14 @@ export function PnlShareDialog({
               ]),
             loadMeme: loadPnlMeme,
             render: (art) =>
-              renderPnlCard(canvas.current!, model, unit, hideValues, art),
+              renderPnlCard(
+                canvas.current!,
+                model,
+                unit,
+                hideValues,
+                art,
+                chart,
+              ),
             toBlob: () =>
               new Promise<Blob>((resolve, reject) =>
                 canvas.current!.toBlob(
@@ -250,7 +290,7 @@ export function PnlShareDialog({
       if (url) URL.revokeObjectURL(url);
       generation.current++;
     };
-  }, [model, unit, hideValues, drawnMeme?.path, drawnMeme?.caption]);
+  }, [model, unit, hideValues, drawnMeme?.path, drawnMeme?.caption, chart]);
   return (
     <Modal
       className="pnl-share-dialog"
@@ -295,14 +335,15 @@ export function PnlShareDialog({
           <label className="checkbox-label">
             <input
               type="checkbox"
-              checked={showMeme}
+              checked={withMeme}
+              disabled={showChart}
               onChange={(e) => setShowMeme(e.target.checked)}
             />
             {uiText("Meme conforme o PnL")}
           </label>
           <div className="pnl-meme-selection">
             <span className="muted" aria-live="polite">
-              {!showMeme
+              {!withMeme
                 ? uiText("Sem meme")
                 : hideValues
                   ? uiText("Sem meme com valores ocultos")
@@ -321,12 +362,40 @@ export function PnlShareDialog({
             <button
               className="button"
               onClick={rerollMeme}
-              disabled={!showMeme || hideValues || availableMemes.length < 2}
+              disabled={
+                !showMeme ||
+                showChart ||
+                hideValues ||
+                availableMemes.length < 2
+              }
             >
               <Shuffle size={19} /> {uiText("Sortear outro")}
             </button>
           </div>
         </div>
+        {model.story && (
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={showChart}
+              onChange={(e) => setShowChart(e.target.checked)}
+            />
+            {uiText("Gráfico do preço no lugar do meme")}
+            {showChart && (hideValues || !chart) && (
+              <small className="muted" role="status">
+                {uiText(
+                  hideValues
+                    ? "Sem gráfico com valores ocultos"
+                    : candles.failed
+                      ? "Não foi possível ler as velas desse período."
+                      : candles.read
+                        ? "Sem negócios nesta pool no período."
+                        : "Carregando velas…",
+                )}
+              </small>
+            )}
+          </label>
+        )}
         <label className="checkbox-label">
           <input
             type="checkbox"

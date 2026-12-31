@@ -651,6 +651,11 @@ export function createExitCommands(service: ExitService) {
           }
           if (job && (await service.rebuildRefusedExit(rule, job, error, {})))
             return (await readRule(wallet, position)) ?? rule;
+          if (
+            job &&
+            (await service.rebuildStaleQuoteExit(rule, job, error, {}))
+          )
+            return (await readRule(wallet, position)) ?? rule;
           await pause(wallet, position, message);
           throw error;
         }

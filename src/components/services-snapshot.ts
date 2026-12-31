@@ -7,6 +7,11 @@ import type {
   ServiceJobStatus,
   ServicesSnapshot,
 } from "@/lib/types";
+import {
+  exitMonitor,
+  followMonitor,
+  type MonitorState,
+} from "@/lib/rules-read";
 import { createPoll, type Poll, type PollEnv } from "./shared-poll";
 
 /** The engine's services snapshot, read every 5 s while visible and shared
@@ -18,13 +23,20 @@ export const createServicesPoll = (env?: PollEnv): Poll<ServicesSnapshot> =>
     env,
   );
 
+const watched = <R extends RangeFollowRule | PositionExitRule>(
+  rule: R,
+  monitor?: MonitorState,
+): R => (monitor ? { ...rule, monitor } : rule);
 const followActive = (rule: RangeFollowRule) => isFollowActive(rule);
 const exitActive = (rule: PositionExitRule) => isExitActive(rule);
 
 /** The rules as GET range-follow / position-exit list them (same store
  * read and filters as the snapshot): an enabled rule without a running job
  * is shown paused / waiting for the vault. */
-export function servicesRules(snapshot?: ServicesSnapshot): {
+export function servicesRules(
+  snapshot?: ServicesSnapshot,
+  now = Date.now(),
+): {
   followers: RangeFollowRule[];
   exits: PositionExitRule[];
   /** The priority fee a new TP/SL is born with (the bot's Ajustes). */
@@ -42,7 +54,7 @@ export function servicesRules(snapshot?: ServicesSnapshot): {
             message:
               "Servidor reiniciado ou sessão encerrada. Desbloqueie o cofre e retome o acompanhamento.",
           }
-        : rule,
+        : watched(rule, followMonitor(rule, job, now)),
     ),
     exits: (snapshot?.exits ?? []).map(({ rule, job }) =>
       exitActive(rule) && !job.attached
@@ -52,7 +64,7 @@ export function servicesRules(snapshot?: ServicesSnapshot): {
             message:
               "TP/SL habilitado. Aguardando o cofre; a retomada é automática após desbloquear.",
           }
-        : rule,
+        : watched(rule, exitMonitor(rule, job, now)),
     ),
   };
 }

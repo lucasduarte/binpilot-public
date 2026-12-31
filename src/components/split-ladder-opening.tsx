@@ -2,7 +2,7 @@
 import { uiText } from "@/lib/i18n";
 import { Ladder } from "@phosphor-icons/react";
 import { HelpLine } from "./help-line";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/terminal-api";
 import { SPLIT_LADDERS_CHANGED } from "./use-split-ladders";
 import { cardPrice, solFigure } from "@/lib/card-format";
@@ -87,6 +87,18 @@ export function SplitLadderOpening({
   };
   const key = JSON.stringify({ pool: pool.address, settings });
   const shown = preview?.key === key ? preview.data : undefined;
+  // Past its minute a preview is not sent: the button offers a new one.
+  const [expired, setExpired] = useState(false);
+  const builtAt = shown?.builtAt;
+  useEffect(() => {
+    setExpired(false);
+    if (!builtAt) return;
+    const timer = setTimeout(
+      () => setExpired(true),
+      Math.max(0, PREVIEW_MAX_AGE_MS - (Date.now() - Date.parse(builtAt))),
+    );
+    return () => clearTimeout(timer);
+  }, [builtAt]);
   const set = (patch: Partial<Form>) => {
     setForm((f) => ({ ...f, ...patch }));
     setMessage(null);
@@ -116,14 +128,8 @@ export function SplitLadderOpening({
 
   async function create() {
     if (!shown) return;
-    if (Date.now() - Date.parse(shown.builtAt) > PREVIEW_MAX_AGE_MS) {
-      setMessage({
-        ok: false,
-        text: "A prévia ficou velha: veja de novo no preço de agora.",
-      });
-      setPreview(undefined);
-      return;
-    }
+    if (Date.now() - Date.parse(shown.builtAt) > PREVIEW_MAX_AGE_MS)
+      return setExpired(true);
     setBusy("create");
     setMessage(null);
     try {
@@ -224,8 +230,11 @@ export function SplitLadderOpening({
         </button>
       </div>
       {shown && (
-        <div className="split-ladder-general">
-          <table className="split-ladder-parts">
+        <div
+          className="split-ladder-general"
+          data-aged={expired ? "" : undefined}
+        >
+          <table className="split-ladder-parts fades">
             <thead>
               <tr>
                 <th>{uiText("Parte")}</th>
@@ -261,11 +270,22 @@ export function SplitLadderOpening({
             <button
               className="button primary"
               disabled={!!busy}
-              onClick={() => void create()}
+              title={
+                expired
+                  ? uiText(
+                      "A prévia ficou velha: calcula de novo no preço de agora (nada é enviado)",
+                    )
+                  : undefined
+              }
+              onClick={() => void (expired ? loadPreview() : create())}
             >
               {busy === "create"
                 ? uiText("Criando…")
-                : uiText("Criar escada (abre a P1)")}
+                : busy === "preview"
+                  ? uiText("Calculando…")
+                  : expired
+                    ? uiText("Atualizar prévia")
+                    : uiText("Criar escada (abre a P1)")}
             </button>
           </div>
         </div>

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/terminal-api";
+import { markPoolsSeen } from "@/lib/opening-pool";
 import type { Pool } from "@/lib/types";
 
 type Page = {
@@ -64,6 +65,13 @@ export function usePoolSearch(
   const [hiddenOmitted, setHiddenOmitted] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  /** "Carregar mais" that failed: said beside its button. */
+  const [moreError, setMoreError] = useState("");
+  /** When the list on screen was read, and which search it answers. */
+  const [readAt, setReadAt] = useState<number>();
+  const [answered, setAnswered] = useState<string>();
+  /** The last try, failed or not: what the next automatic one counts from. */
+  const [triedAt, setTriedAt] = useState<number>();
   const [nextPage, setNextPage] = useState<number | null>(null);
   const generation = useRef(0),
     loadingRef = useRef(false);
@@ -95,6 +103,7 @@ export function usePoolSearch(
   const finish = (version: number) => {
     if (version === generation.current) {
       loadingRef.current = false;
+      setTriedAt(Date.now());
       setLoading(false);
     }
   };
@@ -110,6 +119,10 @@ export function usePoolSearch(
       searchKey.current = key;
       chunks.current = 1;
       setNextPage(null);
+      // Another search: the failure of the one before says nothing of it. A
+      // try again of the same one keeps it until it works, so the banner
+      // does not leave and come back at each try.
+      setError("");
     }
     // Another tab: the old tab's rows never stand under the new one while
     // it loads (or if its read fails).
@@ -118,12 +131,12 @@ export function usePoolSearch(
       setPools([]);
       setHidden([]);
       setHiddenOmitted(0);
+      setReadAt(undefined);
     }
     setLoading(true);
     loadingRef.current = true;
     const stale = () => version !== generation.current || abort.signal.aborted;
     const timer = setTimeout(async () => {
-      setError("");
       try {
         const result = await readChunks(
           (page) => read(page, abort.signal),
@@ -131,11 +144,16 @@ export function usePoolSearch(
           stale,
         );
         if (!result) return;
+        markPoolsSeen(result.pools, Date.now());
         setPools(result.pools);
         setHidden(result.hidden);
         setHiddenOmitted(result.hiddenOmitted);
         setNextPage(result.nextPage);
         chunks.current = result.chunks;
+        setReadAt(Date.now());
+        setAnswered(query);
+        setError("");
+        setMoreError("");
       } catch (e) {
         if (!stale())
           setError(
@@ -158,10 +176,11 @@ export function usePoolSearch(
     const version = generation.current;
     loadingRef.current = true;
     setLoading(true);
-    setError("");
+    setMoreError("");
     try {
       const result = await read(nextPage, signal);
       if (version !== generation.current || signal.aborted) return;
+      markPoolsSeen(result.pools, Date.now());
       setPools((old) => unique([...old, ...result.pools]));
       setHidden((old) => unique([...old, ...(result.hidden ?? [])]));
       setHiddenOmitted((old) => old + (result.hiddenOmitted ?? 0));
@@ -169,10 +188,24 @@ export function usePoolSearch(
       chunks.current++;
     } catch (e) {
       if (version === generation.current && !signal.aborted)
-        setError(e instanceof Error ? e.message : "Falha ao consultar pools.");
+        setMoreError(
+          e instanceof Error ? e.message : "Falha ao consultar pools.",
+        );
     } finally {
       finish(version);
     }
   }
-  return { pools, hidden, hiddenOmitted, loading, error, nextPage, more };
+  return {
+    pools,
+    hidden,
+    hiddenOmitted,
+    loading,
+    error,
+    moreError,
+    nextPage,
+    more,
+    readAt,
+    triedAt,
+    answered,
+  };
 }

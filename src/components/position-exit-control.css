@@ -71,6 +71,30 @@
 .exit-trigger-threshold.enabled {
   border-color: var(--brass-line);
 }
+/* +50%, 2×, −50% of the token's value now. */
+.exit-level-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.exit-level-chips button {
+  min-width: 56px;
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--rule-ctl);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  font: var(--w-medium) var(--fs-12) / 1 var(--font-num);
+  cursor: pointer;
+}
+.exit-level-chips button:hover:not(:disabled) {
+  border-color: var(--brass);
+}
+.exit-level-chips button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .exit-trigger-threshold > label:not(.exit-trigger-toggle),
 .exit-trigger-limits > label {
   color: var(--muted);

@@ -12,6 +12,7 @@ import { gridSolSide, viewBin, viewRange } from "./grid-mirror";
 import type { OperationInput, Pool } from "./types";
 import { assertUsdcOpenAmount } from "./usdc-limits";
 import { assertUsdcWorldEnabled, usdcWorldState } from "./usdc-flag";
+import { headroomPercent } from "./headroom";
 
 /** What an Auto Grid opening shares between its two doors: the
  * Telegram `g`/`a`/`u`/`v` link review (telegram-bot.ts, prepareGridOpening /
@@ -79,6 +80,7 @@ export function gridOpeningInput<T extends { bps: number }>(
       settings.widthPercent,
       pool.binStep,
       viewBin(side, pool.activeId!),
+      headroomPercent(settings),
     ),
   );
   return {

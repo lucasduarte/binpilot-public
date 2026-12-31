@@ -7,8 +7,9 @@ import {
   textScreen,
   type MenuTap,
 } from "./telegram-menu";
+import { fittingAbove, nextAbove } from "./telegram-menu-open";
 import type { Wizard } from "./telegram-bot-types";
-import { choosePool } from "./telegram-bot-lines";
+import { choosePool, chooseWidth } from "./telegram-bot-lines";
 import type { MenuRun } from "./telegram-bot-menu-run";
 
 /** The steps of the opening wizard (wizard and step validated by
@@ -40,7 +41,7 @@ export async function runWizardTap(
       await render(await bot.goTo(w, "width"));
       return;
     case "width":
-      w.selection.widthPercent = tap.widthPercent;
+      chooseWidth(w, tap.widthPercent);
       bot.noteFreshScreen(chatId, await render(await bot.goTo(w, "amount")));
       return;
     case "widthType":
@@ -59,8 +60,20 @@ export async function runWizardTap(
         "Valor em SOL",
       );
       return;
+    case "aboveNext":
+      w.selection.abovePercent = nextAbove(
+        w.pool!,
+        w.selection.widthPercent,
+        w.selection.abovePercent,
+      );
+      // One or the other: the follower only runs with the range under the
+      // price.
+      if (w.selection.abovePercent) w.selection.follow = false;
+      bot.noteFreshScreen(chatId, await render(await bot.wizardView(w)));
+      return;
     case "followToggle":
       w.selection.follow = !w.selection.follow;
+      if (w.selection.follow) w.selection.abovePercent = undefined;
       // Its chips row comes or goes: "Máx" moves under the thumb (edit()
       // notes it too, by the layout).
       bot.noteFreshScreen(chatId, await render(await bot.wizardView(w)));
@@ -88,9 +101,12 @@ export async function runWizardTap(
     case "useDefault": {
       if (tap.type === "repeat") {
         const last = ctx.prefs!.lastOpen!;
+        const widthPercent = Math.min(last.widthPercent, w.maxWidth ?? 99);
+        // As its button says (telegram-bot-wizard.ts): what fits this pool.
+        const above = fittingAbove(w.pool!, widthPercent, last.abovePercent);
         w.selection = {
           strategy: last.strategy,
-          widthPercent: Math.min(last.widthPercent, w.maxWidth ?? 99),
+          widthPercent,
           follow: last.follow,
           followTrigger: w.selection.followTrigger,
           tpsl: !!last.tpsl && d.exitAvailable(),
@@ -98,6 +114,7 @@ export async function runWizardTap(
           // started from (or this opening's own toggle).
           feesAbove: w.selection.feesAbove,
           amountSol: last.amountSol,
+          ...(above ? { abovePercent: above } : {}),
         };
       } else if (tap.type === "useDefault") {
         const open = ctx.prefs!.open;

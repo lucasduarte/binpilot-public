@@ -5,7 +5,7 @@ import {
   type TransactionInstruction,
 } from "@solana/web3.js";
 import { IDL } from "@meteora-ag/dlmm";
-import { formatNumber } from "./display-format";
+import { formatNumber, signedPercentText } from "./display-format";
 import { RefusalError } from "./refusal";
 import { deriveBinArray } from "./sdk";
 import { estimateRent, BIN_ARRAY_BYTES, BITMAP_BYTES } from "./account-rent";
@@ -171,8 +171,7 @@ export function fittingRange(
 /** A bin's distance from the price, in percent (bins below it negative). */
 export const binPercent = (bin: number, activeId: number, binStep: number) =>
   (Math.pow(1 + binStep / 10_000, bin - activeId) - 1) * 100;
-const percentText = (value: number) =>
-  `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatNumber(Math.abs(value), { maximumFractionDigits: 1 })}%`;
+const percentText = (value: number) => signedPercentText(value, 1);
 
 /** Refuses a range whose bin arrays (or the bitmap extension it needs) do
  * not all exist, saying what part of it would fit. One read (in chunks of

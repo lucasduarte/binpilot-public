@@ -129,7 +129,9 @@ export async function followerWatch(
               : ["Farmando. Volta a acompanhar quando o preço sair por cima."],
           undefined,
           // Not held back by an entry notice of minutes ago.
-          unneeded || outrun ? { subject: `${rule.position}:unneeded` } : {},
+          unneeded || outrun
+            ? { subject: `${rule.position}:unneeded`, move: "end" }
+            : {},
         );
       return;
     }
@@ -165,7 +167,12 @@ export async function followerWatch(
             "Segue acompanhando. Não precisa fazer nada.",
           ],
           undefined,
-          { level: "info", subject: `${rule.position}:unneeded` },
+          {
+            level: "info",
+            subject: `${rule.position}:unneeded`,
+            move: "end",
+            quiet: true,
+          },
         );
       rule = calm;
     }

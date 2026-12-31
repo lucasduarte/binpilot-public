@@ -3,13 +3,14 @@
 import { uiText, uiLocale } from "@/lib/i18n";
 import { useEffect, useRef } from "react";
 import { ShareNetwork, X } from "@phosphor-icons/react";
-import { formatNumber } from "@/lib/display-format";
+import { formatNumber, signedPercentText } from "@/lib/display-format";
 import { pnlDuration, walletClosedShareModel } from "@/lib/pnl-share-card";
 import type { PnlShareModel } from "@/lib/pnl-share-card";
 import {
   PERFORMANCE_TIME_ZONE,
   type PnlUnit,
 } from "@/lib/portfolio-performance";
+import { closedResultPnl } from "@/lib/position-unit";
 import { terminalCloseResult } from "@/lib/recent-closed";
 import type { Operation, WalletClosedPosition } from "@/lib/types";
 
@@ -63,7 +64,7 @@ export function PerformanceDay({
     operations ? terminalCloseResult(p.address, operations) : undefined;
   const rows = closes.map((p) => {
     const op = own(p);
-    return { p, op, pnl: op?.closedPnl ?? p.pnl };
+    return { p, op, pnl: closedResultPnl(op?.closedPnl ?? p.pnl) };
   });
   const value = (pnl: WalletClosedPosition["pnl"]) =>
     pnl.status === "unavailable"
@@ -158,9 +159,7 @@ export function PerformanceDay({
                     <td className={hidden ? "" : tone(percent)}>
                       {percent === undefined || hidden
                         ? "—"
-                        : uiText(
-                            `${percent > 0 ? "+" : ""}${formatNumber(percent, { maximumFractionDigits: 1 })}%`,
-                          )}
+                        : uiText(signedPercentText(percent, 1))}
                     </td>
                     {onShare && (
                       <td>

@@ -7,11 +7,6 @@ import {
   type FeesInRangeEstimate,
 } from "./fees-in-range";
 import {
-  autoGridTriggerMarkers,
-  autoGridTriggerShort,
-  autoGridBlocksText,
-} from "./auto-grid-policy";
-import {
   accountLink,
   escapeHtml,
   feesAboveActive,
@@ -55,7 +50,8 @@ import { menuData } from "./telegram-menu-codec";
 import {
   button,
   check,
-  hideButton,
+  clip,
+  danger,
   menuButton,
   pairs,
 } from "./telegram-menu-common";
@@ -67,14 +63,26 @@ import {
 } from "./telegram-menu-keep";
 import type { Screen } from "./telegram-menu";
 
+/** The positions before and after one, in the home's order (it goes round):
+ * "◀ GAMA" and "BETA ▶". */
+export type PositionsAround = {
+  previous: { ref: string; name: string };
+  next: { ref: string; name: string };
+};
 /** The position's buttons beyond the card's main ones. */
 export type PositionSection = "fees" | "auto" | "more";
 export function positionScreen(input: {
-  /** Its number in the last list the chat was shown; absent: no number. */
-  index?: number;
   position: Position;
   rules: PositionRules;
   ref: string;
+  /** The positions beside it; absent when it is the only one. */
+  around?: PositionsAround;
+  /** How long it has been out of its range ("há 2 dias"), when known. */
+  out?: string;
+  /** The time now: the title says for how long the position has been open. */
+  now?: number;
+  /** When it was read ("14:32"), when known. */
+  time?: string;
   /** Ref of an earlier operation that still holds this position. */
   blocking?: string;
   /** The token's market cap now (USD), or its price in US$ (TokenValue);
@@ -125,39 +133,19 @@ export function positionScreen(input: {
   // plain follower and no reshape; its own buttons take their place. Closing,
   // collecting and selling stay exactly as for any position.
   const dualRule = dualRuleOf(input.rules, position.address);
-  const gridRule = input.rules.followers.find(
+  // An Auto Grid owns the position: no Zap Out, TP/SL, follower or reshape
+  // (auto-grid-guard.ts refuses them), so their buttons are not drawn. A
+  // legacy Acumula rule (the old accumulate marker) is one of them:
+  // same card, same buttons, "Taxas" included.
+  const grid = input.rules.followers.some(
     (r) => r.position === position.address && r.grid,
   );
-  const grid = gridRule?.grid;
-  // The two trigger bins of a running grid.
-  const gridBins = (() => {
-    const mk = gridRule
-      ? autoGridTriggerMarkers(gridRule, position.pool.binStep)
-      : undefined;
-    const parts = [
-      mk?.down ? `↓ bin ${mk.down.bin}` : undefined,
-      mk?.up ? `↑ bin ${mk.up.bin}` : undefined,
-    ].filter(Boolean);
-    return parts.length ? ` · ${parts.join(" ")}` : "";
-  })();
-  // A grid wider than one transaction: its blocks, or the progress of the
-  // rebalance in blocks under way (the same line: the card keeps its height).
-  const gridBlocks = (() => {
-    const text = gridRule ? autoGridBlocksText(gridRule, true) : undefined;
-    return text ? ` · ${text}` : "";
-  })();
   return {
-    text: positionBlock(input.index, position, input.rules, {
-      detail: true,
+    text: positionBlock(position, input.rules, {
       marketCapUsd: input.marketCapUsd,
+      out: input.out,
+      ...(input.now !== undefined ? { now: input.now } : {}),
       extra: [
-        ...(grid
-          ? [
-              // Bid-Ask + Spot said short, on the same line (the card
-              // keeps its height); the Bid-Ask of always says nothing.
-              `🧩 Auto Grid ${grid.settings.widthPercent}%${grid.settings.shape ? " · BA-Spot" : ""} · ${autoGridTriggerShort(grid.settings)}${gridBlocks}${gridBins}`,
-            ]
-          : []),
         cardFootLine({
           blocking: !!input.blocking,
           fast: input.fast,
@@ -165,6 +153,7 @@ export function positionScreen(input: {
             input.keep === null && keepable.length
               ? null
               : kept.map((token) => token.symbol),
+          ...(input.time ? { time: input.time } : {}),
           links: `${gmgnLink(position.pool.x.mint)} · ${accountLink(position.address, "Solscan")}`,
         }),
       ],
@@ -174,9 +163,9 @@ export function positionScreen(input: {
           ...mainRows(
             ref,
             sends,
-            !!grid,
-            !!grid && !!input.rebalanceNow,
-            !!grid && !!input.exitSell && (!dollar || dollarSale),
+            grid,
+            grid && !!input.rebalanceNow,
+            grid && !!input.exitSell && (!dollar || dollarSale),
             dollar,
             dollarSale,
             dualRule,
@@ -185,19 +174,7 @@ export function positionScreen(input: {
             !!dualRule &&
               !input.rules.exits.some((r) => r.position === position.address),
           ),
-          // Always there, on one row: with an operation of the position
-          // pending "⚠️" leads to it, without one "⏳" to the list. A row
-          // that came and went with every operation moved the others under
-          // the owner's thumb, wherever it was: a tap meant for "🔄" or
-          // "➕ Adicionar" landed on the switch of taxas ao sair por cima.
-          [
-            button("🔄", menuData.refresh(menuData.position(ref))),
-            input.blocking
-              ? button("⚠️", menuData.opDetail(input.blocking))
-              : button("⏳", menuData.ops()),
-            button("⬅ Pools", menuData.pools()),
-            hideButton(),
-          ],
+          navRow(ref, input.blocking, input.around),
         ]
       : input.section === "auto"
         ? dualRule
@@ -219,18 +196,40 @@ export function positionScreen(input: {
                 input,
                 ref,
                 fees,
-                feesRows(ref, sends, !!grid, dollar, dollarSale),
+                feesRows(ref, sends, grid, dollar, dollarSale),
                 operations,
               )
             : [
                 ...(input.section === "fees"
-                  ? feesRows(ref, sends, !!grid, dollar, dollarSale)
-                  : limitedMoreRows(ref, !!grid, dollar)),
+                  ? feesRows(ref, sends, grid, dollar, dollarSale)
+                  : limitedMoreRows(ref, grid, dollar)),
                 // A section goes back to the card.
                 [button("⬅ Posição", menuData.position(ref)), menuButton()],
                 operations,
               ],
   };
+}
+/** The card's last row, always four buttons in the same places: refresh, the
+ * position before, home, the position after. An operation of the position
+ * pending takes the place of the one before ("⚠️" leads to it); a position
+ * alone (or a ladder's part) has "⏳", the operations, there. */
+function navRow(
+  ref: string,
+  blocking: string | undefined,
+  around: PositionsAround | undefined,
+): InlineButton[] {
+  const to = (at: { ref: string; name: string }, text: string) =>
+    button(text, menuData.position(at.ref));
+  return [
+    button("🔄", menuData.refresh(menuData.position(ref))),
+    blocking
+      ? button("⚠️", menuData.opDetail(blocking))
+      : around
+        ? to(around.previous, `◀ ${clip(around.previous.name, 8)}`)
+        : button("⏳", menuData.ops()),
+    menuButton(),
+    ...(around ? [to(around.next, `${clip(around.next.name, 8)} ▶`)] : []),
+  ];
 }
 /** The card's main buttons: leaving the position and the sections. Fixed
  * rows, so a tap never lands on a button that moved. ♻️ Reshape only opens
@@ -255,20 +254,22 @@ function mainRows(
   return [
     dollar && !dollarSale
       ? [
-          button(
-            grid ? "⏹ Sacar e encerrar" : "⏹ Encerrar",
-            sends(menuData.close(ref)),
+          danger(
+            button(
+              grid ? "⏹ Sacar e encerrar" : "⏹ Encerrar",
+              sends(menuData.close(ref)),
+            ),
           ),
         ]
       : grid
-        ? [button("⏹ Sacar e encerrar", sends(menuData.close(ref)))]
+        ? [danger(button("⏹ Sacar e encerrar", sends(menuData.close(ref))))]
         : dollar || dual
           ? [
-              button("⚡ Zap Out", sends(menuData.zapOut(ref))),
-              button("⏹ Encerrar", sends(menuData.close(ref))),
+              danger(button("⚡ Zap Out", sends(menuData.zapOut(ref)))),
+              danger(button("⏹ Encerrar", sends(menuData.close(ref)))),
             ]
           : [
-              button("⚡ Zap Out", sends(menuData.zapOut(ref))),
+              danger(button("⚡ Zap Out", sends(menuData.zapOut(ref)))),
               button("♻️ Reshape", menuData.reshape(ref)),
             ],
     // Always a review (never `sends`): the preview is what the owner confirms.
@@ -277,7 +278,7 @@ function mainRows(
       : []),
     // Always a review too: it ends the rule and sells the token.
     ...(exitSell
-      ? [[button("💱 Fechar e vender", menuData.exitSell(ref))]]
+      ? [[danger(button("💱 Fechar e vender", menuData.exitSell(ref)))]]
       : []),
     // The dollar world has no plain follower: only its TP/SL. Nor has a dual
     // position (its own follower runs it): its TP/SL armed before shares the
@@ -501,9 +502,9 @@ function moreRows(
   sends: (data: string) => string,
   operations: InlineButton[],
   dual = false,
-  /** "🪜 Próximo andar" (it only opens its screen): on a row of its own
-   * between the PnL card's and the keep switches', so a row of a switch never
-   * moves up under "⚙️ Mais". */
+  /** "🪜 Próximo andar" (it only opens its screen): with the picture of the
+   * range, on a row between the PnL card's and the keep switches', so a row of
+   * a switch never moves up under "⚙️ Mais". */
   nextFloor = false,
 ): InlineButton[][] {
   const keep = keepable.length
@@ -516,6 +517,10 @@ function moreRows(
         ),
       )
     : undefined;
+  const range = button("🖼 Faixa", menuData.rangePicture(ref));
+  // "⏰ Lembrar" only opens its screen (telegram-reminders.ts): safe on any
+  // row, like "🖼 Faixa" beside it.
+  const remind = button("⏰ Lembrar", menuData.remind(ref));
   // "💵 Entrada" only opens its screen: safe on any row.
   const card = [
     button("🖼 Card PnL", menuData.card(ref)),
@@ -526,18 +531,28 @@ function moreRows(
   // row with.
   if (dual)
     return [
-      [button("➕ Adicionar", menuData.add(ref))],
+      [button("➕ Adicionar", menuData.add(ref)), range, remind],
       keep ?? operations,
       card,
       ...(keep ? [operations] : []),
     ];
   return [
     [
-      button("⏹ Encerrar", sends(menuData.close(ref))),
+      danger(button("⏹ Encerrar", sends(menuData.close(ref)))),
       button("➕ Adicionar", menuData.add(ref)),
     ],
     card,
-    ...(nextFloor ? [[button("🪜 Próximo andar", menuData.floor(ref))]] : []),
+    // Each opens its review and sends nothing by itself (never `sends`):
+    // safe on any row, like the two rows around it.
+    [
+      button("➖ Tirar metade", menuData.removeHalf(ref)),
+      button("↕️ Mover faixa", menuData.moveRange(ref)),
+    ],
+    [
+      ...(nextFloor ? [button("🪜 Próximo andar", menuData.floor(ref))] : []),
+      range,
+      remind,
+    ],
     keep ?? operations,
   ];
 }
@@ -546,12 +561,18 @@ function moreRows(
  * grid's token is kept by the grid itself and let go only when it is ended:
  * a switch here would undo what the strategy depends on. */
 function limitedMoreRows(ref: string, grid: boolean, dollar: boolean) {
+  const range = button("🖼 Faixa", menuData.rangePicture(ref));
+  // Only opens its screen, in every world (telegram-reminders.ts).
+  const remind = button("⏰ Lembrar", menuData.remind(ref));
   return [
     [
       button("➕ Adicionar", menuData.add(ref)),
       button("💵 Entrada", menuData.entry(ref)),
+      ...(grid && !dollar ? [] : [range]),
     ],
-    ...(grid && !dollar ? [[button("🖼 Card PnL", menuData.card(ref))]] : []),
+    grid && !dollar
+      ? [button("🖼 Card PnL", menuData.card(ref)), range, remind]
+      : [remind],
   ];
 }
 /** The callback data of a button that sends: marked when the screen says

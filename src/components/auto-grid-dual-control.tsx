@@ -104,6 +104,8 @@ export function AutoGridDualControl({
   const s = rule.settings;
   const range = positionPriceRange(position);
   const [busy, setBusy] = useState(false);
+  /** The action sent and not answered: its button says so. */
+  const [acting, setActing] = useState<Parameters<DualRun>[0]["action"]>();
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
   const [ending, setEnding] = useState(false);
@@ -179,6 +181,7 @@ export function AutoGridDualControl({
     done: string,
   ): Promise<boolean> {
     setBusy(true);
+    setActing(request.action);
     setError(undefined);
     setNote(undefined);
     try {
@@ -191,6 +194,7 @@ export function AutoGridDualControl({
       return true;
     } finally {
       setBusy(false);
+      setActing(undefined);
     }
   }
 
@@ -576,11 +580,13 @@ export function AutoGridDualControl({
           ) : (
             <Play size={16} aria-hidden="true" />
           )}
-          {busy
-            ? uiText("Aguarde…")
-            : state.running
-              ? uiText("Pausar")
-              : uiText("Retomar")}
+          {acting === "pause"
+            ? uiText("Pausando…")
+            : acting === "resume"
+              ? uiText("Retomando…")
+              : state.running
+                ? uiText("Pausar")
+                : uiText("Retomar")}
         </button>
         <button
           type="button"
@@ -739,8 +745,11 @@ export function AutoGridDualControl({
             disabled={busy || !!editorProblem}
             onClick={() => {
               const change = dualAdjustChange(editing.base, draft, s);
-              setEditing(null);
-              if (!change) return;
+              if (!change) {
+                setEditing(null);
+                return;
+              }
+              // Refused, the form stays with what was typed.
               void command(
                 {
                   action: "settings",
@@ -748,10 +757,13 @@ export function AutoGridDualControl({
                   settings: change,
                 },
                 "Auto Grid dual ajustado: vale nas próximas mudanças de faixa e nos próximos rebalanceamentos.",
-              );
+              ).then((saved) => {
+                if (saved) setEditing(null);
+              });
             }}
           >
-            <FloppyDisk size={16} aria-hidden="true" /> {uiText("Salvar")}
+            <FloppyDisk size={16} aria-hidden="true" />{" "}
+            {acting === "settings" ? uiText("Salvando…") : uiText("Salvar")}
           </button>
         </div>
       )}
@@ -767,14 +779,17 @@ export function AutoGridDualControl({
             className="button small danger"
             disabled={busy}
             onClick={() => {
-              setEnding(false);
               void command(
                 { action: "end", position: position.address },
                 "Auto Grid dual encerrado. A posição ficou como estava.",
-              );
+              ).then((ended) => {
+                if (ended) setEnding(false);
+              });
             }}
           >
-            {uiText("Confirmar encerramento")}
+            {acting === "end"
+              ? uiText("Encerrando…")
+              : uiText("Confirmar encerramento")}
           </button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { headroomPercent } from "./headroom";
 import Decimal from "decimal.js";
 import { autoGridTriggerMode, gridLive } from "./auto-grid-policy";
 import type { AutoGridDualRule } from "./auto-grid-dual-policy";
@@ -160,6 +161,10 @@ function gridTarget(
   const s = rule.grid!.settings;
   if (autoGridTriggerMode(s) !== "price")
     return { skip: "gatilho no modelo antigo (distância até a borda)" };
+  // The simulation places the whole range under the price: it would judge
+  // another grid than this one.
+  if (headroomPercent(s))
+    return { skip: "faixa com espaço acima do preço, que a simulação não faz" };
   const mintX = rule.mintX ?? meta.mintX,
     mintY = rule.mintY ?? meta.mintY;
   const quote = ruleQuote({ quote: rule.quote, mintX, mintY });

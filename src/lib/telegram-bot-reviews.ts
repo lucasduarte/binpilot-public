@@ -116,13 +116,16 @@ export function createBotReviews(bot: BotContext) {
           : {}),
         ...(w.selection.tpsl ? { tpsl: openingTpsl(prefs) } : {}),
         ...(w.selection.feesAbove ? { feesAbove: true } : {}),
+        ...(w.selection.abovePercent
+          ? { abovePercent: w.selection.abovePercent }
+          : {}),
       },
       {
         messageId,
         back: [
           [
             { text: "⬅ Voltar", callback_data: menuData.back(w.id) },
-            { text: "🏠 Menu", callback_data: menuData.home() },
+            { text: "📊 Início", callback_data: menuData.home() },
           ],
         ],
         ...(retry ? { retry } : {}),

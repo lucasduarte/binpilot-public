@@ -1,6 +1,6 @@
 "use client";
 import { uiText } from "@/lib/i18n";
-import { X, Check } from "@phosphor-icons/react";
+import { X, Check, Warning } from "@phosphor-icons/react";
 import { SmartWalletToasts } from "../smart-wallets";
 import { TransactionDockCard, TransactionTray } from "../transaction-dock";
 import { ProtectionDock } from "../protection-dock";
@@ -13,6 +13,9 @@ import type { Poll } from "../shared-poll";
 import type { TerminalTab } from "@/lib/terminal-routes";
 import type { Dispatch, SetStateAction } from "react";
 import type { SmartWalletsView } from "@/lib/smart-wallet-view";
+
+/** A toast that says something did not happen wears no check mark. */
+export const toastFailed = (text: string) => /^(?:Não |Falha)/.test(text);
 
 /** The floating monitors (transactions tray, TP/SL dock) and the bottom
  * notices (smart wallet toasts, the panel's toast). */
@@ -34,6 +37,7 @@ export function TerminalDocks({
   setTab,
   setToast,
   setTransactionNotices,
+  silentOperations,
   smartPoll,
   toast,
   transactionNotices,
@@ -63,6 +67,8 @@ export function TerminalDocks({
   setTab: (next: TerminalTab) => void;
   setToast: Dispatch<SetStateAction<string>>;
   setTransactionNotices: Dispatch<SetStateAction<TransactionNotice[]>>;
+  /** Operations nobody answers about, by when they were last heard of. */
+  silentOperations: ReadonlyMap<string, number>;
   smartPoll: Poll<SmartWalletsView>;
   toast: string;
   transactionNotices: TransactionNotice[];
@@ -112,6 +118,11 @@ export function TerminalDocks({
                   currentOp?.id === notice.operationId &&
                   executionConnectionError
                 }
+                silentSince={
+                  notice.operationId
+                    ? silentOperations.get(notice.operationId)
+                    : undefined
+                }
                 onDetails={() => {
                   if (operation) resume(operation);
                 }}
@@ -153,12 +164,15 @@ export function TerminalDocks({
         <SmartWalletToasts
           poll={smartPoll}
           hidden={hidden}
-          onCopy={(target) => void copySmart(target)}
+          onCopy={copySmart}
           onOpenTab={() => setTab("smart")}
         />
         {toast && (
-          <div className="toast" role="status">
-            <Check size={18} />
+          <div
+            className={`toast${toastFailed(toast) ? " is-failed" : ""}`}
+            role="status"
+          >
+            {toastFailed(toast) ? <Warning size={18} /> : <Check size={18} />}
             <span>{uiText(toast)}</span>
             <button
               aria-label={uiText("Fechar notificação")}

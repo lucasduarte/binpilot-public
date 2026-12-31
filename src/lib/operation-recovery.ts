@@ -23,7 +23,8 @@ import {
   canPositionExitBroadcast,
   positionExitId,
 } from "./position-exit-access";
-import { markExitHold } from "./exit-hold";
+import { exitHeldByOwner, markExitHold } from "./exit-hold";
+import { operationFailedUndone } from "./operation-state";
 import { EXIT_REVIEW_BY_OWNER } from "./position-exit-policy";
 import { automationPaused, exitAutomationPaused } from "./automation-safety";
 import {
@@ -34,7 +35,12 @@ import {
 import { budgetFellShort } from "./transaction-optimization";
 import { notify } from "./notify";
 import { attentionFooter, operationResumable } from "./telegram-menu";
-import type { Operation, PositionExitRule, RangeFollowRule } from "./types";
+import type {
+  Operation,
+  PositionExitRule,
+  RangeFollowRule,
+  RecoveryPauseCause,
+} from "./types";
 import { withRpcExecutionPriority } from "./rpc-scheduler";
 import { InsufficientOperationFunds } from "./operation-funding";
 import { jitoTipTransfer } from "./transaction-delivery";
@@ -439,6 +445,32 @@ export function renewalRefusedByPrice(
   );
 }
 const SIMULATION_REFUSED = "Simulação recusada antes da assinatura";
+/** The pause of a TP/SL's exit that failed with nothing of it done: its
+ * rule gives it up and builds another by itself, or pauses and says that
+ * the protection is off (position-exit-retry.ts `rebuildRevertedExit`). */
+const undoneExit = (op: Operation): { cause?: RecoveryPauseCause } =>
+  op.input.exitRuleId && operationFailedUndone(op) ? { cause: "failed" } : {};
+/** The TP/SL that owns this exit goes on with it by itself and says so in
+ * its own words (position-exit-tick-operation.ts): the pause is no verdict
+ * on the plan (`recovery.cause`), the rule is still waiting for this very
+ * operation, and the owner did not hold its sale. "Operação precisa de
+ * atenção", with its buttons, would ask the owner for what the bot is
+ * already doing. */
+async function exitRuleTakesPause(op: Operation) {
+  if (!op.input.exitRuleId || !op.recovery?.cause || exitHeldByOwner(op))
+    return false;
+  const rule = await get<PositionExitRule>(
+    "position-exit",
+    op.input.exitRuleId,
+    op.wallet,
+  ).catch(
+    (error) => (
+      logSwallowed("operation-recovery:exitRuleTakesPause", error),
+      null
+    ),
+  );
+  return rule?.state === "exiting" && rule.pendingOperation === op.id;
+}
 /** The first line of an attention notice: a DLMM move refused in simulation
  * by the price is said in words, the program's error stays in the record. */
 function attentionMessage(op: Pick<Operation, "input">, message: string) {
@@ -475,8 +507,10 @@ async function setState(
   op: Operation,
   state: "running" | "paused" | "stopped",
   message: string,
-  /** `quiet`: no attention notice (the caller tells it, grouped). */
-  options: { quiet?: boolean } = {},
+  /** `quiet`: no attention notice (the caller tells it, grouped). `cause`:
+   * why it paused, when the pause is no verdict on the plan
+   * (RecoveryPauseCause). */
+  options: { quiet?: boolean; cause?: RecoveryPauseCause } = {},
 ) {
   if (op.cancelledAt) return op;
   const before = structuredClone(op);
@@ -485,6 +519,7 @@ async function setState(
     renewals: op.recovery?.renewals || 0,
     message,
     at: new Date().toISOString(),
+    ...(state === "paused" && options.cause ? { cause: options.cause } : {}),
   };
   if (op.zapOut && op.zapOut.state !== "completed" && state !== "running") {
     op.zapOut.state = "paused";
@@ -497,6 +532,8 @@ async function setState(
     !options.quiet &&
     before.recovery?.state !== "paused" &&
     !(await followerReportsPause(op)) &&
+    // Its TP/SL goes on with the exit and says so itself.
+    !(await exitRuleTakesPause(op)) &&
     // Its rule ends the claim and says what became of it (fees-above.ts).
     !isFeesAboveClaim(op) &&
     // An opening the price stopped half way is ended by the engine itself,
@@ -881,11 +918,16 @@ export async function stopRecoveryByOwner(id: string, wallet: string) {
 /** `onlyIf`: checked on the exact record the compare-and-swap replaces (an
  * automatic release cancels only what is still abandoned); false returns it
  * untouched. `byOwner`: the owner's own "Cancelar" (`cancelledBy`), which no
- * automation takes for an interruption to build again. */
+ * automation takes for an interruption to build again. `reason`: why an
+ * automation gave it up (`cancelReason`). */
 export async function cancelOperation(
   id: string,
   wallet: string,
-  options: { onlyIf?: (op: Operation) => boolean; byOwner?: boolean } = {},
+  options: {
+    onlyIf?: (op: Operation) => boolean;
+    byOwner?: boolean;
+    reason?: Operation["cancelReason"];
+  } = {},
 ) {
   // Retry only the compare-and-swap, never a transaction. A confirmation may
   // arrive concurrently; preserve it rather than overwriting chain progress.
@@ -902,6 +944,7 @@ export async function cancelOperation(
     const before = structuredClone(op);
     op.cancelledAt = new Date().toISOString();
     if (options.byOwner) op.cancelledBy = "owner";
+    else if (options.reason) op.cancelReason = options.reason;
     // Stopping the conversion cannot undo a completed withdrawal or hide its
     // closed-position PnL. cancelledAt still blocks every further broadcast.
     op.status =
@@ -1153,7 +1196,9 @@ export async function recoveryCycle(
         if (!(error instanceof AtomicZapQuoteExpired)) throw error;
         // Keep the signature observable; no first provider request passed the
         // quote gate, so it must not turn into a stale first broadcast now.
-        return setState(op, "paused", error.message);
+        return setState(op, "paused", error.message, {
+          cause: "atomic-quote",
+        });
       }
     }
     return advanceApprovedOperation(op);
@@ -1168,7 +1213,7 @@ export async function recoveryCycle(
     assertAtomicZapQuoteFresh(op);
   } catch (error) {
     if (!(error instanceof AtomicZapQuoteExpired)) throw error;
-    return setState(op, "paused", error.message);
+    return setState(op, "paused", error.message, { cause: "atomic-quote" });
   }
   // Refresh unsigned tails early. Reshape signatures, even locally unsent,
   // require finalized resolution before replacement below.
@@ -1202,6 +1247,7 @@ export async function recoveryCycle(
           advanced,
           "paused",
           (await pausedByPriceText(advanced)) ?? rejected.error!,
+          undoneExit(advanced),
         );
       }
       return advanced;
@@ -1263,6 +1309,7 @@ export async function recoveryCycle(
       op,
       "paused",
       "Limite de três renovações atingido. Confira a rede e execute novamente após revisão.",
+      { cause: "renewals" },
     );
   // Prove the old signature cannot succeed before replacing it. A processed
   // or confirmed signature is never discarded, even beyond the expiry height.
@@ -1306,6 +1353,7 @@ export async function recoveryCycle(
         // says what was (not) deposited instead of "check it".
         (await pausedByPriceText(op)) ??
           "Falha do programa confirmada. Confira saldo, faixa e slippage; os limites não serão alterados automaticamente.",
+        undoneExit(op),
       );
     }
     if (verdict === null) {
@@ -1325,6 +1373,7 @@ export async function recoveryCycle(
       "paused",
       (await pausedByPriceText(op)) ??
         "A simulação recusou a operação. Corrija a causa e revise o plano; nenhuma etapa posterior foi enviada.",
+      undoneExit(op),
     );
   }
   if (
@@ -1637,6 +1686,12 @@ export async function startRecovery(
               : !vaultLocked && job.lag
                 ? `Recuperação pausada por tempo limite: RPC atrasado há ${streakMinutes(job.lag)} min (${job.lag.count} ${job.lag.count === 1 ? "leitura" : "leituras"} sem veredito). Confira o RPC e retome pelo histórico.`
                 : "Recuperação pausada por tempo limite ou cofre bloqueado. Desbloqueie e revise para continuar.",
+          // The deadline of a provider that kept failing or lagging says
+          // nothing about the plan: the TP/SL that owns the exit goes on
+          // with it (position-exit-tick-operation.ts).
+          !vaultLocked && (job.transient || job.lag)
+            ? { cause: "provider" }
+            : {},
         );
       forgetJob(op.id);
       return;
@@ -1716,16 +1771,28 @@ export async function startRecovery(
       ) {
         const current = await get<Operation>("operation", op.id, job.wallet);
         if (current?.recovery?.state === "running")
-          await setState(current, "paused", error.message);
+          await setState(
+            current,
+            "paused",
+            error.message,
+            error instanceof AtomicZapQuoteExpired
+              ? { cause: "atomic-quote" }
+              : {},
+          );
         forgetJob(op.id);
         return;
       }
-      // A protective exit is not stopped for good by a provider failing for
-      // a while (429, timeout, a node behind): those back off apart from
-      // the six errors, until the job's deadline, the ten minutes a
-      // protection waits on the provider (transient-failure.ts). Any other
-      // error counts as always.
-      if (isProtectiveSale(op) && transientRpcFailure(error))
+      // The exit of a TP/SL is not stopped for good by a provider failing
+      // for a while (429, timeout, a node behind): those back off apart
+      // from the six errors, until the job's deadline, the ten minutes an
+      // exit waits on the provider here (transient-failure.ts); its rule
+      // then goes on with it. A take profit's exit too: the pause of its
+      // operation pauses the rule, and with it the stop loss of the same
+      // position. Any other error counts as always.
+      if (
+        (isProtectiveSale(op) || !!op.input.exitRuleId) &&
+        transientRpcFailure(error)
+      )
         job.transient = nextTransientStreak(job.transient, Date.now());
       else job.errors++;
       // A protective sale under way is not paused by a provider that fails

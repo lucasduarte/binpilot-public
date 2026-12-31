@@ -1,4 +1,5 @@
 "use client";
+import type { CommandAnswer } from "../use-command";
 import { countOf } from "@/lib/plural";
 import type { AutoGridCommand } from "../auto-grid-control";
 import { AutoGridActivation } from "../auto-grid-activation";
@@ -81,11 +82,18 @@ export function useAutomationCommands({
   signingMode: "vault" | "external";
   usdcWorld: UsdcWorldLite;
 }) {
+  /** A command that was not done: the page's banner keeps it until it is
+   * closed, and the button that asked says it too (use-command.tsx). */
+  const refused = (cause: unknown, fallback: string) => {
+    const message = cause instanceof Error ? cause.message : fallback;
+    setError(message);
+    return message;
+  };
   async function changePositionExit(
     position: { address: string; pool: { address: string } },
     command: ExitTriggerCommand,
     config?: ExitTriggerConfig,
-  ): Promise<boolean> {
+  ): Promise<CommandAnswer> {
     const wallet = account?.address;
     if (!wallet) {
       setWalletDialog(true);
@@ -115,13 +123,8 @@ export function useAutomationCommands({
         return true;
       });
     } catch (error) {
-      if (exitWalletRef.current === wallet)
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível atualizar o TP/SL.",
-        );
-      return false;
+      if (exitWalletRef.current !== wallet) return false;
+      return refused(error, "Não foi possível atualizar o TP/SL.");
     } finally {
       if (exitWalletRef.current === wallet) setExitBusy(null);
     }
@@ -130,11 +133,11 @@ export function useAutomationCommands({
     position: Position,
     minSol: string | null,
     reinvest?: boolean,
-  ) {
+  ): Promise<CommandAnswer> {
     const wallet = account?.address;
     if (!wallet) {
       setWalletDialog(true);
-      return;
+      return false;
     }
     setFeesInRangeBusy(position.address);
     try {
@@ -167,12 +170,8 @@ export function useAutomationCommands({
         );
       });
     } catch (error) {
-      if (exitWalletRef.current === wallet)
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível mudar a coleta na faixa.",
-        );
+      if (exitWalletRef.current !== wallet) return false;
+      return refused(error, "Não foi possível mudar a coleta na faixa.");
     } finally {
       if (exitWalletRef.current === wallet) setFeesInRangeBusy(null);
     }
@@ -182,11 +181,11 @@ export function useAutomationCommands({
   async function changeEdgeFlip(
     position: Position,
     flip: Pick<EdgeFlip, "center" | "edge" | "edgeBins"> | null,
-  ) {
+  ): Promise<CommandAnswer> {
     const wallet = account?.address;
     if (!wallet) {
       setWalletDialog(true);
-      return;
+      return false;
     }
     setFeesInRangeBusy(position.address);
     try {
@@ -216,12 +215,8 @@ export function useAutomationCommands({
         );
       });
     } catch (error) {
-      if (exitWalletRef.current === wallet)
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível mudar a troca de forma.",
-        );
+      if (exitWalletRef.current !== wallet) return false;
+      return refused(error, "Não foi possível mudar a troca de forma.");
     } finally {
       if (exitWalletRef.current === wallet) setFeesInRangeBusy(null);
     }
@@ -229,11 +224,11 @@ export function useAutomationCommands({
   async function changeTpLadder(
     position: Position,
     ladder: TpLadderInput | null,
-  ) {
+  ): Promise<CommandAnswer> {
     const wallet = account?.address;
     if (!wallet) {
       setWalletDialog(true);
-      return;
+      return false;
     }
     setFeesInRangeBusy(position.address);
     try {
@@ -261,12 +256,8 @@ export function useAutomationCommands({
         notify(ladder ? "TP em escada salvo." : "TP em escada desligado.");
       });
     } catch (error) {
-      if (exitWalletRef.current === wallet)
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível mudar o TP em escada.",
-        );
+      if (exitWalletRef.current !== wallet) return false;
+      return refused(error, "Não foi possível mudar o TP em escada.");
     } finally {
       if (exitWalletRef.current === wallet) setFeesInRangeBusy(null);
     }
@@ -286,9 +277,7 @@ export function useAutomationCommands({
         rule={feesInRangeRule(p)}
         busy={feesInRangeBusy === p.address}
         disabled={!account || signingMode === "external"}
-        onSave={(minSol, reinvest) =>
-          void changeFeesInRange(p, minSol, reinvest)
-        }
+        onSave={(minSol, reinvest) => changeFeesInRange(p, minSol, reinvest)}
         loadEstimate={() =>
           api<FeesInRangeEstimate>(`fees-in-range?position=${p.address}`)
         }
@@ -298,14 +287,14 @@ export function useAutomationCommands({
         rule={feesInRangeRule(p)}
         busy={feesInRangeBusy === p.address}
         disabled={!account || signingMode === "external"}
-        onSave={(ladder) => void changeTpLadder(p, ladder)}
+        onSave={(ladder) => changeTpLadder(p, ladder)}
       />
       <EdgeFlipControl
         position={p}
         rule={feesInRangeRule(p)}
         busy={feesInRangeBusy === p.address}
         disabled={!account || signingMode === "external"}
-        onSave={(flip) => void changeEdgeFlip(p, flip)}
+        onSave={(flip) => changeEdgeFlip(p, flip)}
       />
     </>
   );
@@ -328,10 +317,10 @@ export function useAutomationCommands({
     command: "enable" | "pause",
     distribution: Strategy,
     limits?: FollowLimits,
-  ) {
+  ): Promise<CommandAnswer> {
     if (!account) {
       setWalletDialog(true);
-      return;
+      return false;
     }
     const wallet = account.address;
     setFollowBusy(position.address);
@@ -355,7 +344,7 @@ export function useAutomationCommands({
           ? `Acompanhamento ativado. Próximo movimento: ${followCardSummary(rule, position.activeId, position.pool.binStep)}. Depois de mover, a faixa fica ${countOf(rule.gap, "bin", "bins")} abaixo do preço.`
           : true;
       });
-      if (!applied) return;
+      if (!applied) return false;
       notify(
         command === "pause"
           ? "Acompanhamento pausado. Uma transação já enviada ainda pode confirmar."
@@ -364,11 +353,7 @@ export function useAutomationCommands({
             : "Acompanhamento ativado.",
       );
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Não foi possível atualizar o acompanhamento.",
-      );
+      return refused(e, "Não foi possível atualizar o acompanhamento.");
     } finally {
       setFollowBusy(null);
     }
@@ -552,13 +537,13 @@ export function useAutomationCommands({
   async function changeAutoGrid(
     position: Position,
     request: AutoGridCommand,
-  ): Promise<string | undefined> {
+  ): Promise<string | false | undefined> {
     if (!account) {
       setWalletDialog(true);
       // A dialog that waits for the answer must not read this as sent.
       return request.command === "grid-rebalance-now"
         ? "Conecte a carteira. Nada foi enviado."
-        : undefined;
+        : false;
     }
     const wallet = account.address;
     const grid = followers.find((r) => r.position === position.address)?.grid;
@@ -590,7 +575,7 @@ export function useAutomationCommands({
       if (!applied)
         return request.command === "grid-rebalance-now"
           ? "A carteira mudou durante o pedido. Confira a posição antes de pedir de novo."
-          : undefined;
+          : false;
       notify(
         request.command === "pause"
           ? `${name} pausado. Uma transação já enviada ainda pode confirmar.`
@@ -615,8 +600,9 @@ export function useAutomationCommands({
         e instanceof Error
           ? e.message
           : `Não foi possível atualizar o ${name}.`;
-      if (request.command === "grid-rebalance-now") return message;
-      setError(message);
+      // Its dialog says it; the other commands' button and the banner do.
+      if (request.command !== "grid-rebalance-now") setError(message);
+      return message;
     } finally {
       setFollowBusy(null);
     }

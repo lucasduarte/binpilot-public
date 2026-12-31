@@ -1,3 +1,4 @@
+import { headroomPercent } from "./headroom";
 import { liquidityRange } from "./math";
 import { strategies } from "./strategies";
 import { SOL } from "./tokens";
@@ -14,6 +15,9 @@ export interface ZapInPreset {
   widthPercent: number;
   /** Arm the automatic range follow on opening. */
   followRange: boolean;
+  /** Room above the price, in percent (headroom.ts; absent: none): the SOL
+   * goes below as always and the range goes on above it, born empty. */
+  abovePercent?: number;
 }
 export const defaultZapInPreset: ZapInPreset = {
   strategy: "bidask-spot",
@@ -52,14 +56,15 @@ export function zapInRange(
   pool: Pick<Pool, "price" | "binStep" | "x" | "y" | "activeId">,
   preset: ZapInPreset,
 ) {
+  const above = headroomPercent(preset);
   const range = liquidityRange(
     pool.price,
     preset.widthPercent,
-    0,
+    above,
     pool.binStep,
     pool.x.decimals,
     pool.y.decimals,
-    "bid",
+    above ? "room" : "bid",
     pool.activeId,
   );
   const bins = range.maxBin - range.minBin + 1;
@@ -90,7 +95,9 @@ export function zapInInput(
   if (!SOL_AMOUNT.test(amount) || !(Number(amount) > 0))
     throw new Error("Informe uma quantidade de SOL válida.");
   const range = zapInRange(pool, preset);
-  const follow = options.follow && preset.followRange;
+  // Room above and the follower do not go together (validation.ts).
+  const above = headroomPercent(preset) > 0;
+  const follow = options.follow && preset.followRange && !above;
   return {
     action: "open",
     pool: pool.address,
@@ -100,6 +107,7 @@ export function zapInInput(
     amountX: "0",
     amountY: amount,
     followRange: follow,
+    ...(above ? { headroom: true as const } : {}),
     ...(follow
       ? {
           followLimits: defaultFollowLimits,

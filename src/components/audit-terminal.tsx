@@ -43,6 +43,9 @@ export function AuditTerminal({
   const [live, setLive] = useState(true);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
+  /** Reads in a row that failed: from the third the seal stops saying that
+   * the page is live (one or two are no news at 3 s each). */
+  const [misses, setMisses] = useState(0);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -84,14 +87,16 @@ export function AuditTerminal({
         setNext(page.nextCursor);
         setError(page.error || "");
         setLoaded(true);
+        setMisses(0);
         setUpdated(new Date().toLocaleTimeString(uiLocale()));
       } catch (cause) {
-        if (!controller.signal.aborted)
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Falha ao consultar registros.",
-          );
+        if (controller.signal.aborted) return;
+        setMisses((n) => n + 1);
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Falha ao consultar registros.",
+        );
       } finally {
         if (!controller.signal.aborted) {
           setBusy(false);
@@ -150,9 +155,14 @@ export function AuditTerminal({
         <div>
           <TerminalWindow size={22} />
           <strong>{uiText("Registro de eventos")}</strong>
-          <span className={`audit-live ${live && !before ? "active" : ""}`}>
+          <span
+            className={`audit-live ${live && !before ? (misses >= 3 ? "is-stuck" : "active") : ""}`}
+            role="status"
+          >
             {live && !before
-              ? uiText("Ao vivo · 3s")
+              ? misses >= 3
+                ? uiText("Sem resposta")
+                : uiText("Ao vivo · 3s")
               : uiText("Histórico pausado")}
           </span>
         </div>
@@ -263,6 +273,10 @@ export function AuditTerminal({
         {!events.length &&
           (loaded ? (
             <p className="audit-empty">{uiText("Nenhum evento.")}</p>
+          ) : error ? (
+            <p className="audit-empty">
+              {uiText("Não consegui ler os registros.")}
+            </p>
           ) : (
             <Skeleton label="Carregando registros…" count={6} />
           ))}

@@ -1,14 +1,7 @@
-import { logSwallowed } from "./diagnostic-log";
 import { formatLocalTime, pairName } from "./telegram-format";
-import {
-  positionBack,
-  positionScreen,
-  reshapeScreen,
-  type MenuTap,
-} from "./telegram-menu";
+import { positionBack, reshapeScreen, type MenuTap } from "./telegram-menu";
 import { MUTE_MS } from "./telegram-prefs";
 import { SOL } from "./tokens";
-import { usdcWorldState } from "./usdc-flag";
 import Decimal from "decimal.js";
 import type { MenuTarget, Located } from "./telegram-bot-types";
 import { TELEGRAM_MENU_TTL_MS, REST_MIN_SOL, GONE } from "./telegram-bot-texts";
@@ -30,6 +23,8 @@ type PositionTap = Extract<
       | "addType"
       | "addRest"
       | "exitSell"
+      | "removeHalf"
+      | "moveRange"
       | "close"
       | "zapOut"
       | "claim"
@@ -62,37 +57,13 @@ export async function runPositionTap(
     case "position":
     case "positionSection": {
       if (!located) return void (await render(goneScreen()));
-      const [rules, blocking, marketCapUsd] = await Promise.all([
-        bot.rulesFor(located.wallet),
-        bot.blockingOf(located.wallet, located.position.address),
-        bot.capOf(located.position.pool),
-      ]);
       const shown = await render(
-        positionScreen({
-          index: located.index,
-          position: located.position,
-          rules,
+        await bot.positionView(
+          chatId,
+          located,
           ref,
-          marketCapUsd,
-          // null: unreadable, said so on the card (never "nenhum").
-          keep: await bot
-            .keepOf(located.wallet)
-            .catch(
-              (error) => (logSwallowed("telegram-bot:runMenu#2", error), null),
-            ),
-          feesAbove: !!d.feesAbove,
-          feesInRange: !!d.feesInRange,
-          rebalanceNow: !!d.followers.rebalanceNow,
-          exitSell: !!d.followers.exitSell,
-          gridActivation: !!d.followers.gridActivation,
-          nextFloor: !!d.floors,
-          ...(usdcWorldState().sell ? { dollarSell: true } : {}),
-          ...((await bot.fastOpenOn(located.wallet)) ? { fast: true } : {}),
-          ...(tap.type === "positionSection" ? { section: tap.section } : {}),
-          ...(blocking
-            ? { blocking: await bot.commandRef(chatId, blocking.id) }
-            : {}),
-        }),
+          tap.type === "positionSection" ? { section: tap.section } : {},
+        ),
       );
       bot.noteFreshScreen(chatId, shown);
       if (tap.type === "positionSection" && tap.section === "more")
@@ -180,7 +151,7 @@ export async function runPositionTap(
       )
         return "Nada a adicionar: esta abertura não ficou parcial.";
       const busy = bot.busyFor(address);
-      if (busy) return busy.slice(0, 190);
+      if (busy) return busy;
       const position = (await bot.readPositions(found.wallet)).find(
         (p) => p.address === address,
       );
@@ -243,6 +214,24 @@ export async function runPositionTap(
           name: "fecharvender",
           position: byAddress(located!.position.address),
         },
+        atPosition,
+      );
+      return;
+    case "removeHalf":
+      await bot.writeCommand(
+        chatId,
+        {
+          name: "retirar",
+          position: byAddress(located!.position.address),
+          percent: 50,
+        },
+        atPosition,
+      );
+      return;
+    case "moveRange":
+      await bot.writeCommand(
+        chatId,
+        { name: "mover", position: byAddress(located!.position.address) },
         atPosition,
       );
       return;

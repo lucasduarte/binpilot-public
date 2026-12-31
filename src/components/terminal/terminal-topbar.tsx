@@ -17,7 +17,11 @@ import {
 import { EngineChip } from "../engine-status";
 import { RpcLatencyChip } from "../rpc-latency-chip";
 import { BrandMark } from "../terminal-presentation";
-import { alertTime, number, time } from "./terminal-helpers";
+import { alertTime, number } from "./terminal-helpers";
+import { useNow } from "../use-now";
+import { ageKind, ageText, isAged, type ReadState } from "@/lib/data-age";
+import { fuelText, type MoveFuel } from "@/lib/move-fuel";
+import { PORTFOLIO_STALE_MS } from "@/lib/portfolio-sync";
 import { PanelSearch } from "./panel-search";
 import type { SearchHit } from "@/lib/panel-search";
 import type {
@@ -27,8 +31,6 @@ import type {
 } from "../use-alerts-inbox";
 import type { useEngineStatus } from "../engine-status";
 import type { TerminalGroup, TerminalTab } from "@/lib/terminal-routes";
-import type { ServicesSnapshot } from "@/lib/types";
-import type { Poll } from "../shared-poll";
 import type { Dispatch, SetStateAction } from "react";
 
 /** The panel's header: the brand, the tabs and five controls: the engine
@@ -45,25 +47,20 @@ export function TerminalTopbar({
   engine,
   group,
   hidden,
-  notify,
-  portfolioBusy,
-  refresh,
+  portfolioRead,
   pageBusy = false,
-  onPageRefresh,
-  servicesPoll,
+  onRefresh,
   setHidden,
-  setPoolRefresh,
   setTab,
   setWalletDialog,
   smartUnread,
-  tab,
-  updated,
   vaultAddress,
   vaultEngineOpen,
   alertPosition,
   viewAlertPool,
   viewAlertPosition,
   walletSol,
+  fuel,
   searchPositions,
   onSearchPick,
 }: {
@@ -82,21 +79,17 @@ export function TerminalTopbar({
   engine: ReturnType<typeof useEngineStatus>;
   group: TerminalGroup | undefined;
   hidden: boolean;
-  notify: (text: string) => void;
-  portfolioBusy: boolean;
-  refresh: () => Promise<void>;
+  /** The positions' read: its age is on the refresh button, which stays in
+   * view (on a phone the page's own line scrolls away). */
+  portfolioRead: ReadState;
   /** The open page's own reads are running (Resultado's history). */
   pageBusy?: boolean;
-  /** The open page's own reads (Resultado: history and closed positions). */
-  onPageRefresh?: () => void;
-  servicesPoll: Poll<ServicesSnapshot>;
-  setHidden: Dispatch<SetStateAction<boolean>>;
-  setPoolRefresh: Dispatch<SetStateAction<number>>;
+  /** Reads the open page again and says how it went. */
+  onRefresh: () => void;
+  setHidden: (next: boolean) => void;
   setTab: (next: TerminalTab) => void;
   setWalletDialog: Dispatch<SetStateAction<boolean>>;
   smartUnread: number;
-  tab: TerminalTab;
-  updated: string;
   vaultAddress: string;
   /** The engine holds the vault open: this browser only has to enter. */
   vaultEngineOpen: boolean;
@@ -105,6 +98,8 @@ export function TerminalTopbar({
   viewAlertPosition: ViewAlertPosition;
   /** The wallet's SOL (undefined: not read yet), shown on its button. */
   walletSol?: number;
+  /** How far that SOL goes in automatic moves (move-fuel.ts). */
+  fuel?: MoveFuel;
   /** The header search: the open positions it finds, and where a hit goes. */
   searchPositions: Parameters<typeof PanelSearch>[0]["positions"];
   onSearchPick: (hit: SearchHit) => void;
@@ -116,6 +111,9 @@ export function TerminalTopbar({
   ]
     .filter(Boolean)
     .join(" · ");
+  const now = useNow();
+  const aged = isAged(ageKind(portfolioRead, now, PORTFOLIO_STALE_MS));
+  const refreshing = !!portfolioRead.busy || pageBusy;
   return (
     <header className="topbar">
       <div className="topbar-inner">
@@ -176,27 +174,18 @@ export function TerminalTopbar({
           )}
           <button
             aria-label={uiText("Atualizar dados")}
+            aria-busy={refreshing}
             title={
-              updated
-                ? uiText(`Atualizar dados · atualizado ${time(updated)}`)
-                : uiText("Atualizar dados")
+              portfolioRead.at === undefined
+                ? uiText("Atualizar dados")
+                : `${uiText("Atualizar dados")} · ${uiText(ageText({ read: portfolioRead, now, staleMs: PORTFOLIO_STALE_MS }))}`
             }
-            className="icon-button topbar-refresh"
-            onClick={() => {
-              setPoolRefresh((value) => value + 1);
-              void refresh();
-              onPageRefresh?.();
-              // Sistema's own reads: this is the one refresh of the page.
-              if (tab === "services") {
-                void engine.reload();
-                servicesPoll.refresh();
-              }
-              notify("Atualização solicitada.");
-            }}
+            className={`icon-button topbar-refresh${aged ? " is-aged" : ""}`}
+            onClick={onRefresh}
           >
             <ArrowClockwise
               size={18}
-              className={portfolioBusy || pageBusy ? "monitor-spinning" : ""}
+              className={refreshing ? "monitor-spinning" : ""}
             />
           </button>
           <DisplayMenu hidden={hidden} setHidden={setHidden} />
@@ -236,7 +225,10 @@ export function TerminalTopbar({
                   : uiText("Conectar")}
             </span>
             {account && walletSol !== undefined && (
-              <span className="wallet-balance">
+              <span
+                className={`wallet-balance${fuel?.low ? " is-low" : ""}`}
+                title={hidden ? undefined : uiText(fuelText(fuel))}
+              >
                 {hidden ? "•••" : uiText(`${number(walletSol, 3)} SOL`)}
               </span>
             )}

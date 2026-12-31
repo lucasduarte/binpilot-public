@@ -1,11 +1,12 @@
 import { totalText } from "./dashboard";
 import { positionPnlPercent } from "./position-pnl-display";
+import { formatNumber } from "./display-format";
 import { filterWorld, worldOf } from "./portfolio-world";
 import { depegWarning, portfolioUsdTotals } from "./portfolio-usd-totals";
 import type { Position } from "./types";
 import {
   TELEGRAM_MESSAGE_LIMIT,
-  formatSignedUsd,
+  formatSignedPercent,
 } from "./telegram-format-basics";
 import { type PositionRules, known } from "./telegram-format-rules";
 import {
@@ -14,106 +15,108 @@ import {
   portfolioDollarPnl,
   portfolioPnl,
   portfolioValue,
-  ptPercent,
   shortNumber,
   tokenName,
 } from "./telegram-format-totals";
 
-/** The header of the list, one short line per world:
- * "◎ SOL +0,90% · 9,08 de 9"
- * "💵 US$ +1,97% · 9.690 de 9.502"
- * (PnL percent · what the positions are worth plus what already left them
- * to the wallet / amount put in). The first number is placed + PnL, so
- * first - placed = PnL always. Without a PnL, or in the dollar world when
- * some position lacks its deposit base, it falls back to the current value
- * with pending fees. Same numbers and rules as `totalsCard`, computed over
- * the positions that have data (the list shows "—" for the others); the
- * worlds are never summed. "≥" marks a partial value; a PnL figure that
- * leaves positions of its world out says how many, in every form
- * ("◎ SOL +3,00% · 1,03 de 1 (1 sem PnL)"). The SOL line ends with the
- * same positions' result in real dollars, where it fits. Each line fits a phone line
- * by construction (`firstFit`). */
+/** The totals of the home, per world, never summed:
+ * "◎ 42.08 SOL · +2.08 (+5.2%)" and, under it, the same positions in dollars
+ * ("em dólar +$141 (+5.4%)"); "💵 $4,871 · −$125 (−2.5%)". The first figure,
+ * in bold, is what was put in plus the result (what the positions are worth
+ * plus what already went to the wallet), so it minus the result is what was
+ * put in. Without the result of every position (one just opened has none yet),
+ * it is the current value of all of them with the pending fees, so none is
+ * left out of the figure; "≥" marks a
+ * partial one. A result that leaves positions out says how many ("1 sem
+ * PnL"). Each line fits a phone line by construction (`firstFit`). */
 export function totalsLine(positions: Position[]) {
   const lines: string[] = [];
   const world = (
     head: string,
     worth: string,
-    placed: string,
+    result: string,
     percent?: number,
-    /** Positions of the world the PnL figure leaves out. */
+    /** Positions of the world the result leaves out. */
     left = 0,
-    /** The same positions' result in dollars, where it fits. */
-    dollars = "",
   ) => {
-    const pct = percent === undefined ? "" : ` ${ptPercent(percent)}`;
-    if (worth === "—" && !pct) return `${head} valor indisponível`;
-    const of = placed ? ` de ${placed}` : "";
-    const out = pct && left > 0 ? ` (${shortNumber(left)} sem PnL)` : "";
-    // "◎ SOL +0,90% · 9,08 de 9"; without a percent "◎ SOL 3,12".
-    const sep = pct ? `${pct} · ` : " ";
-    return firstFit([
-      ...(dollars && pct
-        ? [
-            `${head}${sep}${worth}${of}${out} · ${dollars}`,
-            `${head}${sep}${worth}${out} · ${dollars}`,
-          ]
-        : []),
-      `${head}${sep}${worth}${of}${out}`,
-      `${head}${sep}${worth}${out}`,
-      pct ? `${head}${pct}${out}` : `${head} ${worth}`,
+    if (worth === "—" && !result) return `${head} valor indisponível`;
+    const out = result && left > 0 ? ` · ${left} sem PnL` : "";
+    const pct =
+      percent === undefined ? "" : ` (${formatSignedPercent(percent)})`;
+    const line = firstFit([
+      ...(result ? [`${head} ${worth} · ${result}${pct}${out}`] : []),
+      ...(result ? [`${head} ${worth} · ${result}${out}`] : []),
+      `${head} ${worth}`,
     ]);
+    return line.replace(worth, `<b>${worth}</b>`);
   };
   if (filterWorld(positions, "SOL").length) {
     const pnl = portfolioPnl(positions);
     const worth =
-      pnl.sol !== undefined && pnl.deposits !== undefined
+      pnl.sol !== undefined &&
+      pnl.deposits !== undefined &&
+      pnl.covered === pnl.total
         ? shortNumber(pnl.deposits + pnl.sol)
         : totalText(portfolioValue(positions).sol, shortNumber);
-    const placed = pnl.deposits === undefined ? "" : shortNumber(pnl.deposits);
-    // Only over the same positions as the percent beside it.
+    lines.push(
+      world(
+        "◎",
+        worth === "—" ? worth : `${worth} SOL`,
+        pnl.sol === undefined ? "" : signedShort(pnl.sol),
+        pnl.percent,
+        pnl.total - pnl.covered,
+      ),
+    );
+    // Only over the same positions as the result above it.
     const dollars = portfolioDollarPnl(
       positions.filter((p) => known(p.pnl?.sol)),
     );
-    lines.push(
-      world(
-        "◎ SOL",
-        worth,
-        placed,
-        pnl.percent,
-        pnl.total - pnl.covered,
-        dollars.usd !== undefined && dollars.covered === pnl.covered
-          ? formatSignedUsd(dollars.usd)
-          : "",
-      ),
-    );
+    if (dollars.usd !== undefined && dollars.covered === pnl.covered)
+      lines.push(`em dólar ${shortDollars(dollars.usd, dollars.percent)}`);
   }
   if (filterWorld(positions, "USDC").length) {
     const totals = portfolioUsdTotals(positions);
     const worth =
       totals.pnl !== undefined &&
       totals.deposits !== undefined &&
-      totals.depositsComplete
-        ? shortNumber(totals.deposits + totals.pnl)
-        : totalText(totals.value, shortNumber);
-    const placed =
-      totals.deposits === undefined
-        ? ""
-        : `${totals.depositsComplete ? "" : "≥ "}${shortNumber(totals.deposits)}`;
+      totals.depositsComplete &&
+      totals.covered === totals.total
+        ? shortUsd(totals.deposits + totals.pnl)
+        : totalText(totals.value, shortUsd);
     lines.push(
       world(
-        "💵 USD",
+        "💵",
         worth,
-        placed,
+        totals.pnl === undefined
+          ? ""
+          : `${totals.pnl > 0 ? "+" : ""}${shortUsd(totals.pnl)}`,
         totals.percent,
         totals.total - totals.covered,
       ),
     );
   }
-  // Some PnL above counts from the owner's "Entrada" (position-entry.ts).
+  // Some result above counts from the owner's "Entrada" (position-entry.ts).
   if (positions.some((p) => p.entry?.status === "applied"))
-    lines.push("💵 base: entrada (onde informada)");
+    lines.push("base: entrada (onde informada)");
   return lines.join("\n");
 }
+/** "+2.08", "−0.0312": two decimals from 1 up, four below. */
+const signedShort = (value: number) => {
+  const text = formatNumber(Math.abs(value), {
+    maximumFractionDigits: Math.abs(value) >= 1 ? 2 : 4,
+  });
+  return `${/[1-9]/.test(text) ? (value < 0 ? "−" : "+") : ""}${text}`;
+};
+const shortDollars = (usd: number, percent?: number) =>
+  `${usd > 0 ? "+" : ""}${shortUsd(usd)}${percent === undefined ? "" : ` (${formatSignedPercent(percent)})`}`;
+/** "$4,871", "−$12.40": no cents from a hundred dollars up. */
+const shortUsd = (value: number) => {
+  const text = formatNumber(Math.abs(value), {
+    minimumFractionDigits: Math.abs(value) >= 100 ? 0 : 2,
+    maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 2,
+  });
+  return `${value < 0 && /[1-9]/.test(text) ? "−" : ""}$${text}`;
+};
 /** The dollar world's depeg warning (empty when there is none). */
 export function depegLine(positions: Position[]) {
   const depeg = portfolioUsdTotals(positions).depeg;
@@ -163,7 +166,7 @@ const clipToken = (name: string, width = TOKEN_WIDTH) => {
 };
 /** The PnL percent, pt-BR ("+0,4%", "−9,9%", "+12%", "−100%"), in
  * PERCENT_WIDTH columns or fewer; "+999+" past 999. */
-const listPercent = (value: number | undefined) => {
+export const listPercent = (value: number | undefined) => {
   if (!known(value)) return "—";
   const abs = Math.abs(value);
   const digits = abs >= 10 ? 0 : 1;
@@ -175,6 +178,16 @@ const listPercent = (value: number | undefined) => {
   const full = `${sign}${text}%`;
   return visualWidth(full) <= PERCENT_WIDTH ? full : `${sign}999+`;
 };
+/** A position's result in the lists, "+4.7%": its world's own percent (SOL,
+ * or the dollar world's US$ one); "—" for a SOL position without a SOL base
+ * yet (it is left out of the totals too). */
+export function positionPercent(position: Position) {
+  const shown =
+    worldOf(position) === "USDC"
+      ? { percent: positionPnlPercent(position, "usd"), usd: false }
+      : listPnl(position);
+  return shown && !shown.usd ? listPercent(shown.percent) : "—";
+}
 /** One cell of the two-column list (plain text, the caller escapes it),
  * exactly LIST_CELL_WIDTH columns wide: number, token, percent.
  * The percent is the world's own: SOL, or the dollar world's US$ one; a SOL
@@ -184,11 +197,7 @@ export function listCell(
   position: Position,
   _rules?: PositionRules,
 ) {
-  const shown =
-    worldOf(position) === "USDC"
-      ? { percent: positionPnlPercent(position, "usd"), usd: false }
-      : listPnl(position);
-  const percent = shown && !shown.usd ? listPercent(shown.percent) : "—";
+  const percent = positionPercent(position);
   const token = padVisual(clipToken(tokenName(position)), TOKEN_WIDTH);
   return `${String(index).padStart(2)} ${token} ${" ".repeat(Math.max(0, PERCENT_WIDTH - visualWidth(percent)))}${percent}`;
 }

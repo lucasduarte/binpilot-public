@@ -678,10 +678,15 @@ export function createPositionExitService(
     job?.scheduler?.stop();
     job?.unwatch?.();
     jobs.delete(id);
+    if (job) service.leavesBlind(job);
   }
   function attach(rule: PositionExitRule, grant: string) {
+    // A rule set again while it cannot be read is still blind.
+    const before = jobs.get(rule.id);
+    const blind = before?.blind;
+    if (before) before.blind = undefined;
     detach(rule.id);
-    const job: Job = { grant, busy: false, errors: 0 };
+    const job: Job = { grant, busy: false, errors: 0, blind };
     jobs.set(rule.id, job);
     // Rules of one wallet share the wall-clock grid, so their fallback reads
     // coincide and are served by one shared snapshot.
@@ -765,6 +770,8 @@ export function createPositionExitService(
     const running = [...jobs.values()].flatMap((job) =>
       job.busy && job.idle ? [job.idle] : [],
     );
+    // Stopping is no news of what could not be read.
+    for (const job of jobs.values()) job.blind = undefined;
     for (const id of [...jobs.keys()]) detach(id);
     try {
       flushPairNotices(true);

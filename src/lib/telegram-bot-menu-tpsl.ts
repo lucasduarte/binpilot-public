@@ -1,9 +1,12 @@
 import {
   positionBack,
   selectionBelowCost,
+  selectionTimeDue,
+  timeExitWith,
   trailingWith,
   type MenuTap,
 } from "./telegram-menu";
+import { exitRuleBase } from "./telegram-format";
 import {
   TELEGRAM_MENU_TTL_MS,
   TPSL_CARD_LOST,
@@ -30,6 +33,7 @@ type TpslTap = Extract<
       | "tpMore"
       | "tpTrail"
       | "trailChip"
+      | "timeChip"
       | "tpTrailType"
       | "tpType"
       | "tpOff"
@@ -147,6 +151,38 @@ export async function runTpslTap(
         ),
       );
     }
+    case "timeChip": {
+      const state = ctx.tp!;
+      const before = {
+        selection: { ...state.selection },
+        confirmBelowCost: state.confirmBelowCost,
+      };
+      // Switched on again here: the numbers the rule has, when it has them.
+      const base = exitRuleBase(state.rule)?.config;
+      state.selection = timeExitWith(state.selection, tap.field, tap.value, {
+        ...(base?.outOfRange
+          ? {
+              outOfRange: {
+                minutes: base.outOfRange.minutes,
+                downsideOnly: !!base.outOfRange.downsideOnly,
+              },
+            }
+          : {}),
+        ...(base?.maxAgeHours !== undefined
+          ? { maxAgeHours: base.maxAgeHours }
+          : {}),
+      });
+      state.confirmBelowCost = false;
+      return tpDrawToast(
+        await bot.drawTp(
+          chatId,
+          state,
+          messageId,
+          () => Object.assign(state, before),
+          aboutMenu(ctx),
+        ),
+      );
+    }
     case "tpTrailType":
       await bot.askFor(
         chatId,
@@ -188,6 +224,10 @@ export async function runTpslTap(
       // A stop loss at or under the exit cost: the first tap shows what
       // it means, the second one is the confirmation.
       const state = ctx.tp!;
+      // An exit by time already due would close the position at once: the
+      // card stays, with its ⛔ line, and the toast says why.
+      const due = selectionTimeDue({ ...state, now: d.now() });
+      if (due) return due.slice(0, 190);
       const belowCost = selectionBelowCost(state);
       if (belowCost && !state.confirmBelowCost) {
         // The next tap confirms what this draw shows: only if it shows.

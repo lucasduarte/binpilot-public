@@ -3,6 +3,7 @@ import type { FollowLimits, OperationInput, RangeFollowRule } from "./types";
 import { SOL } from "./tokens";
 import { QUOTE_NAME, USDC_MINT, type Quote } from "./quote";
 import { ONE_TRANSACTION_REBALANCE_MAX_BINS } from "./compute-limit";
+import { placedHeadroom } from "./headroom";
 // SDK MAX_ACTIVE_BIN_SLIPPAGE (kept local: this module stays SDK-free).
 const MAX_ACTIVE_BIN_SLIPPAGE = 3;
 
@@ -14,6 +15,9 @@ export function prepareFollowOpening(
   activeId: number,
   /** The pool's world (absent = SOL). The quote asset the pool must have. */
   quote: Quote = "SOL",
+  /** An Auto Grid with room above the price (headroom.ts): bins of its range
+   * above the active bin, empty at the opening. */
+  headroom = 0,
 ) {
   if (input.action !== "open")
     throw new Error("O acompanhamento inicial exige uma nova posição.");
@@ -27,6 +31,14 @@ export function prepareFollowOpening(
     );
   const minBin = input.minBin!,
     maxBin = input.maxBin!;
+  if (headroom > 0) {
+    // Drawn around the active bin of this very read (autoGridRange).
+    if (maxBin !== activeId + headroom || minBin >= activeId)
+      throw new Error(
+        "O preço mudou durante a preparação. Atualize a pool e revise a faixa.",
+      );
+    return { minBin, maxBin, anchor: activeId, adjusted: false };
+  }
   if (input.followAnchorBin === undefined) {
     if (maxBin >= activeId)
       throw new Error(
@@ -529,10 +541,14 @@ export function followTraceFields(
     return {};
   }
 }
+/** Where a move puts the range: its top `gap` bins under the price, or, for
+ * an Auto Grid with room above (headroom.ts), that many bins above it. Same
+ * width either way. */
 export function followingRange(
-  rule: Pick<RangeFollowRule, "width" | "gap">,
+  rule: Pick<RangeFollowRule, "width" | "gap" | "headroom">,
   activeId: number,
 ) {
+  const headroom = placedHeadroom(rule);
   if (
     !Number.isSafeInteger(rule.width) ||
     rule.width < 1 ||
@@ -541,7 +557,7 @@ export function followingRange(
     rule.gap < 1
   )
     throw new Error("Geometria do acompanhamento inválida.");
-  const maxBin = activeId - rule.gap,
+  const maxBin = headroom ? activeId + headroom : activeId - rule.gap,
     minBin = maxBin - rule.width + 1;
   if (minBin < -443636 || maxBin > 443636)
     throw new Error("A nova faixa ultrapassa os limites do protocolo.");
@@ -622,7 +638,7 @@ export function followExpanderWidthError(
 export function followMovePlan(
   rule: Pick<
     RangeFollowRule,
-    "width" | "gap" | "minBin" | "maxBin" | "limits"
+    "width" | "gap" | "headroom" | "minBin" | "maxBin" | "limits"
   > &
     Pick<Partial<RangeFollowRule>, "grid">,
   activeId: number,
@@ -1086,6 +1102,19 @@ export function gridHalfMark(
     ? { since: previous.since, tries: previous.tries + 1 }
     : { since: new Date(now).toISOString(), tries: 1 };
 }
+/** The retries of a half rebalance still have a window and tries left. */
+export function gridHalfOpen(
+  half: RangeFollowRule["halfRebalance"],
+  now: number,
+) {
+  const since = Date.parse(half?.since || "");
+  return (
+    !!half &&
+    Number.isFinite(since) &&
+    now - since < GRID_HALF_REDO_WINDOW_MS &&
+    half.tries <= GRID_HALF_REDO_MAX
+  );
+}
 /** The half rebalance still has to be finished now: inside the range (above
  * it the rebuild decides, under it the floor's own rule), within its window
  * and its tries. */
@@ -1094,13 +1123,8 @@ export function gridHalfRedoDue(
   activeId: number,
   now: number,
 ) {
-  const half = rule.halfRebalance;
-  const since = Date.parse(half?.since || "");
   return (
-    !!half &&
-    Number.isFinite(since) &&
-    now - since < GRID_HALF_REDO_WINDOW_MS &&
-    half.tries <= GRID_HALF_REDO_MAX &&
+    gridHalfOpen(rule.halfRebalance, now) &&
     activeId >= rule.minBin &&
     activeId <= rule.maxBin
   );

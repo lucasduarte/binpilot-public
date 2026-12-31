@@ -42,8 +42,9 @@ import Decimal from "decimal.js";
 import type { Pool, Position, Token, TokenExtensions, Strategy } from "./types";
 import { list, operationVersions, operationsForPositions } from "./store";
 import type { Operation } from "./types";
-import { runtimeSettings, serverEnv } from "./runtime-config";
+import { backupRpcUrls, runtimeSettings, serverEnv } from "./runtime-config";
 import { currentRpcReadLane, scheduledRpcFetch } from "./rpc-scheduler";
+import { clusterGenesis, readFailoverFetch } from "./rpc-read-failover";
 import { BuildConnection } from "./build-account-reads";
 import {
   CoalescedReader,
@@ -53,6 +54,7 @@ import {
 import { enrichPositions } from "./position-pnl";
 import { observeRangePresence } from "./range-presence";
 import { observeFeeIncome } from "./fee-income-history";
+import { observePositionSeries } from "./position-series";
 import { observePoolTvl } from "./pool-quality";
 import { clearTransactionObservers } from "./transaction-observer";
 import { retireWebSocket, tendWebSocket } from "./rpc-websocket";
@@ -70,6 +72,7 @@ import { isTransferHookAllowedMint } from "./transfer-hook-allowlist";
 import { isMintPrefixSymbol } from "./tokens";
 import { logSwallowed } from "./diagnostic-log";
 import { quoteOfPool } from "./quote";
+import { feeModeOf } from "./pool-fee-mode";
 import { observePoolBins } from "./pool-bin-motion";
 import { rememberReshapeLayout } from "./reshape-prefetch";
 export const network: "devnet" | "mainnet-beta" =
@@ -84,7 +87,14 @@ export const rpc = () => {
   sharedConnection = new BuildConnection(endpoint, {
     commitment: "confirmed",
     disableRetryOnRateLimit: true,
-    fetch: scheduledRpcFetch(endpoint),
+    // State reads fall over to the saved backups while this endpoint keeps
+    // failing (rpc-read-failover.ts); everything else is always its own.
+    fetch: readFailoverFetch(endpoint, scheduledRpcFetch(endpoint), {
+      backups: backupRpcUrls,
+      fetchOf: scheduledRpcFetch,
+      genesis: () => clusterGenesis(network),
+      now: Date.now,
+    }),
   });
   // Spaced reconnections, and what the socket costs in the credit estimate
   // (rpc-websocket.ts).
@@ -140,7 +150,11 @@ interface IndexedPool {
   name: string;
   token_x: IndexedToken;
   token_y: IndexedToken;
-  pool_config: { bin_step: number; base_fee_pct: number };
+  pool_config: {
+    bin_step: number;
+    base_fee_pct: number;
+    collect_fee_mode?: number;
+  };
   dynamic_fee_pct?: number;
   created_at?: number;
   current_price: number;
@@ -173,6 +187,7 @@ export function normalizePool(p: IndexedPool): Pool {
       p.dynamic_fee_pct,
       (v) => Number.isFinite(v) && v >= 0,
     ),
+    ...feeModeOf(p.pool_config.collect_fee_mode),
     createdAt:
       Number.isFinite(p.created_at) && p.created_at! > 0
         ? new Date(p.created_at!).toISOString()
@@ -369,6 +384,7 @@ export async function poolInfo(
     y,
     binStep: client.lbPair.binStep,
     fee: client.getFeeInfo().baseFeeRatePercentage.toNumber(),
+    ...feeModeOf(client.lbPair.parameters?.collectFeeMode),
     price: binPrice(
       activeId,
       client.lbPair.binStep,
@@ -480,7 +496,9 @@ export async function portfolio(
       return structuredClone(cached.value);
   }
   // Each caller owns its copy; the shared value is never handed out mutable.
-  const read = await reads.read(key, async () => ({
+  // A read running since before an operation ended is not joined: it would
+  // answer with the position as it was.
+  const read = await reads.read(`${key}|${version}`, async () => ({
     at: Date.now(),
     value: await readPortfolio(wallet, includeHistory, paid),
   }));
@@ -686,6 +704,9 @@ async function readPortfolio(
   // Time-in-range sample from this read (store only, no RPC).
   await observeRangePresence(wallet, marked);
   await observeFeeIncome(wallet, marked);
+  // The result over time, of the owner's own positions only: a saved or a
+  // smart wallet is read without the local history.
+  if (includeHistory) await observePositionSeries(wallet, marked);
   return {
     positions: marked,
     sol: lamports / 1e9,
@@ -1319,6 +1340,9 @@ export async function readKnownPositions(
       : positions;
   await observeRangePresence(wallet, marked);
   await observeFeeIncome(wallet, marked);
+  // The result over time, of the owner's own positions only: a saved or a
+  // smart wallet is read without the local history.
+  if (includeHistory) await observePositionSeries(wallet, marked);
   return {
     positions: marked,
     missing: [...read.missing, ...read.foreign],

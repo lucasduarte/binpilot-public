@@ -10,6 +10,7 @@ import {
   type AutoGridEpisode,
   type AutoGridState,
 } from "./auto-grid-policy";
+import { beforeAfter, type BeforeAfter } from "./before-after";
 import { binPrice } from "./math";
 import { QUOTE_NAME, fmtUsdProse, ruleQuote } from "./quote";
 import { followMoveHoldUntil } from "./range-follow-policy";
@@ -299,6 +300,9 @@ export type RebalancePreview = {
     /** What the daily budget reserves for it (lamports); absent if unknown. */
     reservedLamports?: string;
   };
+  /** The bins now and after, for the drawing (shares, no amounts), low to
+   * high in the token's price. Absent when they cannot be drawn. */
+  drawing?: BeforeAfter;
   builtAt: string;
 };
 
@@ -339,6 +343,29 @@ const triggerView = (
     ...(m.upPercent !== undefined ? { upPercent: m.upPercent } : {}),
   };
 };
+
+/** Token X is the token and Y the quote in the rule's view (grid-mirror.ts):
+ * its bins already run in the token's price. */
+function drawingOf(
+  bins: RebalancePreviewBin[],
+  active: number,
+  binStep: number,
+): BeforeAfter | undefined {
+  try {
+    return beforeAfter({
+      bins: bins.map((b) => ({
+        bin: b.binId,
+        before: { quote: BigInt(b.beforeYRaw), token: BigInt(b.beforeXRaw) },
+        after: { quote: BigInt(b.afterYRaw), token: BigInt(b.afterXRaw) },
+      })),
+      active,
+      binStep,
+    });
+  } catch {
+    // An amount that is not a whole number: no drawing, the texts stay.
+    return undefined;
+  }
+}
 
 /** The preview of the rebalance, from the bins the build read and planned
  * (position-reshape.ts `preview`: before and after per bin) and the rule. */
@@ -393,6 +420,7 @@ export function rebalancePreviewOf(input: {
   );
   const text = (value: Decimal, decimals: number) =>
     units(value, decimals).toSignificantDigits(6).toFixed();
+  const drawing = drawingOf(bins, activeBin, binStep);
   return {
     ...(ruleQuote(rule) === "USDC" ? { quote: "USDC" as const } : {}),
     name: gridName(grid),
@@ -450,6 +478,7 @@ export function rebalancePreviewOf(input: {
     ...(input.sides ? { sides: true as const } : {}),
     ...(input.blocks && input.blocks > 1 ? { blocks: input.blocks } : {}),
     cost: input.cost,
+    ...(drawing ? { drawing } : {}),
     builtAt: input.builtAt ?? new Date().toISOString(),
   };
 }

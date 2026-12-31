@@ -100,7 +100,6 @@ export const SUMMARY_CARDS = [
   "closed",
   "apr",
 ] as const;
-export type SummaryCardId = (typeof SUMMARY_CARDS)[number];
 
 /** "Dentro da faixa" of a tab: pass the tab's positions (summaryPositions). */
 export { inRangeCard, type InRangeCard } from "./portfolio-world";
@@ -118,13 +117,21 @@ export const summaryClosed = <T extends { key: string }>(
     : records.filter((r) => closedKindOf(r.key) === kind);
 
 /** The title of a strip: the tab it summarizes ("SOL · Auto Grid dual");
- * in Manuais and Todas, the world of the strip ("Manuais · Dólar"). */
-export function summaryLabel(world: Quote, kind: PanelKind): string {
+ * in Manuais and Todas, the world of the strip ("Manuais · Dólar"). De fora
+ * has none of the owner's: each wallet there has its own (outside-
+ * wallets.tsx). */
+export function summaryLabel(
+  world: Quote,
+  kind: PanelKind,
+  /** Another wallet's cards are in the list too: "Todas" would promise a sum
+   * of them all, and this one is only of his. */
+  beside = false,
+): string {
   const name = world === "USDC" ? "Dólar" : "SOL";
   return kind === "manual"
     ? `Manuais · ${name}`
-    : kind === "all"
-      ? `Todas · ${name}`
+    : kind === "all" || kind === "outside"
+      ? `${beside ? "Suas" : "Todas"} · ${name}`
       : `${name} · ${KIND_LABEL[kind]}`;
 }
 
@@ -140,6 +147,7 @@ export function summaryStrips(input: {
   positions: readonly Position[];
   closed: readonly ClosedWorldCarrier[];
 }): { sol: boolean; usd: boolean } {
+  if (input.kind === "outside") return { sol: false, usd: false };
   if (input.kind !== "manual" && input.kind !== "all")
     return { sol: input.world === "SOL", usd: input.world === "USDC" };
   const usd = usdWorldVisible(input.positions, input.closed);

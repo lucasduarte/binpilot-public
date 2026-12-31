@@ -1,3 +1,4 @@
+import { uiLocale } from "./i18n";
 import { countOf } from "./plural";
 import Decimal from "decimal.js";
 import { z } from "zod";
@@ -269,7 +270,7 @@ export function followChurnDecision(
   if (!cap || moves.length < cap) return {};
   const retryAt = moves[moves.length - cap] + FOLLOW_CHURN_WINDOW_MS;
   return {
-    reason: `Movimento adiado: limite de ${countOf(cap, "movimento", "movimentos")} por pool em 24 h atingido. Nova tentativa a partir de ${new Date(retryAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`,
+    reason: `Movimento adiado: limite de ${countOf(cap, "movimento", "movimentos")} por pool em 24 h atingido. Nova tentativa a partir de ${new Date(retryAt).toLocaleString(uiLocale(), { timeZone: "America/Sao_Paulo" })}.`,
     retryAt,
   };
 }

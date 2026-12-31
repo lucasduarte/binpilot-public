@@ -636,7 +636,7 @@ export async function saveIntegrationSettings(input: unknown) {
     }
     const expected =
       serverEnv().SOLANA_NETWORK === "devnet"
-        ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+        ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
         : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
     if (hash !== expected)
       throw new Error(

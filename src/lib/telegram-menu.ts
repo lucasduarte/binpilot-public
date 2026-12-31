@@ -25,6 +25,7 @@ export {
 } from "./telegram-menu-common";
 export {
   homeScreen,
+  moreScreen,
   collapsedScreen,
   textScreen,
   worldGroups,
@@ -91,6 +92,9 @@ export {
   selectionTrailingLines,
   selectionEmpty,
   SELECTION_EMPTY,
+  timeExitWith,
+  timeExitRows,
+  selectionTimeDue,
   trailingWith,
   tpslScreen,
   appliedScreen,
@@ -131,7 +135,6 @@ export {
   TPSL_FEE_HELP_PROTECTIVE,
   TPSL_FEE_APPLY_LABEL,
   tpslFeeText,
-  TRAILING_DEFAULT_LABEL,
   TRAILING_DEFAULT_HELP,
   FEES_ABOVE_DEFAULT_LABEL,
   FEES_ABOVE_DEFAULT_HELP,
@@ -222,7 +225,10 @@ export type {
   MenuTap,
 } from "./telegram-menu-codec";
 export type { HomeData } from "./telegram-menu-home";
-export type { PositionSection } from "./telegram-menu-position";
+export type {
+  PositionSection,
+  PositionsAround,
+} from "./telegram-menu-position";
 export type { TpSlSelection } from "./telegram-menu-tpsl";
 export type { KeepShown } from "./telegram-menu-prefs";
 export type {

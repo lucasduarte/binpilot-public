@@ -28,6 +28,7 @@ import { dlmmProgram, programId } from "./meteora";
 import type { Operation, RangeFollowRule } from "./types";
 import { get } from "./store";
 import { AUTO_GRID_BLOCK_BINS } from "./auto-grid-policy";
+import { blockShrinkMode, headroomEdge } from "./headroom";
 import { reshapeBlockAllowance } from "./reshape-episode-access";
 import { assertSolReserveForUsdcOpen } from "./usdc-limits";
 import { decodeTransaction, localTransactionFee } from "./transaction-codec";
@@ -107,6 +108,7 @@ async function gridBlockAllowance(op: Operation) {
     window: { minBin: step.minBin, maxBin: step.maxBin },
     transit: { x: amount(episode.transit.x), y: amount(episode.transit.y) },
     rebuild: episode.kind === "rebuild",
+    emptyEdge: headroomEdge(rule),
   };
 }
 
@@ -533,7 +535,7 @@ export async function assertDepositFunding(
             ) ||
             atomic(params.maxDepositXAmount) > gridBlock.transit.x ||
             atomic(params.maxDepositYAmount) > gridBlock.transit.y ||
-            params.shrinkMode !== (gridBlock.rebuild ? 0 : 3) ||
+            params.shrinkMode !== blockShrinkMode(gridBlock) ||
             params.maxActiveBinSlippage !== 0 ||
             (!gridBlock.rebuild && params.shouldClaimFee !== false) ||
             params.shouldClaimReward !== false ||

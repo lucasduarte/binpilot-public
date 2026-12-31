@@ -1,3 +1,4 @@
+import { ruleHeadroom } from "./headroom";
 import { viewBin } from "./grid-mirror";
 import Decimal from "decimal.js";
 import { z } from "zod";
@@ -243,6 +244,7 @@ export type FollowNextRule = Pick<
     Partial<RangeFollowRule>,
     | "thresholdPercent"
     | "solSide"
+    | "headroom"
     | "outMinutes"
     | "outMs"
     | "outSeenAt"
@@ -461,7 +463,10 @@ export function followWaitingText(rule: FollowNextRule, binStep?: number) {
     rule.maxBin + 1 + followRiseBins(rule, binStep!) <= rule.anchor;
   const rise =
     buildAt !== undefined && moveAt !== undefined && buildAt > moveAt
-      ? `${FOLLOW_WAITING_PREFIX} o preço chegar ao bin ${viewBin(rule, buildAt)}: só então a faixa nova, ${bins(rule.gap)} abaixo do preço, fica com o topo pelo menos ${bins(FOLLOW_MIN_SHIFT_BINS)} acima do atual`
+      ? // Room above the price (headroom.ts): the new range goes past it.
+        ruleHeadroom(rule)
+        ? `${FOLLOW_WAITING_PREFIX} o preço chegar ao bin ${viewBin(rule, buildAt)} para refazer a faixa, com o mesmo espaço acima do preço`
+        : `${FOLLOW_WAITING_PREFIX} o preço chegar ao bin ${viewBin(rule, buildAt)}: só então a faixa nova, ${bins(rule.gap)} abaixo do preço, fica com o topo pelo menos ${bins(FOLLOW_MIN_SHIFT_BINS)} acima do atual`
       : everyBin
         ? `${FOLLOW_WAITING_PREFIX} alta de 1 bin (bin ${viewBin(rule, moveAt!)}): a faixa está ${bins(rule.anchor - rule.maxBin)} abaixo do preço, e isso já passa dos ${percent} do gatilho`
         : `${FOLLOW_WAITING_PREFIX} alta de ${percent} acima da faixa`;

@@ -18,8 +18,15 @@ import {
   reshapeEpisodeTransitWords,
 } from "./reshape-episode-view";
 import { type CardUnit, menuData } from "./telegram-menu-codec";
-import { button, clip, menuButton, pairs } from "./telegram-menu-common";
-import { resultKeyboard } from "./telegram-menu-follow";
+import {
+  button,
+  clip,
+  danger,
+  menuButton,
+  moreButton,
+  pairs,
+} from "./telegram-menu-common";
+import { closedButtons, resultKeyboard } from "./telegram-menu-follow";
 import type { Screen } from "./telegram-menu";
 import { RESOLVE_LABEL, operationResumable } from "./telegram-menu-ops";
 import { sendsOf } from "./telegram-menu-position";
@@ -317,7 +324,7 @@ export function resolvedScreen(input: {
     position === null
       ? ["⚠️ Não consegui ler a posição agora. Abra a posição para conferir."]
       : !position
-        ? ["📍 Não encontrei a posição agora. Confira em 📊 Pools.", ...wallet]
+        ? ["📍 Não encontrei a posição agora. Confira em 📊 Início.", ...wallet]
         : [
             input.opening
               ? `📍 Posição aberta${
@@ -378,10 +385,7 @@ export function resolvedScreen(input: {
         : []),
       [
         ...(position === undefined
-          ? [
-              button("📊 Pools", menuData.pools()),
-              button("⏳ Operações", menuData.ops()),
-            ]
+          ? [button("⏳ Operações", menuData.ops())]
           : ref
             ? [button("📍 Posição", menuData.position(ref))]
             : [button("⏳ Operações", menuData.ops())]),
@@ -390,9 +394,10 @@ export function resolvedScreen(input: {
     ],
   };
 }
-/** "TP/SL concluído": the closed position's PnL card. */
+/** "TP/SL concluído": the closed position's PnL card, and the same opening
+ * again. */
 export const closedNotificationKeyboard = (ref: string): InlineButton[][] => [
-  [button("🖼 Card PnL", menuData.card(ref, true))],
+  closedButtons(ref),
 ];
 /** Under a PnL card photo: another meme of its mood (none when neutral),
  * the other unit, hide. */
@@ -424,15 +429,14 @@ export function cardKeyboard(input: {
   ];
 }
 export const digestKeyboard = (): InlineButton[][] => [
-  [button("📊 Pools", menuData.fresh(menuData.pools()))],
+  [button("📊 Início", menuData.fresh(menuData.home()))],
 ];
 
-// ---- ⚠️ Ações ------------------------------------------------------------------
+// ---- ⚠️ Ações em todas -----------------------------------------------------------
 export function actionsScreen(input: {
   positions?: Position[];
-  paused: boolean;
-  /** ⚡ Modo rápido on: "Coletar + vender todas", the sweep and "Retomar"
-   * send without a review ("Zap Out todas" and "Encerrar todas" always
+  /** ⚡ Modo rápido on: "Coletar + vender todas" and the sweep send without a
+   * review ("Zap Out todas" and "Encerrar todas" always
    * show theirs). */
   fast?: boolean;
   /** The dollar world's `sell` switch is on: its positions still stay out of
@@ -448,22 +452,22 @@ export function actionsScreen(input: {
   const dollarCount = positions ? filterWorld(positions, "USDC").length : 0;
   return {
     text: [
-      "<b>⚠️ Ações</b>",
+      "<b>⚠️ Ações em todas</b>",
       quote([
         positions === undefined || !totals
-          ? "📊 Posições —"
+          ? "Não consegui ler as posições agora."
           : solCount || !dollarCount
-            ? `📊 ${solCount} ${solCount === 1 ? "posição" : "posições"} · ~${totalText(totals.sol, formatSolAmount)}`
+            ? `${solCount} ${solCount === 1 ? "posição" : "posições"} em SOL · ~${totalText(totals.sol, formatSolAmount)}`
             : "",
         ...(positions && dollarCount
           ? [
-              `💵 ${dollarCount} ${dollarCount === 1 ? "posição" : "posições"} em dólar · ~${usdPortfolioValueText(positions)}`,
+              `${dollarCount} ${dollarCount === 1 ? "posição" : "posições"} em dólar · ~${usdPortfolioValueText(positions)}`,
+              // Closing covers both worlds; what sells the token does not.
               input.dollarSell
-                ? "ℹ️ Zap Out e Coletar + vender em lote não incluem as pools em dólar (USDC): venda uma por uma, na posição (vende em USDC)."
-                : "ℹ️ Zap Out e Coletar + vender não incluem as pools em dólar (USDC): elas nunca vendem.",
+                ? "As em dólar entram só no Encerrar; para vender, uma por uma."
+                : "As em dólar entram só no Encerrar.",
             ]
           : []),
-        input.paused ? "🛑 Automações pausadas" : "🤖 Automações liberadas",
         ...(input.fast ? [FAST_ACTIONS_BULK_LINE] : []),
       ]),
     ].join("\n"),
@@ -472,9 +476,9 @@ export function actionsScreen(input: {
         ? [
             [
               ...(solCount
-                ? [button("⚡ Zap Out todas", menuData.bulk("zapout"))]
+                ? [danger(button("⚡ Zap Out todas", menuData.bulk("zapout")))]
                 : []),
-              button("⏹ Encerrar todas", menuData.bulk("close")),
+              danger(button("⏹ Encerrar todas", menuData.bulk("close"))),
             ],
             ...(solCount
               ? [
@@ -491,12 +495,7 @@ export function actionsScreen(input: {
       // The wallet's leftover tokens: offered with or without positions.
       [button("🧹 Vender tudo para SOL", sends(menuData.sweep()))],
       [button("📈 Venda na rede", menuData.limitTokens())],
-      [
-        input.paused
-          ? button("▶️ Retomar automações", sends(menuData.resume()))
-          : button("🛑 Pausar automações", menuData.pause()),
-      ],
-      [menuButton()],
+      [moreButton()],
     ],
   };
 }
@@ -513,12 +512,7 @@ export const bulkKeyboard = (
     ),
   ),
   ...(retryRef
-    ? [
-        [
-          button("🔁 Tentar falhas", menuData.retry(retryRef)),
-          button("📊 Pools", menuData.pools()),
-        ],
-      ]
+    ? [[button("🔁 Tentar falhas", menuData.retry(retryRef)), menuButton()]]
     : resultKeyboard({ outcome: "closed" })),
 ];
 /** Sequential bulk run: one line per position. */

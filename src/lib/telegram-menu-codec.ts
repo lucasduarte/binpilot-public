@@ -54,6 +54,8 @@ import {
   TRAIL_LOCK_CHIPS,
 } from "./telegram-trailing";
 import { TOKEN_POOL_LIMIT } from "./telegram-menu-open";
+import { REMINDER_CHOICES, type ReminderMinutes } from "./telegram-reminders";
+import { MAX_AGE_CHIPS, OUT_MINUTES_CHIPS } from "./telegram-time-exits";
 import type { PositionSection } from "./telegram-menu-position";
 
 export const CALLBACK_DATA_LIMIT = 64;
@@ -84,6 +86,16 @@ export const TRAIL_CHIPS: Record<TrailField, readonly number[]> = {
   a: TRAIL_ACTIVATION_CHIPS,
   g: TRAIL_GIVEBACK_CHIPS,
   l: TRAIL_LOCK_CHIPS,
+};
+/** The exits by time of the TP/SL screen: out of the range ("o": minutes,
+ * or null for its on/off), only under the range ("s", a switch) and the
+ * position's maximum age ("h": hours, or null for its on/off). */
+export type TimeField = "o" | "s" | "h";
+export const TIME_HEADS = { o: "tq", s: "tk", h: "th" } as const;
+const TIME_CHIPS: Record<TimeField, readonly number[]> = {
+  o: OUT_MINUTES_CHIPS,
+  s: [],
+  h: MAX_AGE_CHIPS,
 };
 export type ListMode = "pools" | PickMode;
 /** "⚙️ Ajustes" sections and the fields their chips set. */
@@ -118,6 +130,8 @@ export const PREFS_FIELDS = {
   tl: TRAIL_LOCK_CHIPS.length + 1,
   nt: NOTIFY_GROUPS.length,
   dh: DAILY_HOURS.length + 1,
+  // The daily summary with sound, without it, or off.
+  ds: 1,
   pa: PNL_ALERT_CHOICES.length + 1,
   ha: HOLD_ALERT_HOURS.length + 1,
   sv: AUTO_SWEEP_MINUTES.length + 1,
@@ -154,6 +168,10 @@ export const PREFS_FIELDS = {
 export type PrefsField = keyof typeof PREFS_FIELDS;
 export type MenuAction =
   | { type: "home" }
+  /** "☰ Mais": operations, settings, bulk actions, the global pause. */
+  | { type: "more" }
+  /** "📅 Desempenho": the closed positions of 90 days, in a new message. */
+  | { type: "performance" }
   /** "🪜 Escadas": the ladders of the wallet (split-ladder-policy.ts). */
   | { type: "ladders" }
   /** One ladder's card, on a tab: 0 is "Geral", 1..5 its parts. `ladder`
@@ -238,6 +256,11 @@ export type MenuAction =
   /** On it: "♻️ Reinvestir" on or off (the tap says which, never a
    * toggle): put the claim back into the position instead of selling. */
   | { type: "feesInRangeReinvest"; ref: string; on: boolean }
+  /** "⏰ Lembrar" of a position (telegram-reminders.ts): its screen. */
+  | { type: "remind"; ref: string }
+  /** On it: a time (minutes, one of REMINDER_CHOICES) or "✖ Tirar
+   * lembrete" (null). Only a message later: nothing is sent to the chain. */
+  | { type: "remindSet"; ref: string; minutes: ReminderMinutes | null }
   /** "💵 Entrada" of a position (position-entry.ts): its screen. */
   | { type: "entry"; ref: string }
   /** On it: "✏️ Em US$" / "✏️ Em SOL" (asks for the typed amount). */
@@ -255,6 +278,9 @@ export type MenuAction =
   /** "▶️ Retomar as N": the rules still paused after the global resume. */
   | { type: "resumeRules" }
   | { type: "position"; ref: string }
+  /** The card of a saved wallet's position (telegram-menu-outside.ts), by a
+   * ref of its own: it only reads. */
+  | { type: "outside"; ref: string }
   /** A part of the position's buttons on their own screen ("💸 Taxas",
    * "⚙️ Mais"): the card keeps only the main ones. */
   | { type: "positionSection"; ref: string; section: PositionSection }
@@ -263,6 +289,11 @@ export type MenuAction =
   /** "🔄 Rebalancear agora" of an Auto Grid position: the review
    * with the preview (nothing is sent before its ✅ Executar). */
   | { type: "rebalanceNow"; ref: string }
+  /** "➖ Tirar metade" and "↕️ Mover faixa" of a plain position's "⚙️
+   * Mais": each one's review (nothing is sent before its ✅ Executar;
+   * never sent from a ⚡ tap). */
+  | { type: "removeHalf"; ref: string }
+  | { type: "moveRange"; ref: string }
   /** "💱 Fechar e vender" of an Auto Grid position: the review with
    * the preview (the rule ends and the token is sold only after its
    * ✅ Executar; never sent from a ⚡ tap). */
@@ -350,6 +381,9 @@ export type MenuAction =
   /** One number of the trailing: activation ("a"), giveback ("g") or the
    * minimum lock ("l"; value null = "Sem trava"). */
   | { type: "trailChip"; ref: string; field: TrailField; value: number | null }
+  /** An exit by time of the TP/SL screen: one of its chips, or (value
+   * null) its switch. */
+  | { type: "timeChip"; ref: string; field: TimeField; value: number | null }
   | { type: "tpOff"; ref: string }
   | { type: "tpSave"; ref: string }
   | { type: "close"; ref: string }
@@ -381,6 +415,8 @@ export type MenuAction =
   | { type: "tpslToggle"; wizard: string }
   /** "💸 Taxas ao sair por cima" of the opening being reviewed. */
   | { type: "feesToggle"; wizard: string }
+  /** Room above the price of this opening: each tap takes the next choice. */
+  | { type: "aboveNext"; wizard: string }
   | { type: "repeat"; wizard: string }
   /** "⚡ Padrão": the Ajustes opening defaults, straight to the review. */
   | { type: "useDefault"; wizard: string }
@@ -400,7 +436,12 @@ export type MenuAction =
       unit: CardUnit;
       meme?: number;
     }
-  | { type: "cardHide" };
+  | { type: "cardHide" }
+  /** "🖼 Faixa": the picture of the open position's range, as a new photo. */
+  | { type: "rangePicture"; ref: string }
+  /** "🔁 Abrir de novo": the wizard with what a closed position was opened
+   * with, straight to its review (telegram-bot-reopen.ts). */
+  | { type: "reopen"; ref: string };
 export type CardUnit = "sol" | "usd";
 export type FollowField = "p" | "t" | "g";
 /** The choice of "🔁 Ativar Auto Grid" a button carries. */
@@ -496,6 +537,8 @@ export const menuData = {
     width === undefined ? `m:Fv:${ref}` : `m:Fv:${ref}:${width}`,
   floorOpen: (ref: string, width: number, minBin: number, lamports: string) =>
     `m:Fo:${ref}:${width}_${minBin}_${lamports}`,
+  more: () => "m:mo",
+  performance: () => "m:pf",
   collapse: () => "m:x",
   noop: () => "m:nop",
   pools: (page = 0) => `m:p:${page}`,
@@ -532,6 +575,9 @@ export const menuData = {
   keepReset: () => "m:kz",
   feesAbove: (ref: string, on: boolean) => `m:${on ? "xn" : "xf"}:${ref}`,
   feesInRange: (ref: string) => `m:ir:${ref}`,
+  remind: (ref: string) => `m:rm:${ref}`,
+  remindSet: (ref: string, minutes: ReminderMinutes | null) =>
+    `m:rx:${ref}:${minutes ?? 0}`,
   entry: (ref: string) => `m:en:${ref}`,
   entryType: (ref: string, currency: "usd" | "sol") =>
     `m:${currency === "usd" ? "eu" : "es"}:${ref}`,
@@ -545,10 +591,13 @@ export const menuData = {
   resume: () => "m:gr",
   resumeRules: () => "m:gq",
   position: (ref: string) => `m:v:${ref}`,
+  outside: (ref: string) => `m:ov:${ref}`,
   positionSection: (ref: string, section: PositionSection) =>
     `m:${{ fees: "vf", auto: "va", more: "vm" }[section]}:${ref}`,
   reshape: (ref: string) => `m:r:${ref}`,
   rebalanceNow: (ref: string) => `m:rn:${ref}`,
+  removeHalf: (ref: string) => `m:rh:${ref}`,
+  moveRange: (ref: string) => `m:mv:${ref}`,
   exitSell: (ref: string) => `m:xs:${ref}`,
   dualRebalance: (ref: string) => `m:yb:${ref}`,
   dualRebalanceGo: (ref: string, shape?: DualShapeChoice) =>
@@ -596,6 +645,8 @@ export const menuData = {
   tpTrailType: (ref: string) => `m:tj:${ref}`,
   trailChip: (ref: string, field: TrailField, value: number | null) =>
     `m:${TRAIL_HEADS[field]}:${ref}:${value ?? 0}`,
+  timeChip: (ref: string, field: TimeField, value: number | null) =>
+    `m:${TIME_HEADS[field]}:${ref}:${value ?? 0}`,
   tpOff: (ref: string) => `m:to:${ref}`,
   tpSave: (ref: string) => `m:tv:${ref}`,
   close: (ref: string) => `m:c:${ref}`,
@@ -622,6 +673,7 @@ export const menuData = {
   followGlue: (wizard: string) => `m:wk:${wizard}`,
   tpslToggle: (wizard: string) => `m:wt:${wizard}`,
   feesToggle: (wizard: string) => `m:wg:${wizard}`,
+  aboveNext: (wizard: string) => `m:wu:${wizard}`,
   repeat: (wizard: string) => `m:wq:${wizard}`,
   useDefault: (wizard: string) => `m:wd:${wizard}`,
   back: (wizard: string) => `m:wb:${wizard}`,
@@ -632,6 +684,8 @@ export const menuData = {
   cardUnit: (ref: string, closed: boolean, unit: CardUnit, meme?: number) =>
     `m:pu:${ref}:${closed ? "c" : "o"}${unit === "usd" ? "u" : "s"}${meme ?? "-"}`,
   cardHide: () => "m:ph",
+  rangePicture: (ref: string) => `m:rp:${ref}`,
+  reopen: (ref: string) => `m:ro:${ref}`,
   /** Same action, rendered in a new message. */
   fresh: (data: string) => `m:n:${data.slice(2)}`,
   /** Same screen, answered with an "Atualizado" toast. */
@@ -695,6 +749,8 @@ function decode(parts: string[]): MenuAction | null {
     value !== undefined && /^\d{1,3}$/.test(value) ? Number(value) : undefined;
   const plain: Record<string, MenuAction> = {
     h: { type: "home" },
+    mo: { type: "more" },
+    pf: { type: "performance" },
     L: { type: "ladders" },
     x: { type: "collapse" },
     nop: { type: "noop" },
@@ -761,7 +817,7 @@ function decode(parts: string[]): MenuAction | null {
   if (head === "js" && count === 3) {
     if (!own(PREFS_FIELDS, a)) return null;
     const size = PREFS_FIELDS[a as PrefsField];
-    if (!/^\d$/.test(b) || Number(b) >= size) return null;
+    if (!/^(0|[1-9]\d?)$/.test(b) || Number(b) >= size) return null;
     return { type: "prefsSet", field: a as PrefsField, index: Number(b) };
   }
   if (!ID.test(a ?? "")) return null;
@@ -801,6 +857,8 @@ function decode(parts: string[]): MenuAction | null {
   }
   if (count === 2 && (head === "pc" || head === "pk"))
     return { type: "card", ref: a, closed: head === "pk" };
+  if (count === 2 && head === "rp") return { type: "rangePicture", ref: a };
+  if (count === 2 && head === "ro") return { type: "reopen", ref: a };
   if (count === 2 && (head === "eu" || head === "es"))
     return {
       type: "entryType",
@@ -821,8 +879,11 @@ function decode(parts: string[]): MenuAction | null {
     };
   const byRef: Record<string, MenuAction["type"]> = {
     v: "position",
+    ov: "outside",
     r: "reshape",
     rn: "rebalanceNow",
+    rh: "removeHalf",
+    mv: "moveRange",
     yb: "dualRebalance",
     ga: "gridOn",
     xs: "exitSell",
@@ -861,6 +922,7 @@ function decode(parts: string[]): MenuAction | null {
     u: "undo",
     ir: "feesInRange",
     en: "entry",
+    rm: "remind",
     ex: "entryClear",
     eg: "entrySuggest",
   };
@@ -877,6 +939,7 @@ function decode(parts: string[]): MenuAction | null {
     wk: "followGlue",
     wt: "tpslToggle",
     wg: "feesToggle",
+    wu: "aboveNext",
     wq: "repeat",
     wb: "back",
     wx: "cancel",
@@ -971,6 +1034,21 @@ function decode(parts: string[]): MenuAction | null {
         ? null
         : { type: "trailChip", ref: a, field, value };
     }
+  if (head === "rx" && count === 3) {
+    if (b === "0") return { type: "remindSet", ref: a, minutes: null };
+    const minutes = REMINDER_CHOICES.find((v) => String(v) === b);
+    return minutes === undefined
+      ? null
+      : { type: "remindSet", ref: a, minutes };
+  }
+  for (const field of ["o", "s", "h"] as const)
+    if (head === TIME_HEADS[field]) {
+      if (b === "0") return { type: "timeChip", ref: a, field, value: null };
+      const value = TIME_CHIPS[field].find((v) => String(v) === b);
+      return value === undefined
+        ? null
+        : { type: "timeChip", ref: a, field, value };
+    }
   if (head === "wp" && /^\d$/.test(b) && Number(b) < TOKEN_POOL_LIMIT)
     return { type: "pickPool", wizard: a, index: Number(b) };
   if (head === "wa" && /^\d$/.test(b) && Number(b) < OPEN_AMOUNT_CHOICES.length)
@@ -1003,6 +1081,8 @@ const WRITES = new Set<MenuAction["type"]>([
   "gridOnReview",
   "gridOnGo",
   "rebalanceNow",
+  "removeHalf",
+  "moveRange",
   "exitSell",
   "dualRebalanceGo",
   "dualDirection",
@@ -1024,6 +1104,7 @@ const WRITES = new Set<MenuAction["type"]>([
   "amountMax",
   "repeat",
   "useDefault",
+  "reopen",
   "bulk",
   "sweep",
   "sweepForce",
@@ -1044,9 +1125,14 @@ const WRITES = new Set<MenuAction["type"]>([
 /** Taps that plan a review or change a rule (counted like commands, not
  * like navigation). */
 export const isMenuWrite = (action: MenuAction) => WRITES.has(action.type);
-const RENDERS = new Set<MenuAction["type"]>(["card", "cardMeme", "cardUnit"]);
-/** Taps that draw a PnL card image (counted like commands: each one renders
- * and uploads a 1920×1080 PNG). */
+const RENDERS = new Set<MenuAction["type"]>([
+  "card",
+  "cardMeme",
+  "cardUnit",
+  "rangePicture",
+]);
+/** Taps that draw an image (counted like commands: each one renders and
+ * uploads a PNG). */
 export const isMenuRender = (action: MenuAction) => RENDERS.has(action.type);
 /** Writes that need the unlocked vault (pausing and cancelling what was
  * never sent only reduce risk). */

@@ -7,7 +7,10 @@ import {
 import BN from "bn.js";
 import Decimal from "decimal.js";
 import { network } from "./meteora";
-import { atomicZapIneligibility } from "./atomic-zap-fallback";
+import {
+  atomicExitFailedBefore,
+  atomicZapIneligibility,
+} from "./atomic-zap-fallback";
 import { keepsMint } from "./kept-tokens";
 import { keepSymbol } from "./keep-mints";
 import { get, operationsForPositions } from "./store";
@@ -214,16 +217,13 @@ export async function buildCloseAction(build: BuildContext) {
     const amountY = new BN(d.totalYAmount).add(d.feeY);
     const amount = solIsX ? amountY : amountX;
     const active = pool.lbPair.activeId;
-    // A new plan after an atomic revert of this position goes by steps.
+    // A new plan after an atomic revert of this position goes by steps. So
+    // does the one after a TP/SL's atomic exit that its rule gave up
+    // because the quote lapsed unlanded (position-exit-retry
+    // rebuildLapsedExit): steps are renewed, an atomic quote is not.
     const atomicReverted = (
       await operationsForPositions(wallet, [position.publicKey.toBase58()])
-    ).some(
-      (op) =>
-        op.network === network &&
-        op.input.action === "close" &&
-        op.details.atomicZap === true &&
-        op.steps.some((step) => step.status === "failed"),
-    );
+    ).some((op) => atomicExitFailedBefore(op, network));
     const ineligible = atomicZapIneligibility({
       previewReady: exitPreview?.status === "ready",
       hasSolPair: solIsX !== solIsY,

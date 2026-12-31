@@ -1,28 +1,24 @@
 "use client";
 import { uiText } from "@/lib/i18n";
-import { useEffect, useState } from "react";
 import { Warning } from "@phosphor-icons/react";
-import { api } from "@/lib/terminal-api";
+import { ReadFailedLine } from "./read-failed-line";
+import { useLateRead } from "./use-late-read";
 import { isPoolNote } from "@/lib/pool-quality";
 import { withoutEmoji } from "@/lib/panel-text";
 
 /** Open/add review: the pool's informational warnings (not in the Meteora
  * index, blacklisted, suspect, low TVL). Never blocks sending. */
 export function PoolWarnings({ address }: { address?: string }) {
-  const [loaded, setLoaded] = useState<{ address: string; items: string[] }>();
-  useEffect(() => {
-    if (!address) return;
-    const controller = new AbortController();
-    api<{ warnings: string[] }>(
-      `pool/${address}/warnings`,
-      undefined,
-      controller.signal,
-    )
-      .then(({ warnings }) => setLoaded({ address, items: warnings }))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [address]);
-  const items = loaded && loaded.address === address ? loaded.items : [];
+  const read = useLateRead<{ warnings: string[] }>(
+    address && `pool/${address}/warnings`,
+  );
+  if (read.failed)
+    return (
+      <ReadFailedLine onRetry={read.retry}>
+        {uiText("Não deu para ler os avisos desta pool.")}
+      </ReadFailedLine>
+    );
+  const items = read.data?.warnings ?? [];
   return items.length ? <PoolWarningList items={items} /> : null;
 }
 /** Warnings in one amber notice; notes (the index could not be read, so

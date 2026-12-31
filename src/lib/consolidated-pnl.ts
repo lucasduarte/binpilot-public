@@ -220,17 +220,6 @@ function aggregate(
   // A dollar-world group has no SOL side at all: it is whole when its dollar
   // side is, and says nothing about SOL.
   const dollar = members.every((m) => m.world === "USDC");
-  // As on each card, the dollar percent is the SOL one: the members' dollar
-  // figures are their SOL results converted, over historical USD deposits
-  // they would mix two bases. Only a group where no member has a SOL result
-  // (every dollar figure historical) keeps its own; a dollar sum that leaves
-  // members out has none.
-  const usdPercent =
-    usd.covered !== members.length
-      ? undefined
-      : sol.covered
-        ? sol.percent
-        : usd.percent;
   const opened = Math.min(...members.map((m) => Date.parse(m.openedAt)));
   const open = members.filter((m) => m.model.state === "open").length;
   const closed = members.length - open;
@@ -278,7 +267,8 @@ function aggregate(
       : undefined,
     usd: usd.value,
     sol: sol.value,
-    usdPercent,
+    // Real dollars over the dollars put in; none when a member has none.
+    usdPercent: usd.percent,
     solPercent: sol.percent,
     depositsUsd: usd.deposits,
     depositsSol: sol.deposits,
@@ -365,8 +355,8 @@ export function groupPnlPositions(
   );
 }
 
-/** One card for the closes of a calendar period (a day or a week of the
- * Desempenho calendar): every close of `closed` summed as one group, named
+/** One card for the closes of a calendar period (a day, a week or a month of
+ * the Desempenho calendar): every close of `closed` summed as one group, named
  * `name` and dated `period`. Undefined when none has an opening time.
  * World: the one asked for (default SOL). */
 export function periodShareModel(
@@ -397,7 +387,29 @@ export function periodShareModel(
     openingDay(members[0].openedAt) ?? "",
     observedAt,
   );
-  return { ...model, consolidated: { ...model.consolidated!, period } };
+  // Of the same closes the PnL sums: the two parts always add up to it.
+  const gross = (unit: "usd" | "sol") => {
+    const values = members
+      .filter((m) => m.model.pnlStatus !== "unavailable")
+      .map((m) => m.model[unit])
+      .filter(finite);
+    return values.length
+      ? {
+          [unit]: {
+            profit: values.reduce((s, v) => s + Math.max(v, 0), 0),
+            loss: values.reduce((s, v) => s + Math.min(v, 0), 0),
+          },
+        }
+      : {};
+  };
+  return {
+    ...model,
+    consolidated: {
+      ...model.consolidated!,
+      period,
+      gross: { ...gross("usd"), ...gross("sol") },
+    },
+  };
 }
 
 export type PerformanceSummary = {

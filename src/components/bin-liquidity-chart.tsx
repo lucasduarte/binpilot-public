@@ -23,6 +23,8 @@ import {
   type PoolMarketCap,
 } from "@/lib/market-cap-scale";
 import type { OpeningView } from "@/lib/position-opening";
+import { poolDepthPaths, poolDepthPerBar } from "@/lib/pool-depth-bars";
+import type { SimDepth } from "@/lib/simulator";
 import { binCompositionLabel, positionBars } from "@/lib/position-monitor";
 import { binLevel, nowText, triggerChartLabel } from "@/lib/range-level";
 import { tokenIsInverted, tokenPrice } from "@/lib/token-side";
@@ -76,9 +78,11 @@ export function BinLiquidityChart({
   marketCap,
   triggers,
   opening,
+  breakEven,
   compact,
   dual,
   priceSide,
+  pool,
 }: {
   position: Position;
   /** The bars low bin → high bin (positionBars). */
@@ -99,6 +103,9 @@ export function BinLiquidityChart({
    * the position was opened at, whatever the band is today; outside the shown
    * range it sits on the edge on its side. Never taken away. */
   opening?: OpeningView;
+  /** Where the position's result is zero (break-even-text.ts): drawn only
+   * inside the shown range, the card's line says it wherever it is. */
+  breakEven?: { bin: number; level: string; title: string };
   /** The Auto Grid dual's marks (auto-grid-dual-chart.ts), drawn in the
    * same style; ignored when `triggers` is given. */
   dual?: DualChartView;
@@ -108,6 +115,9 @@ export function BinLiquidityChart({
   /** Out of the range: on which side of it the price is, in the token's
    * price (tokenGauge `side`). The gutter goes there. */
   priceSide?: "below" | "above";
+  /** The pool's own liquidity per bin (use-pool-bins.ts), a grey outline
+   * behind the bars on a scale of its own. Absent: not offered here. */
+  pool?: { depth?: SimDepth; failed: boolean };
 }) {
   const inverted = tokenIsInverted(p.pool);
   // Zoom: the plot widens to `zoom` screens inside a strip that scrolls
@@ -317,6 +327,13 @@ export function BinLiquidityChart({
       return x(inverted ? 0 : 100);
     return triggerAt(opening.bin);
   })();
+  const evenAt =
+    breakEven &&
+    binBars.length &&
+    breakEven.bin >= binBars[0].start &&
+    breakEven.bin <= binBars[binBars.length - 1].end
+      ? triggerAt(breakEven.bin)
+      : undefined;
   // Each label sits in its own row above the chart (below the live price
   // tag's), so two labels never meet whatever the distance between the lines.
   const downRow = downAt !== undefined ? 1 : 0;
@@ -464,6 +481,21 @@ export function BinLiquidityChart({
   const showY =
     bar?.amountY !== undefined && (bar.amountY > 0 || bar.composition !== "x");
 
+  const poolAmounts = pool?.depth
+    ? poolDepthPerBar(bars, pool.depth, p.activeId)
+    : undefined;
+  const drawn = poolAmounts ? poolDepthPaths(poolAmounts) : undefined;
+  const poolDrawn = drawn?.area ? drawn : undefined;
+  const poolBox = {
+    viewBox: `0 0 ${bars.length} 100`,
+    preserveAspectRatio: "none",
+    style: { left: `${gutterLeft}%`, width: `${plot}%` },
+    "aria-hidden": true,
+  } as const;
+  const poolAmount = index !== null ? poolAmounts?.[index] : undefined;
+  // The depth is counted in the token the pool quotes in.
+  const poolQuote = (inverted ? p.pool.x : p.pool.y).symbol;
+
   const body = (
     <>
       <div
@@ -488,6 +520,11 @@ export function BinLiquidityChart({
           setSelected(null);
         }}
       >
+        {poolDrawn && (
+          <svg className="position-pool-depth" {...poolBox}>
+            <path d={poolDrawn.area} />
+          </svg>
+        )}
         {bars.map((b, i) => (
           <span
             key={b.start}
@@ -495,6 +532,17 @@ export function BinLiquidityChart({
             style={{ height: `${Math.max(4, b.height)}%`, flexGrow: 1 }}
           />
         ))}
+        {poolDrawn && (
+          // Over the bars: where they are tall, the area is behind them.
+          <svg className="position-pool-depth is-line" {...poolBox}>
+            <path
+              className="halo"
+              d={poolDrawn.line}
+              vectorEffect="non-scaling-stroke"
+            />
+            <path d={poolDrawn.line} vectorEffect="non-scaling-stroke" />
+          </svg>
+        )}
         <i
           className={`position-price-marker ${markerAt > 72 ? "flip" : ""}`}
           style={{ left: `${markerAt}%` }}
@@ -531,6 +579,23 @@ export function BinLiquidityChart({
               {uiText("abertura")}
               {opening.priceText ? uiText(` ${opening.priceText}`) : ""}
               {opening.side === "above" ? " →" : ""}
+            </span>
+          </i>
+        )}
+        {breakEven && evenAt !== undefined && (
+          // Its label goes to the side with more room: past the middle, the
+          // other one is too short for it on a phone.
+          <i
+            className={`position-breakeven${evenAt > 50 ? " flip" : ""}`}
+            style={{ left: `${evenAt}%` }}
+            data-testid="breakeven-marker"
+          >
+            <span
+              role="img"
+              title={uiText(breakEven.title)}
+              aria-label={uiText(breakEven.title)}
+            >
+              {uiText(`empate ${breakEven.level}`)}
             </span>
           </i>
         )}
@@ -680,6 +745,14 @@ export function BinLiquidityChart({
                   <span>{uiText("Sem liquidez")}</span>
                 </div>
               )}
+              {poolAmount !== undefined && (
+                <div className="readout-row">
+                  <span>{uiText("Pool inteira")}</span>
+                  <b>
+                    {uiText(amount(poolAmount))} {poolQuote}
+                  </b>
+                </div>
+              )}
               <div className="readout-foot">
                 {bar.active
                   ? marketCap
@@ -795,6 +868,28 @@ export function BinLiquidityChart({
             ))}
           </div>
         </div>
+      )}
+      {pool && (
+        // Always in its place, so the card does not grow when it is read.
+        <p
+          className={`position-depth-key${poolDrawn || pool.failed ? "" : " is-waiting"}`}
+        >
+          {pool.failed ? (
+            uiText("Liquidez da pool não lida agora")
+          ) : (
+            <>
+              <svg viewBox="0 0 20 12" aria-hidden="true">
+                <path className="area" d="M0 12V8H4V4H8V1H12V5H16V9H20V12Z" />
+                <path d="M0 8H4V4H8V1H12V5H16V9H20" />
+              </svg>
+              {uiText(
+                poolDrawn?.cut
+                  ? "Liquidez da pool, em escala própria · picos cortados no topo"
+                  : "Liquidez da pool, em escala própria",
+              )}
+            </>
+          )}
+        </p>
       )}
     </div>
   );

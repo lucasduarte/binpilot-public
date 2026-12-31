@@ -1,11 +1,11 @@
-import { formatNumber } from "./display-format";
+import { formatNumber, signOf } from "./display-format";
 import {
   performanceBreakdown,
   type BreakdownBucket,
   type BreakdownGroup,
 } from "./performance-breakdown";
 import { performanceStats } from "./portfolio-performance";
-import { formatSignedSol } from "./telegram-format-basics";
+import { formatLocalTime, formatSignedSol } from "./telegram-format-basics";
 import type { WalletClosedPosition } from "./types";
 
 const usd = (value: number) => {
@@ -13,7 +13,7 @@ const usd = (value: number) => {
   const text = formatNumber(abs, {
     maximumFractionDigits: abs >= 100 ? 0 : 2,
   });
-  return `${value > 0 ? "+" : value < 0 ? "−" : ""}$${text}`;
+  return `${signOf(value, text)}$${text}`;
 };
 const percent = (value?: number) =>
   value === undefined
@@ -46,6 +46,8 @@ export function performanceMessage(
   options: {
     partial?: boolean;
     now?: number;
+    /** When the history was read: it is kept for 10 min. */
+    readAt?: number;
     /** position address -> its shape, when the bot knows its operations. */
     openings?: Parameters<typeof performanceBreakdown>[4];
   } = {},
@@ -102,7 +104,11 @@ export function performanceMessage(
     lines.push("", "<b>Melhor · pior de cada quebra</b>", ...where);
   lines.push(
     "",
-    "<i>Em USD, horas de Brasília. O detalhe completo está na aba Desempenho do painel.</i>",
+    "<i>Em USD, horas de Brasília. O detalhe completo está na aba Desempenho do painel." +
+      (options.readAt !== undefined
+        ? ` Lido ${formatLocalTime(options.readAt)}.`
+        : "") +
+      "</i>",
   );
   return lines.join("\n");
 }

@@ -18,6 +18,7 @@ import {
   textScreen,
 } from "./telegram-menu";
 import { formatNumber } from "./display-format";
+import { countOf } from "./plural";
 import { TELEGRAM_DEFAULTS } from "./telegram-bot-texts";
 import { farmingPosition, byAddress } from "./telegram-bot-lines";
 import type { Prepared, PreparePosition } from "./telegram-bot-prepare-run";
@@ -174,7 +175,7 @@ export async function prepareFollow(
               "🌾 preço na faixa agora: começa farmando e só move depois de sair por cima, só em SOL",
             ]
           : []),
-        `🔁 até ${limits.maxMoves} movimentos · ${limits.dailyBudgetSol} SOL/dia · ${formatNumber(limits.durationMinutes / 60, { maximumFractionDigits: 2 })} h`,
+        `🔁 até ${countOf(limits.maxMoves, "movimento", "movimentos")} · ${limits.dailyBudgetSol} SOL/dia · ${formatNumber(limits.durationMinutes / 60, { maximumFractionDigits: 2 })} h`,
         ...(guards ? [guards] : []),
         ...(limitsRefused ? [FOLLOW_LIMITS_REFUSED] : []),
       ],

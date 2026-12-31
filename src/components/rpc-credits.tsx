@@ -5,6 +5,8 @@ import { Gauge, Warning } from "@phosphor-icons/react";
 import { api } from "@/lib/terminal-api";
 import type { RpcCreditsView } from "@/lib/rpc-credits";
 import { daysText } from "@/lib/rpc-credits-model";
+import type { ReadState } from "@/lib/data-age";
+import { DataAge, useAgeKind } from "./data-age";
 
 /** RPC credits on the panel (rpc-credits.ts): the red banner on every page
  * while the credits are about to end or the RPC refuses calls, and the
@@ -17,6 +19,8 @@ const whole = (value: number) =>
 function useRpcCredits(pollMs = POLL_MS) {
   const [view, setView] = useState<RpcCreditsView | null>();
   const [failed, setFailed] = useState(false);
+  /** When the numbers on screen were read, by this machine's clock. */
+  const [readAt, setReadAt] = useState<number>();
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -32,6 +36,7 @@ function useRpcCredits(pollMs = POLL_MS) {
         );
         if (!controller.signal.aborted) {
           setView(response.credits);
+          setReadAt(Date.now());
           setFailed(false);
         }
       } catch {
@@ -51,7 +56,15 @@ function useRpcCredits(pollMs = POLL_MS) {
     };
   }, [pollMs, tick]);
   const reload = useCallback(() => setTick((value) => value + 1), []);
-  return { view, failed, reload };
+  return {
+    view,
+    failed,
+    reload,
+    read: {
+      ...(readAt !== undefined ? { at: readAt } : {}),
+      ...(failed ? { failed: "Não foi possível ler os créditos do RPC." } : {}),
+    } satisfies ReadState,
+  };
 }
 
 export function RpcCreditsBanner({ onOpen }: { onOpen?: () => void }) {
@@ -132,7 +145,9 @@ export const RPC_CREDITS_SAVE_FAILED =
   "Não consegui salvar os créditos do RPC no disco: os números podem estar atrasados.";
 
 export function RpcCreditsPanel() {
-  const { view, failed, reload } = useRpcCredits(60_000);
+  const { view, failed, reload, read } = useRpcCredits(60_000);
+  // Two reads missed: the numbers are of then, and say so.
+  const stuck = useAgeKind(read, 2 * 60_000) === "stuck";
   const [editing, setEditing] = useState(false);
   const [projectId, setProjectId] = useState("");
   const [monthly, setMonthly] = useState("");
@@ -203,7 +218,7 @@ export function RpcCreditsPanel() {
               <span>{uiText(view.alert.title)}</span>
             </p>
           )}
-          <dl className="rpc-credits-grid">
+          <dl className="rpc-credits-grid" data-aged={stuck ? "" : undefined}>
             <div>
               <dt>{uiText("Uso por dia")}</dt>
               <dd>
@@ -264,6 +279,11 @@ export function RpcCreditsPanel() {
               </dd>
             </div>
           </dl>
+          {stuck && (
+            <p className="rpc-credits-note">
+              <DataAge read={read} staleMs={2 * 60_000} />
+            </p>
+          )}
           <p className="rpc-credits-note">{uiText(sourceText(view))}</p>
           {heliusNote && (
             <p className="rpc-credits-note" role="status">

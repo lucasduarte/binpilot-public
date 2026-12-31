@@ -1,9 +1,11 @@
+import type { OpeningRangeMode } from "@/lib/headroom";
 import { uiText } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import type { Pool, Operation, Strategy } from "@/lib/types";
 import { weights } from "@/lib/math";
 import { strategyLabels } from "@/lib/strategies";
 import { SOL } from "@/lib/tokens";
+import { LiveFigure } from "./live-figure";
 import { TokenPair } from "./token-avatar";
 const short = (s: string) =>
   s.length > 14 ? `${s.slice(0, 5)}…${s.slice(-5)}` : s;
@@ -35,6 +37,7 @@ export function Instrument({
   tone,
   icon,
   card,
+  liveOf,
 }: {
   label: string;
   /** The board on a phone: what the tile says in one line, beside its value
@@ -47,7 +50,11 @@ export function Instrument({
   /** Which summary card this is (`data-card`, panel-summary.ts
    * SUMMARY_CARDS): every tab draws the same ones. */
   card?: string;
+  /** The figure is read again and again: it lights up when it changes, while
+   * it is about the same thing (live-figure.tsx `of`). */
+  liveOf?: string;
 }) {
+  const valueClass = `instrument-value ${tone || ""}`.trim();
   return (
     <div className="instrument" {...(card ? { "data-card": card } : {})}>
       <div className="instrument-head">
@@ -65,9 +72,11 @@ export function Instrument({
           </span>
         )}
       </div>
-      <strong className={`instrument-value ${tone || ""}`.trim()}>
-        {value}
-      </strong>
+      {liveOf !== undefined && typeof value === "string" ? (
+        <LiveFigure className={valueClass} text={value} of={liveOf} />
+      ) : (
+        <strong className={valueClass}>{value}</strong>
+      )}
       {/* An empty sub-note ("—") would only repeat the empty value. */}
       {sub !== undefined && sub !== "—" && (
         <small className="instrument-sub">{uiText(sub)}</small>
@@ -114,17 +123,170 @@ export function OperationTokens({
     />
   );
 }
+/** One token alone with the range on both sides of the price (headroom.ts):
+ * the bars of its own side, the empty bins of the other as outlines, and the
+ * price between them where it is in the range. */
+function RoomDistribution({
+  strategy,
+  count,
+  binStep,
+  filled,
+  below,
+  above,
+}: {
+  strategy: Strategy;
+  count: number;
+  binStep: number;
+  filled: "below" | "above";
+  below?: number;
+  above?: number;
+}) {
+  const known = !!below && !!above;
+  const shown = Math.min(70, Math.max(2, count));
+  // The price's own bin starts empty too: it goes with the empty side.
+  const left = Math.min(
+    shown - 1,
+    Math.max(
+      1,
+      known
+        ? Math.round(
+            (shown * (below + (filled === "above" ? 1 : 0))) /
+              (below + above + 1),
+          )
+        : shown >> 1,
+    ),
+  );
+  const right = shown - left;
+  const values =
+    filled === "below"
+      ? weights(strategy, left, "bid", binStep)
+      : weights(strategy, right, "ask", binStep);
+  const max = Math.max(...values);
+  const empty = Array.from(
+    { length: filled === "below" ? right : left },
+    (_, i) => <span key={`e${i}`} className="bar empty" />,
+  );
+  const bars = values.map((v, i) => (
+    <span
+      key={i}
+      className={filled === "below" ? "bar cyan" : "bar yellow"}
+      style={{ height: `${12 + (v / max) * 75}%` }}
+    />
+  ));
+  const at = { left: `${(left / shown) * 100}%` };
+  return (
+    <div
+      className="distribution"
+      data-mode="room"
+      role="img"
+      aria-label={uiText(
+        `Perfil ilustrativo ${strategyLabels[strategy]} em ${count} bins, só de um lado do preço; os bins do outro lado nascem vazios`,
+      )}
+    >
+      {filled === "below" ? [...bars, ...empty] : [...empty, ...bars]}
+      <i className="price-marker" style={at} />
+      <span className="price-label" style={at}>
+        {uiText("Preço atual")}
+      </span>
+    </div>
+  );
+}
+
+/** Two tokens in a range that is not the same size on each side of the price:
+ * each side ramps over its own bins (the SDK's toWeightBidAsk/Curve), the
+ * price on its own bin, which holds both. */
+function BothDistribution({
+  strategy,
+  count,
+  below,
+  above,
+}: {
+  strategy: Strategy;
+  count: number;
+  below: number;
+  above: number;
+}) {
+  const shown = Math.min(70, below + above + 1);
+  const left = Math.min(
+    shown - 1 - (above ? 1 : 0),
+    Math.max(below ? 1 : 0, Math.round((shown * below) / (below + above + 1))),
+  );
+  const right = shown - 1 - left;
+  const shape = (ramp: "spot" | "curve" | "bidask") => {
+    const raw = Array.from({ length: shown }, (_, i) => {
+      const far =
+        i < left ? (left - i) / left : i > left ? (i - left) / right : 0;
+      return ramp === "spot"
+        ? 1
+        : 0.1 + 0.9 * (ramp === "curve" ? 1 - far : far);
+    });
+    const total = raw.reduce((sum, v) => sum + v, 0);
+    return raw.map((v) => v / total);
+  };
+  const values =
+    strategy === "bidask-spot"
+      ? shape("spot").map((v, i) => v + shape("bidask")[i])
+      : shape(strategy);
+  const max = Math.max(...values);
+  const at = { left: `${((left + 0.5) / shown) * 100}%` };
+  return (
+    <div
+      className="distribution"
+      data-mode="both"
+      role="img"
+      aria-label={uiText(
+        `Perfil ilustrativo ${strategyLabels[strategy]} em ${count} bins${count > shown ? ", prévia simplificada" : ""}`,
+      )}
+    >
+      {values.map((v, i) => (
+        <span
+          key={i}
+          className={
+            i < left ? "bar cyan" : i > left ? "bar yellow" : "bar both"
+          }
+          style={{ height: `${12 + (v / max) * 75}%` }}
+        />
+      ))}
+      <i className="price-marker" style={at} />
+      <span className="price-label" style={at}>
+        {uiText("Preço atual")}
+      </span>
+    </div>
+  );
+}
+
 export function Distribution({
   strategy,
   count = 41,
   mode = "both",
   binStep = 100,
+  filled = "below",
+  below,
+  above,
 }: {
   strategy: Strategy;
   count?: number;
-  mode?: "both" | "bid" | "ask";
+  mode?: OpeningRangeMode;
   binStep?: number;
+  /** "room" only: the side that gets the one token deposited. */
+  filled?: "below" | "above";
+  /** The bins of the range on each side of the price. */
+  below?: number;
+  above?: number;
 }) {
+  if (mode === "room")
+    return (
+      <RoomDistribution
+        strategy={strategy}
+        count={count}
+        binStep={binStep}
+        filled={filled}
+        below={below}
+        above={above}
+      />
+    );
+  if (mode === "both" && below !== undefined && above !== undefined)
+    return <BothDistribution {...{ strategy, count, below, above }} />;
   const values = weights(
     strategy,
     Math.min(70, Math.max(1, count)),

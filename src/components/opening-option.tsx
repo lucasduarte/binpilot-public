@@ -148,7 +148,7 @@ export function openingRangeText(range: OpeningRange, bins?: number) {
       ? `−${shortPercent(range.lower)} abaixo do preço`
       : range.rangeMode === "ask"
         ? `+${shortPercent(range.upper)} acima do preço`
-        : `−${shortPercent(range.lower)} e +${shortPercent(range.upper)}`;
+        : `−${shortPercent(range.lower)} e +${shortPercent(range.upper)}${range.rangeMode === "room" ? " · um token só" : ""}`;
   return bins === undefined ? width : `${width} · ${bins} bins`;
 }
 

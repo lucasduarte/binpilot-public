@@ -10,6 +10,7 @@ export {
   escapeHtml,
   shortAddress,
   quote,
+  quoteFold,
   accountLink,
   gmgnLink,
   solscanUrl,
@@ -44,13 +45,15 @@ export {
   rangeTrack,
   rangeSide,
   rangeGapAbove,
-  rangeDetailLine,
+  rangeMoveLine,
+  tokenRangeSide,
   rangeDot,
   rangeStatus,
   rangeEdges,
   marketCapRange,
   rangeText,
   rangeLine,
+  positionTrack,
   marketCapLine,
 } from "./telegram-format-range";
 export {
@@ -67,14 +70,15 @@ export {
   CARD_LINE_MAX,
   CARD_LINKS_WIDTH,
   fitLine,
-  automationsLine,
-  MOVE_OFF_LINE,
-  MOVE_PAUSED_LINE,
-  moveLine,
+  strategyLine,
+  gridLine,
+  dualRulesLine,
   dualCardLines,
   ruleIcons,
   positionBlock,
+  stopLossOn,
 } from "./telegram-format-rules";
+export { ageShort } from "./telegram-time-exits";
 export {
   formatPnlPercent,
   valueWithFees,
@@ -103,6 +107,7 @@ export {
   padVisual,
   LIST_CELL_WIDTH,
   listCell,
+  positionPercent,
   splitMessage,
 } from "./telegram-format-list";
 export {

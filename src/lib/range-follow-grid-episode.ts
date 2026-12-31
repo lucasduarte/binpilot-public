@@ -23,6 +23,7 @@ import {
   holdsTokenX,
 } from "./range-follow-policy";
 import { hasTransferFeeSetting } from "./token-transfer-tax";
+import { headroomEdge, reachableRebuild, ruleHeadroom } from "./headroom";
 import { assertSupportedMint } from "./position-reshape";
 import BN from "bn.js";
 import { deriveBinArray } from "./sdk";
@@ -35,6 +36,7 @@ import {
   type GridBlockPlan,
 } from "./auto-grid-blocks";
 import {
+  GridBlockEdgeCrossed,
   GridBlockNothing,
   GridBlockRangeShrunk,
   GridBlockShortfall,
@@ -88,6 +90,7 @@ import {
   assertAutomationAllowed,
 } from "./automation-safety";
 import { headlineTitle } from "./grid-notice";
+import { notifyProgress } from "./notify";
 import { recordRebuild } from "./follow-rebuild-digest";
 import { claimedFeesWords, feeTokensOf, withClaimedFees } from "./claimed-fees";
 import { logSwallowed } from "./diagnostic-log";
@@ -125,6 +128,12 @@ import {
   followNotice,
   gridRebalanceHeadline,
   gridRebuildHeadline,
+  gridRebuildTelegram,
+  episodeEndedLine,
+  episodeReadyText,
+  episodeTelegram,
+  noticeRange,
+  RETRIES_ALONE,
   gridWatchingMessage,
   sendLanded,
   solText,
@@ -268,7 +277,8 @@ export async function startGridEpisode(
     // A grid in blocks on a token with a transfer fee setting (refused at
     // its opening and activation since): no episode its blocks would refuse.
     trace.outcome = "episode-fee-token";
-    const reason = `Um dos tokens desta pool tem taxa de transferência configurada: o ${gridName(grid)} de ${rule.maxBin - rule.minBin + 1} bins rebalanceia em blocos e não move esse tipo de token. Nada foi enviado. Feche a posição e abra de novo com até ${AUTO_GRID_MAX_BINS} bins.`;
+    const reason =
+      (trace.reason = `Um dos tokens desta pool tem taxa de transferência configurada: o ${gridName(grid)} de ${rule.maxBin - rule.minBin + 1} bins rebalanceia em blocos e não move esse tipo de token. Nada foi enviado. Feche a posição e abra de novo com até ${AUTO_GRID_MAX_BINS} bins.`);
     await pauseRangeFollower(rule.wallet, rule.position, reason);
     followStopNotice(
       rule,
@@ -280,21 +290,43 @@ export async function startGridEpisode(
   // The episode is in real bins (the chain's); the rule, and the target
   // its callers give, in the rule's view (mirrored for a SOL-TOKEN grid:
   // grid-mirror.ts).
-  const target = realRange(rule, start.target);
-  let plan: GridBlockPlan;
-  try {
-    plan = planGridBlocks({
+  const planned = (range: { minBin: number; maxBin: number }) =>
+    planGridBlocks({
       bins: read.bins,
       current: read.range,
-      target,
+      target: range,
       active: read.active,
       binStep: read.binStep,
       shape: autoGridStrategy(grid.settings),
+      emptyEdge: headroomEdge(rule),
     });
+  let plan: GridBlockPlan;
+  try {
+    // With room above, the new range can be apart from the one of now after a
+    // jump of the price: then as far as the blocks reach (headroom.ts).
+    if (start.kind === "rebuild" && headroomEdge(rule))
+      start = {
+        ...start,
+        target: reachableRebuild(viewRange(rule, read.range), start.target),
+      };
+    plan = planned(realRange(rule, start.target));
   } catch (error) {
     if (!(error instanceof GridBlockPlanRefused)) throw error;
-    // Nothing can be sent for this plan: said, never paid.
-    throw new RefusalError("market", error.message);
+    // A grid with room above (headroom.ts) whose SOL still sits far under the
+    // top the price jumped over: every bin would leave before the first
+    // deposit, and the position is never left empty. The SOL is spread over
+    // the range it has first; the rebuild follows by its own trigger.
+    const spread =
+      start.kind === "rebuild" && error.emptied && headroomEdge(rule)
+        ? planned(read.range)
+        : undefined;
+    if (!spread || spread.steps.every((step) => step.skip))
+      // Nothing can be sent for this plan: said, never paid.
+      throw new RefusalError("market", error.message);
+    plan = spread;
+    start = { ...start, kind: "rebalance" };
+    trace.episode = start.kind;
+    trace.spreadFirst = true;
   }
   if (plan.steps.every((step) => step.skip)) {
     // Every block is already in the grid's shape at this price: nothing to
@@ -416,18 +448,27 @@ export async function startGridEpisode(
     message: episodeMessage(rule, episode),
   });
   if (!started || jobs.get(id) !== job) return { rule: started };
-  followNotice(
-    started,
-    "follow-moved",
-    `${gridName(grid)}: ${episode.kind === "rebuild" ? "refazendo a faixa" : "rebalanceando"} em ${blocksWords(episode)}`,
-    [
-      `A faixa tem ${rule.maxBin - rule.minBin + 1} bins: ${episode.kind === "rebuild" ? "a faixa nova sai" : "o rebalanceamento sai"} em ${blocksWords(episode)}, uma transação cada, sem swap, no mesmo endereço${start.manual ? " (pedido por você: Rebalancear agora)" : ""}.`,
-      `Entre um bloco e outro, o que um bloco devolve fica na carteira até o próximo bloco usar; nada da sua carteira é usado. Se um bloco falhar, tento de novo sozinho, ${autoGridBlockRetryText(episodeBlocks(episode))}; se não terminar com algo na carteira, pauso e aviso quanto (Retomar termina).`,
-    ],
-    undefined,
-    { level: "info", subject: `${rule.position}:episode:${episode.id}` },
-  );
-  return driveGridEpisode(
+  const announce = (now: RangeFollowRule) =>
+    followNotice(
+      started,
+      "follow-moved",
+      `${gridName(grid)}: ${episode.kind === "rebuild" ? "refazendo a faixa" : "rebalanceando"} em ${blocksWords(episode)}`,
+      [
+        `A faixa tem ${rule.maxBin - rule.minBin + 1} bins: ${episode.kind === "rebuild" ? "a faixa nova sai" : "o rebalanceamento sai"} em ${blocksWords(episode)}, uma transação cada, sem swap, no mesmo endereço${start.manual ? " (pedido por você: Rebalancear agora)" : ""}.`,
+        `Entre um bloco e outro, o que um bloco devolve fica na carteira até o próximo bloco usar; nada da sua carteira é usado. Se um bloco falhar, tento de novo sozinho, ${autoGridBlockRetryText(episodeBlocks(episode))}; se não terminar com algo na carteira, pauso e aviso quanto (Retomar termina).`,
+      ],
+      undefined,
+      {
+        level: "info",
+        subject: `${rule.position}:episode:${episode.id}`,
+        ...episodeTelegram(now.grid?.episode ?? episode),
+      },
+    );
+  // One the owner asked for is announced only when its first block did not
+  // refuse it: refused, the episode ends there (dropUnsentManualEpisode) and
+  // the request's own answer says so.
+  if (!start.manual) announce(started);
+  const driven = await driveGridEpisode(
     id,
     job,
     started,
@@ -436,6 +477,8 @@ export async function startGridEpisode(
     undefined,
     hooks,
   );
+  if (start.manual && driven.rule?.grid?.episode) announce(driven.rule);
+  return driven;
 }
 
 /** The next block of a running episode: planned again first when it has to
@@ -583,6 +626,7 @@ export async function driveGridEpisode(
         // Ajustar refuses a new shape while an episode runs: the same shape
         // as the plan it re-plans.
         shape: autoGridStrategy(grid.settings),
+        emptyEdge: headroomEdge(rule),
         transit: {
           x: stuck?.side === "x" ? 0n : BigInt(episode.transit.x || "0"),
           y: stuck?.side === "y" ? 0n : BigInt(episode.transit.y || "0"),
@@ -716,14 +760,35 @@ export async function driveGridEpisode(
     );
   } catch (error) {
     // A shortfall, or the position trimmed at its edges since the plan
-    // (GridBlockRangeShrunk): planned again from the range of now.
+    // (GridBlockRangeShrunk), or the price past the bins it adds at the edge
+    // (GridBlockEdgeCrossed): planned again from the range of now.
     if (error instanceof GridBlockShortfall) {
+      const crossed = error instanceof GridBlockEdgeCrossed;
       trace.outcome =
         error instanceof GridBlockRangeShrunk
           ? "episode-range-shrunk"
-          : "episode-shortfall";
+          : crossed
+            ? "episode-edge-crossed"
+            : "episode-shortfall";
       const written = await update(rule, {
-        grid: { ...grid, episode: { ...episode, replan: true } },
+        grid: {
+          ...grid,
+          episode: {
+            ...episode,
+            replan: true,
+            // At the price of now: from the old anchor the same block would
+            // cross the same bins and be refused until the caps paused the
+            // grid with funds in the wallet. Nothing went out and the next
+            // plan is another one: not one of the episode's attempts (its
+            // hour still bounds it).
+            ...(crossed
+              ? {
+                  reanchor: true as const,
+                  attempts: Math.max(0, episode.attempts - 1),
+                }
+              : {}),
+          },
+        },
       });
       job.fallbackMs = 1000;
       return { rule: written };
@@ -858,6 +923,18 @@ async function gridEpisodeCapped(
       {
         level: "warning",
         subject: `${rule.position}:episode-incomplete:${episode.id}`,
+        // Nothing in the wallet and it goes on by itself: the end of its
+        // message, without sound.
+        headline: {
+          emoji: "⚠️",
+          text: "parei no meio, sigo vigiando",
+        },
+        brief: [`${episodeReadyText(episode)} · nada ficou na carteira`],
+        fold: [
+          `Parei depois de ${episodeCapText(episode, reason)}. O próximo gatilho rebalanceia de novo, do zero.`,
+        ],
+        move: "end",
+        quiet: true,
       },
     );
 }
@@ -944,6 +1021,9 @@ async function gridEpisodeOutOfRange(
     {
       level: "warning",
       subject: `${rule.position}:episode-incomplete:${episode.id}`,
+      move: "end",
+      // Funds left out of the pool are the owner's to decide: it rings.
+      ...(amounts ? {} : { quiet: true as const }),
     },
   );
   job.wakeBand = undefined;
@@ -1075,7 +1155,26 @@ export async function gridBlockUnlanded(
       `Planejo de novo no preço de então e envio em ${Math.round(retryMs / 1000)} s. Não precisa fazer nada.`,
     ],
     [...op.steps].reverse().find((step) => step.signature)?.signature,
-    { level: "warning", subject: `${rule.position}:episode-retry:${op.id}` },
+    {
+      level: "warning",
+      subject: `${rule.position}:episode-retry:${op.id}`,
+      ...(next
+        ? {
+            ...episodeTelegram(next, "um não entrou, repito sozinho"),
+            fold: [
+              refusedByPrice
+                ? "O preço andou mais que a tolerância no envio e a rede recusou; só a taxa de rede foi paga."
+                : "A transação de um bloco falhou sem mexer na liquidez dele; só a taxa de rede foi paga.",
+              ...(episodeHasTransit(next)
+                ? [
+                    `Na carteira até o próximo bloco: ${transitWords(rule, next, decimals)}.`,
+                  ]
+                : []),
+            ],
+          }
+        : {}),
+      ...RETRIES_ALONE,
+    },
   );
 }
 
@@ -1140,6 +1239,17 @@ export async function gridBlockLanded(
       grid: { ...paid, episode: landed },
       message: episodeMessage(rule, landed),
     });
+    if (written)
+      notifyProgress(
+        followEvent(
+          written,
+          "follow-moved",
+          "",
+          [],
+          undefined,
+          episodeTelegram(landed),
+        ),
+      );
     job.fallbackMs = 500;
     job.wakeBand = undefined;
     return written;
@@ -1234,7 +1344,9 @@ async function gridRebalanceEpisodeEnded(
       : undefined,
     {
       subject: `${rule.position}:grid:${grid.rebalances}`,
-      ...(left ? {} : { headline }),
+      headline,
+      fold: episodeEndedLine(episode, left),
+      move: "end",
     },
   );
   job.wakeBand = undefined;
@@ -1294,9 +1406,15 @@ async function gridRebuildEpisodeEnded(
   };
   job.clock = undefined;
   const range = { minBin: snapshot.minBin, maxBin: snapshot.maxBin };
+  const planned = viewBin(rule, episode.target.anchor);
   const landed = {
     ...range,
-    anchor: viewBin(rule, episode.target.anchor),
+    // With room above, a range that could only go part of the way
+    // (reachableRebuild) lands under the price it was planned at: the next
+    // move is from its own top, not only past that price.
+    anchor: ruleHeadroom(rule)
+      ? Math.min(planned, range.maxBin + rule.gap)
+      : planned,
     outMs: undefined,
     outSeenAt: undefined,
     outBackSince: undefined,
@@ -1316,7 +1434,11 @@ async function gridRebuildEpisodeEnded(
     moves: rule.moves + 1,
     sameLandings: undefined,
     lastMoveAt: stamp(),
-    message: watchingMessage({ ...rule, ...landed }, snapshot.binStep),
+    message:
+      // Room above the price: it lands with the price inside the range.
+      ruleHeadroom(rule) && snapshot.activeId <= snapshot.maxBin
+        ? gridWatchingMessage({ ...rule, ...landed, grid }, snapshot)
+        : watchingMessage({ ...rule, ...landed }, snapshot.binStep),
   });
   if (!written) return null;
   noteMark("grid-episode-ended", {
@@ -1361,7 +1483,17 @@ async function gridRebuildEpisodeEnded(
       headlineTitle(gridName(grid), rebuildHeadline),
       left ? [left] : [],
       signature,
-      left ? {} : { headline: rebuildHeadline },
+      {
+        ...gridRebuildTelegram(
+          rule,
+          closed.gain,
+          false,
+          claimedFeesWords(episode.claimed, feeTokens),
+        ),
+        fold: episodeEndedLine(episode, left),
+        rangeNow: noticeRange(chain),
+        move: "end",
+      },
     ),
   );
   job.wakeBand = undefined;

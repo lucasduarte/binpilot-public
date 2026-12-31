@@ -44,9 +44,4 @@ export type MenuGuards = {
 };
 
 export const goneScreen = () =>
-  textScreen(GONE, [
-    [
-      { text: "⬅ Pools", callback_data: menuData.pools() },
-      { text: "🏠 Menu", callback_data: menuData.home() },
-    ],
-  ]);
+  textScreen(GONE, [[{ text: "📊 Início", callback_data: menuData.home() }]]);

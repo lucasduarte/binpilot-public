@@ -1,4 +1,6 @@
 "use client";
+import { ROOM_NEEDS_BOTH_SIDES, gridRoomRange } from "../opening-range-fields";
+import type { OpeningRangeMode } from "@/lib/headroom";
 import { scannerFiltersSchema } from "@/lib/scanner-filters";
 import { wizardHiddenChoices } from "../wizard-pool-choices";
 import { useEffect, type Dispatch, type SetStateAction } from "react";
@@ -109,7 +111,7 @@ export function useWizardChecks({
   newExitFeeLamports: number | undefined;
   poolList: Pool[];
   query: string;
-  rangeMode: "both" | "bid" | "ask";
+  rangeMode: OpeningRangeMode;
   scannerFilters: string;
   scannerHidden: Pool[];
   selected: Pool | null;
@@ -267,37 +269,45 @@ export function useWizardChecks({
       ? zapOutLimits(zapMaxImpact, zapMinSol).error
       : undefined;
   try {
+    const priced = (pool: Pool, bins: { minBin: number; maxBin: number }) => ({
+      minBin: bins.minBin,
+      maxBin: bins.maxBin,
+      minPrice: binPrice(
+        bins.minBin,
+        pool.binStep,
+        pool.x.decimals,
+        pool.y.decimals,
+      ),
+      maxPrice: binPrice(
+        bins.maxBin,
+        pool.binStep,
+        pool.x.decimals,
+        pool.y.decimals,
+      ),
+    });
+    // A grid with room above the price: the range the engine draws for it.
+    const room =
+      wizard === "open" && !gridProblem
+        ? gridRoomRange(selected, autoGrid)
+        : undefined;
     if (selected)
       range =
         selectedPosition && (wizard === "add" || wizard === "reshape")
-          ? {
-              minBin: selectedPosition.minBin,
-              maxBin: selectedPosition.maxBin,
-              minPrice: binPrice(
-                selectedPosition.minBin,
-                selected.binStep,
-                selected.x.decimals,
-                selected.y.decimals,
-              ),
-              maxPrice: binPrice(
-                selectedPosition.maxBin,
-                selected.binStep,
-                selected.x.decimals,
-                selected.y.decimals,
-              ),
-            }
-          : rangePercentsValid(rangeMode, lower, upper)
-            ? liquidityRange(
-                selected.price,
-                lower,
-                upper,
-                selected.binStep,
-                selected.x.decimals,
-                selected.y.decimals,
-                rangeMode,
-                selected.activeId,
-              )
-            : null;
+          ? priced(selected, selectedPosition)
+          : room
+            ? priced(selected, room)
+            : rangePercentsValid(rangeMode, lower, upper)
+              ? liquidityRange(
+                  selected.price,
+                  lower,
+                  upper,
+                  selected.binStep,
+                  selected.x.decimals,
+                  selected.y.decimals,
+                  rangeMode,
+                  selected.activeId,
+                )
+              : null;
   } catch {
     /* Show validation in the wizard. */
   }
@@ -307,7 +317,9 @@ export function useWizardChecks({
     wizard !== "open" || dollarFlow || !selected || step !== 3
       ? undefined
       : openingRangeWidth === undefined
-        ? "A faixa precisa conter pelo menos um bin."
+        ? rangeMode === "room"
+          ? ROOM_NEEDS_BOTH_SIDES
+          : "A faixa precisa conter pelo menos um bin."
         : openingRangeWidth > config.maxInitialBins
           ? `Reduza a faixa para até ${config.maxInitialBins} bins por posição.`
           : undefined;

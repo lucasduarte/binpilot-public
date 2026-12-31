@@ -9,6 +9,7 @@ import {
   OPEN_AMOUNT_CHOICES,
   OPEN_WIDTH_CHOICES,
   AUTO_SWEEP_MINUTES,
+  DAILY_HOUR_SUGGESTED,
   PNL_ALERT_CHOICES,
   HOLD_ALERT_HOURS,
   PRIORITY_CHOICES,
@@ -17,6 +18,9 @@ import {
   STRATEGY_CHOICES,
   TP_CHIPS,
   TPSL_FEE_CHOICES,
+  dailyMode,
+  groupMode,
+  nextNoticeMode,
   type TelegramPrefs,
 } from "./telegram-prefs";
 import {
@@ -90,6 +94,8 @@ export const INSTANT_TAPS = new Set<MenuAction["type"]>([
   "feesInRangeSet",
   "entryClear",
   "entrySuggest",
+  // "⏰ Lembrar": a time, or "✖ Tirar lembrete", applies on its tap.
+  "remindSet",
   "keep",
   "keepRemove",
   "keepReset",
@@ -113,15 +119,18 @@ export const INSTANT_TOO_SOON =
 export const REVIEW_TOO_SOON =
   "A revisão acabou de abrir: nada foi executado. Confira e toque de novo para executar.";
 /** "⚠️ Ações" while it is on: the bulk exits keep their review. */
-export const FAST_ACTIONS_BULK_LINE = `${FAST_OPEN_LABEL}: coletar, vender e retomar enviam direto; Zap Out e Encerrar todas mostram a revisão`;
+export const FAST_ACTIONS_BULK_LINE = `${FAST_OPEN_LABEL}: coletar e vender enviam direto; Zap Out e Encerrar mostram a revisão`;
 /** "➕ Abertura": the recent exit warning, the bin array rule (fixed) and
  * the fast mode, as set. */
 export const openingSettingsLines = (opening: OpeningSettings) => [
   `🕒 Aviso de saída recente: ${opening.recentExitHours ? `${opening.recentExitHours} h` : "off"}`,
   BIN_ARRAY_RULE_LINE,
   `${MARKET_PRICE_CHECK_LABEL}: ${opening.marketPriceOff ? "off" : "on"}`,
+  `${FAST_OPEN_LABEL}: ${opening.fastOpen ? "on · os botões enviam sem revisão" : "off"}`,
+];
+/** What two of those do, folded under them. */
+export const OPENING_SETTINGS_HELP = [
   MARKET_PRICE_CHECK_HELP,
-  `${FAST_OPEN_LABEL}: ${opening.fastOpen ? "on" : "off"}`,
   FAST_OPEN_BOT_HELP,
 ];
 /** "🛡 Limites de entrada", as set (its section). */
@@ -253,17 +262,29 @@ export function applyPrefsChip(
       break;
     }
     case "nt": {
+      // 🔔 com som → 🔕 sem som → ✖ desligado.
       const key = NOTIFY_GROUPS[index].key;
-      if (key === "engine") next.engineNotices = !next.engineNotices;
+      const mode = nextNoticeMode(key, groupMode(prefs, key));
+      if (key === "engine") next.engineNotices = mode !== "off";
       else
-        next.muted = next.muted.includes(key)
-          ? next.muted.filter((k) => k !== key)
-          : [...next.muted, key];
+        next.muted = [
+          ...next.muted.filter((k) => k !== key),
+          ...(mode === "off" ? [key] : []),
+        ];
+      if (mode !== "off" && key !== "tpsl")
+        next.sound = { ...next.sound, [key]: mode === "sound" };
       break;
     }
     case "dh":
       next.dailyHour = DAILY_HOURS[index];
       break;
+    case "ds": {
+      const mode = nextNoticeMode("daily", dailyMode(prefs));
+      next.dailyHour =
+        mode === "off" ? undefined : (prefs.dailyHour ?? DAILY_HOUR_SUGGESTED);
+      if (mode !== "off") next.dailySound = mode === "sound" ? true : undefined;
+      break;
+    }
     case "pa":
       next.pnlAlertPercent = PNL_ALERT_CHOICES[index];
       break;
@@ -319,7 +340,7 @@ export const prefsSectionOf = (field: PrefsField): PrefsSection | undefined =>
             field === "ty" ||
             field === "tz"
           ? "t"
-          : field === "nt"
+          : field === "nt" || field === "ds"
             ? "n"
             : field === "dh" ||
                 field === "pa" ||

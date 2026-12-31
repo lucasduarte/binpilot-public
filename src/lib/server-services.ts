@@ -167,6 +167,7 @@ import {
 import { sweepClosedRules } from "./rule-closure";
 import { createRangeAlerts } from "./range-alerts";
 import { createHoldAlerts } from "./hold-time-alert";
+import { createSolFuelAlert } from "./sol-fuel-alert";
 import { flushDueRebuildDigests } from "./follow-rebuild-digest";
 import { readPoolVolumes } from "./volume-alert";
 import { quickMarketCaps } from "./market-cap-lookup";
@@ -1479,6 +1480,15 @@ export function startServerServices(options: ServerServicesOptions = {}) {
       get: (kind, id, wallet) => get(kind, id, wallet),
       put: (kind, id, wallet, value) => put(kind, id, wallet, value),
     });
+    const solFuelAlert = createSolFuelAlert({
+      wallet: () => engineVaultGrant()?.wallet ?? vaultStatus().address,
+      portfolio: (wallet) => portfolio(wallet, true, { maxAgeMs: 10 * 60_000 }),
+      operations: (wallet) => list<Operation>("operation", wallet),
+      enabled: () => configuredChannels(notificationSettings()).length > 0,
+      notify,
+      get: (kind, id, wallet) => get(kind, id, wallet),
+      put: (kind, id, wallet, value) => put(kind, id, wallet, value),
+    });
     const rangeAlerts = createServiceSupervisor(
       async () => {
         if (!allowed()) return;
@@ -1491,6 +1501,8 @@ export function startServerServices(options: ServerServicesOptions = {}) {
         await alerts.tick();
         // "⏰ Aberta há mais de X h" (off by default): the same cached read.
         await holdAlerts.tick();
+        // "SOL da carteira acabando": the same cached read.
+        await solFuelAlert.tick();
       },
       // A failed read only delays the next notice: logged, never alerted.
       async (error) => {

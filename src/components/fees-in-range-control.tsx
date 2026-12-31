@@ -1,4 +1,5 @@
 "use client";
+import { CommandFailure, useCommand, type CommandAnswer } from "./use-command";
 import { uiText } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { FloppyDisk, HandCoins } from "@phosphor-icons/react";
@@ -35,8 +36,12 @@ export function FeesInRangeFields({
   busy: boolean;
   disabled?: boolean;
   /** `reinvest`: put the claim back into the position instead of selling. */
-  onSave: (minSol: string | null, reinvest?: boolean) => void;
+  onSave: (
+    minSol: string | null,
+    reinvest?: boolean,
+  ) => CommandAnswer | Promise<CommandAnswer>;
 }) {
+  const { acting, failure, run } = useCommand();
   const minSol = rule && feesInRangeOn(rule) ? rule.inRange!.minSol : "";
   const savedReinvest = !!minSol && rule?.inRange?.reinvest === true;
   const [text, setText] = useState(minSol);
@@ -106,22 +111,25 @@ export function FeesInRangeFields({
             below ||
             (value === minSol && reinvest === savedReinvest)
           }
-          onClick={() => value && onSave(value, reinvest)}
+          onClick={() =>
+            value && void run("save", () => onSave(value, reinvest))
+          }
         >
           <FloppyDisk size={16} aria-hidden="true" />{" "}
-          {busy ? uiText("Aguarde…") : uiText("Salvar")}
+          {acting === "save" ? uiText("Salvando…") : uiText("Salvar")}
         </button>
         {minSol && (
           <button
             type="button"
             className="button small action-amber"
             disabled={busy}
-            onClick={() => onSave(null)}
+            onClick={() => void run("off", () => onSave(null))}
           >
-            {uiText("Desligar")}
+            {acting === "off" ? uiText("Desligando…") : uiText("Desligar")}
           </button>
         )}
       </div>
+      <CommandFailure text={failure} />
       <label className="range-follow-opt-in fees-reinvest-toggle">
         <input
           type="checkbox"
@@ -158,7 +166,10 @@ export function FeesInRangeControl({
   rule?: FeesAboveRule;
   busy: boolean;
   disabled?: boolean;
-  onSave: (minSol: string | null, reinvest?: boolean) => void;
+  onSave: (
+    minSol: string | null,
+    reinvest?: boolean,
+  ) => CommandAnswer | Promise<CommandAnswer>;
   loadEstimate: () => Promise<FeesInRangeEstimate>;
 }) {
   const [open, setOpen] = useState(false);

@@ -18,6 +18,8 @@ export type WalletPerformanceRead = {
   positions: WalletClosedPosition[];
   /** A cap was hit or a pool's read failed: totals are not the whole. */
   partial: boolean;
+  /** When it was read (ms): a kept one is up to 10 min old. */
+  readAt?: number;
 };
 export type WalletPerformanceSources = {
   history: typeof walletHistory;
@@ -79,7 +81,8 @@ export async function walletPerformance(
   const running = pending.get(wallet);
   if (running) return running;
   const task = read(wallet, now, sources)
-    .then(({ value, failed }) => {
+    .then(({ value: read, failed }) => {
+      const value = { ...read, readAt: now };
       // A read with failed pools is not kept as if it were whole.
       if (!failed) cache.set(wallet, { at: now, value });
       return value;

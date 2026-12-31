@@ -97,6 +97,9 @@ export interface ExitService extends ExitServiceState {
   holdPair: ExitWaits["holdPair"];
   flushPairNotices: ExitWaits["flushPairNotices"];
   notePairWait: ExitWaits["notePairWait"];
+  noteBlind: ExitWaits["noteBlind"];
+  readsBack: ExitWaits["readsBack"];
+  leavesBlind: ExitWaits["leavesBlind"];
   // position-exit-follow.ts
   followPauseOwner: ExitFollow["followPauseOwner"];
   restoreFollow: ExitFollow["restoreFollow"];
@@ -106,6 +109,12 @@ export interface ExitService extends ExitServiceState {
   // position-exit-retry.ts
   retryExit: ExitRetry["retryExit"];
   rebuildRefusedExit: ExitRetry["rebuildRefusedExit"];
+  rebuildLapsedExit: ExitRetry["rebuildLapsedExit"];
+  rebuildStaleQuoteExit: ExitRetry["rebuildStaleQuoteExit"];
+  rebuildRevertedExit: ExitRetry["rebuildRevertedExit"];
+  exitGoesOn: ExitRetry["exitGoesOn"];
+  tellExpiryWait: ExitRetry["tellExpiryWait"];
+  tellExitInterrupted: ExitRetry["tellExitInterrupted"];
   backOff: ExitRetry["backOff"];
   retryBy: ExitRetry["retryBy"];
   // position-exit-tick.ts

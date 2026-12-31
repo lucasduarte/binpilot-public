@@ -745,6 +745,17 @@ export async function planRemainingExit(
   // What this exit's tokens were sold into (SOL, or USDC in the dollar world).
   const out = saleOutputOf(op.quote ?? op.input.quote);
   const sold = new Map<string, bigint>();
+  // What the sale itself already decided of each token (zap-out-outcomes):
+  // ended with nothing to sell (no longer in the wallet, dust left there),
+  // or cut down to what the wallet held. The receipts alone do not say it:
+  // read only by them, a review brought those tokens back with the whole
+  // amount, and sold whatever the wallet held of them by then (another
+  // position's, a later purchase).
+  const records = new Map(
+    (op.zapOut?.tokens ?? []).map((token) => [token.mint, token]),
+  );
+  /** Sold by sales built after a token was cut down (`outside`). */
+  const soldSinceCut = new Map<string, bigint>();
   const sequences = new Map<string, number>();
   const knownSignatures = new Set(
     [...op.steps, ...(op.previousAttempts || [])]
@@ -843,16 +854,34 @@ export async function planRemainingExit(
           "O recibo anterior não comprova a quantidade vendida. Confira o histórico antes de revisar.",
         );
       sold.set(mint, (sold.get(mint) || 0n) + eventSold);
+      const cut = records.get(mint)?.outside?.at;
+      if (cut && Date.parse(child.createdAt) >= Date.parse(cut))
+        soldSinceCut.set(mint, (soldSinceCut.get(mint) || 0n) + eventSold);
     }
   }
   const balances = original.flatMap((token) => {
-    const remaining =
+    const record = records.get(token.mint);
+    let remaining =
       BigInt(toAtomic(token.amount, token.decimals)) -
       (sold.get(token.mint) || 0n);
     if (strict && remaining < 0n)
       throw new Error(
         "As vendas anteriores superam os tokens desta retirada. Confira os recibos antes de revisar.",
       );
+    // Ended by the sale with nothing sold (dust, no longer in the wallet):
+    // not a remaining conversion (its record is carried over below, as the
+    // kept tokens' is). Only those: a token SOLD stays counted by its
+    // receipts, so what a withdrawal finalized with more than the sale was
+    // sized from is still offered here (zap-out-provisional.ts sends the
+    // owner to this review for it).
+    if (record?.completed && (record.dust || record.outside)) return [];
+    // Cut down to what the wallet held: that, less what was sold since.
+    if (record?.outside) {
+      const held =
+        BigInt(toAtomic(record.outside.held, token.decimals)) -
+        (soldSinceCut.get(token.mint) || 0n);
+      if (held < remaining) remaining = held;
+    }
     return remaining > 0n
       ? [
           {
@@ -921,6 +950,9 @@ export async function planRemainingExit(
         // The record of an isolated sale that ended stays with the token:
         // it is what forbids a second creation of the same account.
         ...(old?.isolated ? { isolated: old.isolated } : {}),
+        // And that the sale was cut down to what the wallet held: the next
+        // review reads it again.
+        ...(old?.outside ? { outside: old.outside } : {}),
         attempts: 0,
         attemptSequence: Math.max(
           sequences.get(balance.mint) || 0,
@@ -937,6 +969,17 @@ export async function planRemainingExit(
     }),
     ...(kept.length ? { kept } : {}),
   };
+  // The tokens the sale ended with nothing sold (no longer in the wallet,
+  // dust) stay on the record, ended, as they are beside the others while a
+  // sale runs: dropped, the next review would count them as remaining
+  // again. (One that was sold is read from its receipts every time.)
+  for (const token of op.zapOut?.tokens ?? [])
+    if (
+      token.completed &&
+      (token.dust || token.outside) &&
+      !updated.zapOut.tokens.some((row) => row.mint === token.mint)
+    )
+      updated.zapOut.tokens.push(structuredClone(token));
   updated.recovery = {
     state: "stopped",
     renewals: op.recovery?.renewals || 0,

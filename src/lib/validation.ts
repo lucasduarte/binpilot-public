@@ -17,6 +17,7 @@ import {
   autoGridTriggerValid,
   AUTO_GRID_SHAPES,
 } from "./auto-grid-policy";
+import { HEADROOM_MAX_PERCENT } from "./headroom";
 
 /** The fields of the Auto Grid settings, before the check that joins them
  * (the trigger's values depend on its mode): a patch picks from here. */
@@ -53,6 +54,8 @@ const autoGridSettingsFields = z.object({
     .optional(),
   /** Bid-Ask + Spot (50/50); absent = Bid-Ask (auto-grid-policy.ts). */
   shape: z.literal("bidask-spot").optional(),
+  /** Room above the price (headroom.ts); absent = none. */
+  abovePercent: z.number().int().min(1).max(HEADROOM_MAX_PERCENT).optional(),
 });
 /** Auto Grid settings as a rule stores them (auto-grid-policy.ts): the
  * trigger has to be a value of its own mode, so a legacy rule (no mode) still
@@ -176,6 +179,8 @@ export const operationSchema = z
     zapMaxPriceImpactBps: z.number().int().min(0).max(10000).optional(),
     zapMinOutputSol: amount.optional(),
     feesAbove: z.boolean().optional(),
+    /** One token alone in a range that goes past the price (headroom.ts). */
+    headroom: z.literal(true).optional(),
     /** The owner read the warning of a token whose issuer could switch on a
      * transfer hook (transfer-hook-allowlist.ts): required to open or add. */
     acceptHookRisk: z.literal(true).optional(),
@@ -194,6 +199,12 @@ export const operationSchema = z
   .refine(
     (input) => !input.autoGrid?.noSellBelowCost,
     "A opção de não vender abaixo do custo médio ainda não está disponível.",
+  )
+  .refine(
+    (input) =>
+      input.headroom === undefined ||
+      (input.action === "open" && !input.followRange && !input.autoGrid),
+    "A faixa com espaço acima é escolhida na abertura, sem o acompanhamento.",
   )
   .refine(
     (input) => !input.feesAbove || input.action === "open",

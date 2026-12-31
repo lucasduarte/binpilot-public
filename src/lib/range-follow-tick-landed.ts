@@ -1,4 +1,5 @@
 /** tick: an operation of the rule landed (range-follow-tick.ts). */
+import { ruleHeadroom } from "./headroom";
 import { realRange, viewBin, viewRange } from "./grid-mirror";
 import { ruleQuote } from "./quote";
 import { contextFloor } from "./transaction-rpc";
@@ -49,6 +50,8 @@ import {
   followNotice,
   gridRebalanceHeadline,
   gridRebuildHeadline,
+  gridRebuildTelegram,
+  noticeRange,
   gridWatchingMessage,
   watchingMessage,
 } from "./range-follow-notices";
@@ -281,7 +284,11 @@ async function gridRebalanceLanded(
       headlineTitle(gridName(grid), headline),
       [],
       [...op.steps].reverse().find((step) => step.signature)?.signature,
-      { subject: `${rule.position}:grid:${grid.rebalances}`, headline },
+      {
+        subject: `${rule.position}:grid:${grid.rebalances}`,
+        headline,
+        move: "end",
+      },
     );
     job.wakeBand = undefined;
     return true;
@@ -513,18 +520,25 @@ async function moveLanded(
       failures: 0,
       retryAfter: undefined,
       lastMoveAt: rule.state === "moving" ? stamp() : rule.lastMoveAt,
-      message: watchingMessage(
-        {
-          ...rule,
-          ...landed,
-          sameLandings: samePlace
-            ? (rule.sameLandings ?? 0) + 1
-            : moved
-              ? undefined
-              : rule.sameLandings,
-        },
-        snapshot.binStep,
-      ),
+      message:
+        // Room above the price: it lands with the price inside the range.
+        gridLanded && ruleHeadroom(rule) && snapshot.activeId <= snapshot.maxBin
+          ? gridWatchingMessage(
+              { ...rule, ...landed, grid: gridLanded },
+              snapshot,
+            )
+          : watchingMessage(
+              {
+                ...rule,
+                ...landed,
+                sameLandings: samePlace
+                  ? (rule.sameLandings ?? 0) + 1
+                  : moved
+                    ? undefined
+                    : rule.sameLandings,
+              },
+              snapshot.binStep,
+            ),
     });
     if (!rule) return;
     // A backstop that needs neither the budget nor the deadline: with the
@@ -543,7 +557,13 @@ async function moveLanded(
           "Acompanhamento ativo: movimento adiado",
           [delayed.message!],
           undefined,
-          { level: "warning", subject: `${rule.position}:same:${op.id}` },
+          {
+            level: "warning",
+            subject: `${rule.position}:same:${op.id}`,
+            // It waits and goes on by itself.
+            move: "end",
+            quiet: true,
+          },
         );
       return;
     }
@@ -559,7 +579,12 @@ async function moveLanded(
           ...claimedFeesLines(op),
         ],
         [...op.steps].reverse().find((step) => step.signature)?.signature,
-        { level: "warning", subject: `${rule.position}:same:${op.id}` },
+        {
+          level: "warning",
+          subject: `${rule.position}:same:${op.id}`,
+          move: "end",
+          quiet: true,
+        },
       );
     else if (moved && !samePlace && rule.grid) {
       // At most one message an hour per position (follow-rebuild-
@@ -597,7 +622,16 @@ async function moveLanded(
           headlineTitle(gridName(rule.grid), rebuildHeadline),
           [],
           signature,
-          { headline: rebuildHeadline },
+          {
+            ...gridRebuildTelegram(
+              rule,
+              cycleGain,
+              soldNothing,
+              operationClaimedFeesWords(op),
+            ),
+            rangeNow: noticeRange(chain),
+            move: "end",
+          },
         ),
       );
     } else if (moved && !samePlace)
@@ -615,6 +649,17 @@ async function moveLanded(
           ...claimedFeesLines(op),
         ],
         [...op.steps].reverse().find((step) => step.signature)?.signature,
+        {
+          headline: {
+            emoji: "📈",
+            text: expanded
+              ? "faixa alargada até perto do preço"
+              : "faixa movida, acompanhando o preço",
+          },
+          fold: claimedFeesLines(op),
+          rangeNow: noticeRange(chain),
+          move: "end",
+        },
       );
     job.wakeBand = undefined;
     return true;

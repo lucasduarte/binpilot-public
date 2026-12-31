@@ -18,6 +18,7 @@ import type { Pool } from "@/lib/types";
 import { TokenPair } from "./token-avatar";
 import { PoolWarnings } from "./pool-warnings";
 import { OpeningChecks } from "./opening-checks";
+import { useLateRead } from "./use-late-read";
 import { Modal } from "./modal";
 import { DecimalField } from "./decimal-field";
 
@@ -39,7 +40,7 @@ export function amountKeyDown(
 /** Zap In: the preset editor, or (with a saved preset) the SOL amount and a
  * one-screen review before executing. */
 export function ZapInDialog({
-  pool,
+  pool: listed,
   preset,
   canFollow,
   busy,
@@ -63,6 +64,12 @@ export function ZapInDialog({
   ) => void;
   onClose: () => void;
 }) {
+  // The list's price may be minutes old: the range shown is the one of now,
+  // as the execution (which reads the pool again) will place it.
+  const fresh = useLateRead<{ pool: Pool }>(
+    listed ? `pool/${listed.address}` : undefined,
+  );
+  const pool = listed && (fresh.data?.pool ?? listed);
   const [editing, setEditing] = useState(!preset);
   const [draft, setDraft] = useState<ZapInPreset>(preset || defaultZapInPreset);
   const [amount, setAmount] = useState("");
@@ -99,7 +106,9 @@ export function ZapInDialog({
   // A token whose issuer could switch on a transfer hook: no execution (the
   // ⚡ Enter included) before "Entendi o risco", asked again at every Zap In.
   const hookSymbols = pool ? hookRiskSymbolsOf([pool.x, pool.y]) : [];
-  const [hookAccepted, setHookAccepted] = useState(false);
+  // For these tokens only: the read of now may add one to the list's.
+  const [hookAcceptedFor, setHookAcceptedFor] = useState("");
+  const hookAccepted = hookAcceptedFor === hookSymbols.join(",");
   const hookPending = hookSymbols.length > 0 && !hookAccepted;
   const canExecute = valid && !!range && !busy && !hookPending;
   return (
@@ -227,7 +236,7 @@ export function ZapInDialog({
                 <button
                   type="button"
                   disabled={hookAccepted}
-                  onClick={() => setHookAccepted(true)}
+                  onClick={() => setHookAcceptedFor(hookSymbols.join(","))}
                 >
                   {hookAccepted
                     ? uiText("Risco aceito")
@@ -317,11 +326,17 @@ export function ZapInDialog({
               <div>
                 <dt>{uiText("Preço")}</dt>
                 <dd>
-                  {range
-                    ? uiText(
-                        `${cardPrice(range.minPrice)} – ${cardPrice(range.maxPrice)}`,
-                      )
-                    : "—"}
+                  {!range
+                    ? "—"
+                    : fresh.data
+                      ? uiText(
+                          `${cardPrice(range.minPrice)} – ${cardPrice(range.maxPrice)}`,
+                        )
+                      : fresh.failed
+                        ? uiText(
+                            `${cardPrice(range.minPrice)} – ${cardPrice(range.maxPrice)} · preço da lista`,
+                          )
+                        : uiText("Lendo o preço…")}
                 </dd>
               </div>
               <div>

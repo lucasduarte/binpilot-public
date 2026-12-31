@@ -1,4 +1,5 @@
 "use client";
+import { useCommand, type CommandAnswer } from "./use-command";
 import { uiText, uiLocale } from "@/lib/i18n";
 import { HelpLine } from "./help-line";
 import { ENTRY_TPSL_NOTE } from "@/lib/position-entry";
@@ -50,7 +51,7 @@ import {
   valueScaleText,
 } from "@/lib/market-cap-scale";
 import { pricedInDollars, tokenIsInverted } from "@/lib/token-side";
-import { useTokenMarketCap } from "./use-token-market-cap";
+import { useAgedMarketCap, useTokenMarketCap } from "./use-token-market-cap";
 import { useValueScale } from "./value-scale";
 import {
   defaultExitTriggerLimits,
@@ -595,6 +596,33 @@ function TriggerDistance({ text }: { text?: string }) {
   );
 }
 
+/** One tap for a level counted from the token's value now. */
+function LevelChips({
+  steps,
+  label,
+  pick,
+}: {
+  steps: readonly { text: string; times: number }[];
+  /** What the taps fill, for a screen reader. */
+  label: string;
+  pick: (times: number) => void;
+}) {
+  return (
+    <div className="exit-level-chips" role="group" aria-label={uiText(label)}>
+      {steps.map(({ text, times }) => (
+        <button key={text} type="button" onClick={() => pick(times)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+const TP_LEVEL_STEPS = [
+  { text: "+50%", times: 1.5 },
+  { text: "2×", times: 2 },
+] as const;
+const SL_LEVEL_STEPS = [{ text: "−50%", times: 0.5 }] as const;
+
 /** Take profit and stop loss at a level of the token's price: what the
  * owner reads on the card (market cap, or US$ on a dollar pool). */
 function LevelFields({
@@ -663,6 +691,20 @@ function LevelFields({
             })
           }
         />
+        {level && (
+          <LevelChips
+            steps={TP_LEVEL_STEPS}
+            label={`Take profit a partir do ${name} de agora`}
+            pick={(times) =>
+              patch({
+                levelTpEnabled: true,
+                levelTpValue: levelValueText(level.valueNow * times),
+                levelTpTouched: true,
+                levelTpUnit: level.scale,
+              })
+            }
+          />
+        )}
         {value.levelTpEnabled && (
           <TriggerDistance
             text={
@@ -719,6 +761,20 @@ function LevelFields({
             })
           }
         />
+        {level && (
+          <LevelChips
+            steps={SL_LEVEL_STEPS}
+            label={`Stop loss a partir do ${name} de agora`}
+            pick={(times) =>
+              patch({
+                levelSlEnabled: true,
+                levelSlValue: levelValueText(level.valueNow * times),
+                levelSlTouched: true,
+                levelSlUnit: level.scale,
+              })
+            }
+          />
+        )}
         {value.levelSlEnabled && (
           <TriggerDistance
             text={
@@ -773,7 +829,15 @@ export function useLevelContext(position?: {
     token?.mint,
     scale === "usd" ? "usdPrice" : "marketCap",
   );
+  const old = useAgedMarketCap(
+    token?.mint,
+    scale === "usd" ? "usdPrice" : "marketCap",
+  );
   if (!position || !pool) return undefined;
+  // An old cap beside today's bin would put the level somewhere else: the
+  // fields go back to percentages until it is read again.
+  if (token && old !== undefined) return undefined;
+  // A major pair priced in dollars (SOL-USDC): its price is the value.
   const valueNow = token
     ? read
     : pricedInDollars(pool)
@@ -1646,7 +1710,7 @@ export function PositionExitControl({
   onCommand: (
     command: ExitTriggerCommand,
     config?: ExitTriggerConfig,
-  ) => Promise<boolean>;
+  ) => Promise<CommandAnswer>;
   onOpenOperation?: (id: string) => void;
 }) {
   const newConfig = dollar
@@ -1676,11 +1740,12 @@ export function PositionExitControl({
     setStored((state) => editDraft(state, next));
   // The form holds a draft: a row click of the table keeps this drawer.
   useDrawerEditing(editing);
-  const [submitting, setSubmitting] = useState(false);
+  const { acting, failure, run } = useCommand();
+  // What is wrong with the form itself, before anything is asked.
   const [error, setError] = useState("");
   const pending = !!rule?.pendingOperation;
   const running = isExitActive(rule);
-  const locked = busy || disabled || submitting;
+  const locked = busy || disabled || !!acting;
   const cost: ExitCostHint = {
     exitCostPercent: rule?.exitCost?.percent,
     poolFeePercent,
@@ -1709,23 +1774,21 @@ export function PositionExitControl({
         throw new Error(
           "Ative ao menos uma saída: take profit, stop loss, trailing, fora da faixa, idade máxima ou taxas esfriando.",
         );
-      setSubmitting(true);
-      if (await onCommand(action, config)) setStored(closeEditor);
+      if (await run(action, () => onCommand(action, config)))
+        setStored(closeEditor);
     } catch (cause) {
       setError(
         cause instanceof Error
           ? cause.message
           : "Não foi possível atualizar a saída automática.",
       );
-    } finally {
-      setSubmitting(false);
     }
   }
   return (
     <section
       className="exit-trigger-control"
       aria-label={uiText("Gerenciar take profit e stop loss")}
-      aria-busy={busy || submitting}
+      aria-busy={busy || !!acting}
     >
       <div className="exit-trigger-heading">
         <div>
@@ -1775,7 +1838,9 @@ export function PositionExitControl({
               onClick={() => void command("pause")}
             >
               <Pause size={16} aria-hidden="true" />
-              <span>{uiText("Pausar")}</span>
+              <span>
+                {acting === "pause" ? uiText("Pausando…") : uiText("Pausar")}
+              </span>
             </button>
           )}
           {!editing &&
@@ -1788,9 +1853,11 @@ export function PositionExitControl({
                 onClick={() => void command("resume")}
               >
                 <Play size={16} aria-hidden="true" />
-                {rule?.state === "disabled"
-                  ? uiText("Reautorizar saída pendente")
-                  : uiText("Retomar")}
+                {acting === "resume"
+                  ? uiText("Retomando…")
+                  : rule?.state === "disabled"
+                    ? uiText("Reautorizar saída pendente")
+                    : uiText("Retomar")}
               </button>
             )}
           {!editing &&
@@ -1803,7 +1870,11 @@ export function PositionExitControl({
                 onClick={() => void command("disable")}
               >
                 <Power size={16} aria-hidden="true" />
-                <span>{uiText("Desligar TP/SL")}</span>
+                <span>
+                  {acting === "disable"
+                    ? uiText("Desligando…")
+                    : uiText("Desligar TP/SL")}
+                </span>
               </button>
             )}
         </div>
@@ -1972,7 +2043,7 @@ export function PositionExitControl({
               onClick={() => void command("save")}
             >
               <Check size={16} aria-hidden="true" />
-              {locked
+              {acting === "save"
                 ? uiText("Salvando…")
                 : rule && rule.state !== "disabled"
                   ? uiText("Salvar e ativar")
@@ -1981,9 +2052,9 @@ export function PositionExitControl({
           </div>
         </>
       )}
-      {error && (
+      {(error || failure) && (
         <p className="exit-trigger-error" role="alert">
-          {uiText(error)}
+          {uiText(error || failure)}
         </p>
       )}
     </section>

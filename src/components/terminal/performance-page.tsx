@@ -54,9 +54,12 @@ export function PerformancePage({
             <PerformanceOverview
               positions={performance.positions}
               hidden={hidden}
-              loading={performance.loading}
-              partial={performance.partial}
-              error={performance.error}
+              read={performance.read}
+              capped={performance.capped}
+              keptPools={performance.keptPools}
+              missingPools={performance.missingPools}
+              onReload={performance.reload}
+              reloadFailed={performance.reloadFailed}
               onShare={openModelShare}
               onShareOperation={openShare}
               operations={operations}
@@ -73,6 +76,13 @@ export function PerformancePage({
                         {uiText(recentClosed.length)}
                       </span>
                     )}
+                    {/* The bot's own closes are here at once; the ones made
+                        outside it come with the history. */}
+                    {walletClosed.loading && !walletClosed.answered && (
+                      <span className="closed-pnl-reading" role="status">
+                        {uiText("lendo o histórico da Meteora…")}
+                      </span>
+                    )}
                   </h2>
                 </div>
               </div>
@@ -84,6 +94,7 @@ export function PerformancePage({
               {recentClosed.length > 0 && (
                 <ClosedPositionsTable
                   rows={recentClosed}
+                  operations={operations}
                   hidden={hidden}
                   onCopy={copyAddress}
                   onDetails={resume}

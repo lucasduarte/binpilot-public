@@ -1,4 +1,6 @@
 "use client";
+import type { OpeningRangeMode } from "@/lib/headroom";
+import type { CommandAnswer } from "../use-command";
 import { uiText } from "@/lib/i18n";
 import type { SimStrategy } from "@/lib/simulator";
 import { panelGridWording } from "../auto-grid-wording";
@@ -24,6 +26,7 @@ import { SplitLadderChoice, SplitLadderOpening } from "../split-ladder-opening";
 import { useEffect, useState } from "react";
 import { splitLadderSolSide } from "@/lib/split-ladder-model";
 import type { DollarAdd, DollarOpening, UsdcWorldLite } from "../usdc-ui";
+import type { ReadState } from "@/lib/data-age";
 import type { AutoGridSettings } from "@/lib/auto-grid-policy";
 import type {
   Action,
@@ -132,6 +135,7 @@ export function WizardDialog({
   poolList,
   poolRead,
   poolsLoading,
+  poolsAnswered,
   prepare,
   priority,
   query,
@@ -143,6 +147,8 @@ export function WizardDialog({
   refresh,
   removePct,
   removePart,
+  priceReading,
+  readPriceNow,
   repeatLastOpening,
   requoteChange,
   requoteExit,
@@ -154,6 +160,8 @@ export function WizardDialog({
   searchError,
   selected,
   selectedPosition,
+  positionNow,
+  portfolioRead,
   setAfterAction,
   setAmountX,
   setAmountY,
@@ -182,7 +190,6 @@ export function WizardDialog({
   setTab,
   setTokenX,
   setTokenY,
-  setUpper,
   setWalletDialog,
   setWizard,
   setZapMaxImpact,
@@ -226,7 +233,7 @@ export function WizardDialog({
     position: { address: string; pool: { address: string } },
     command: ExitTriggerCommand,
     config?: ExitTriggerConfig | undefined,
-  ) => Promise<boolean>;
+  ) => Promise<CommandAnswer>;
   choosePool: (pool: Pool) => Promise<void>;
   claimSale: boolean;
   closeWizard: () => void;
@@ -309,6 +316,7 @@ export function WizardDialog({
   poolList: Pool[];
   poolRead: RefObject<AbortController | null>;
   poolsLoading: boolean;
+  poolsAnswered: string | undefined;
   prepare: () => Promise<void>;
   priority: number;
   query: string;
@@ -318,13 +326,16 @@ export function WizardDialog({
     minPrice: number;
     maxPrice: number;
   } | null;
-  rangeMode: "both" | "bid" | "ask";
+  rangeMode: OpeningRangeMode;
   rangeNotice: string;
   recalculatePendingReshape: () => Promise<void>;
   recalculateReshape: () => Promise<void>;
   refresh: () => Promise<void>;
   removePct: number;
   removePart: "all" | "above" | "below";
+  /** "Atualizar preço" is reading. */
+  priceReading: boolean;
+  readPriceNow: () => Promise<void>;
   repeatLastOpening: () => Promise<void>;
   requoteChange: RequoteMark | null;
   requoteExit: (auto?: boolean) => Promise<void>;
@@ -336,6 +347,9 @@ export function WizardDialog({
   searchError: string;
   selected: Pool | null;
   selectedPosition: Position | null;
+  /** That position as of the last read, for what is only shown. */
+  positionNow: Position | null;
+  portfolioRead: ReadState;
   setAfterAction: Dispatch<SetStateAction<"reposition" | "sell" | null>>;
   setAmountX: Dispatch<SetStateAction<string>>;
   setAmountY: Dispatch<SetStateAction<string>>;
@@ -367,7 +381,6 @@ export function WizardDialog({
   setTab: (next: TerminalTab) => void;
   setTokenX: Dispatch<SetStateAction<string>>;
   setTokenY: Dispatch<SetStateAction<string>>;
-  setUpper: Dispatch<SetStateAction<number>>;
   setWalletDialog: Dispatch<SetStateAction<boolean>>;
   setWizard: Dispatch<SetStateAction<Action | null>>;
   setZapMaxImpact: Dispatch<SetStateAction<string>>;
@@ -512,6 +525,7 @@ export function WizardDialog({
                 openWizard={openWizard}
                 poolList={poolList}
                 poolsLoading={poolsLoading}
+                poolsAnswered={poolsAnswered}
                 query={query}
                 refresh={refresh}
                 repeatLastOpening={repeatLastOpening}
@@ -587,6 +601,7 @@ export function WizardDialog({
                 range={range}
                 rangeMode={rangeMode}
                 rangeNotice={rangeNotice}
+                readPriceNow={readPriceNow}
                 selected={selected}
                 selectedPosition={selectedPosition}
                 setAfterAction={setAfterAction}
@@ -605,7 +620,6 @@ export function WizardDialog({
                 setSwapReturn={setSwapReturn}
                 setTokenX={setTokenX}
                 setTokenY={setTokenY}
-                setUpper={setUpper}
                 setWizard={setWizard}
                 signingMode={signingMode}
                 slippage={slippage}
@@ -619,6 +633,8 @@ export function WizardDialog({
                 wizard={wizard}
               />
               <WizardActionSteps
+                positionNow={positionNow}
+                portfolioRead={portfolioRead}
                 afterAction={afterAction}
                 amountX={amountX}
                 claimSale={claimSale}
@@ -717,8 +733,9 @@ export function WizardDialog({
             </div>
             <WizardFooter
               account={account}
+              poolReading={priceReading || (busy && !!poolRead.current)}
               buildPlan={buildPlan}
-              busy={busy}
+              busy={busy || priceReading}
               claimSale={claimSale}
               currentOp={currentOp}
               depositProblem={depositProblem}

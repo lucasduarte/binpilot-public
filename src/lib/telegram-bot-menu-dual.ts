@@ -1,8 +1,6 @@
-import { logSwallowed } from "./diagnostic-log";
 import {
   DUAL_REARM_MS,
   dualJustOff,
-  positionScreen,
   type MenuTap,
   dualShapeScreen,
 } from "./telegram-menu";
@@ -11,7 +9,6 @@ import {
   dualAutoRebalanceOf,
   dualAutoRebalanceOn,
 } from "./auto-grid-dual-auto-rebalance";
-import { usdcWorldState } from "./usdc-flag";
 import { byAddress } from "./telegram-bot-lines";
 import type { MenuRun } from "./telegram-bot-menu-run";
 
@@ -132,7 +129,7 @@ export async function runDualTap(
         } else if (tap.on) await duals.pause(owner, position.address);
         else await duals.resume(owner, position.address);
       } catch (error) {
-        return `❌ ${bot.failure(error)}`.slice(0, 190);
+        return `❌ ${bot.failure(error)}`;
       }
       // A tap that changed this part ends what was remembered, and an off
       // starts the hold (one that asked for what already was, an old
@@ -154,36 +151,9 @@ export async function runDualTap(
           "info",
           owner,
         );
-      const [rules, blocking, marketCapUsd] = await Promise.all([
-        bot.rulesFor(owner),
-        bot.blockingOf(owner, position.address),
-        bot.capOf(position.pool),
-      ]);
+      // Its switches live in its own section ("🤖 Automações").
       await render(
-        positionScreen({
-          index: located!.index,
-          position,
-          rules,
-          ref,
-          marketCapUsd,
-          keep: await bot
-            .keepOf(owner)
-            .catch(
-              (error) => (logSwallowed("telegram-bot:runMenu#5", error), null),
-            ),
-          feesAbove: !!d.feesAbove,
-          feesInRange: !!d.feesInRange,
-          rebalanceNow: !!d.followers.rebalanceNow,
-          exitSell: !!d.followers.exitSell,
-          gridActivation: !!d.followers.gridActivation,
-          ...(usdcWorldState().sell ? { dollarSell: true } : {}),
-          ...((await bot.fastOpenOn(owner)) ? { fast: true } : {}),
-          // Its switches live in its own section ("🤖 Automações").
-          section: "auto",
-          ...(blocking
-            ? { blocking: await bot.commandRef(chatId, blocking.id) }
-            : {}),
-        }),
+        await bot.positionView(chatId, located!, ref, { section: "auto" }),
       );
       if (tap.type === "dualAuto")
         return autoAlready

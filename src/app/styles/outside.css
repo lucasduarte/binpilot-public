@@ -1,0 +1,109 @@
+/* A saved wallet shown beside the owner's (lib/outside-wallet.ts): one colour,
+   orchid, on everything that is hers and nothing that is his. The whole
+   outline and a tint, never a line along an edge, and always with the words
+   "De fora" in the seal. */
+
+.badge.outside-seal {
+  max-width: 100%;
+  min-width: 0;
+  border-color: var(--outside-line);
+  background: var(--outside-soft);
+  color: var(--outside);
+}
+.outside-seal > svg {
+  flex: none;
+}
+.badge > .outside-seal-text {
+  overflow: hidden;
+  max-width: 22ch;
+  text-overflow: ellipsis;
+}
+
+/* The card, alone or in the table's open row. */
+.position-card.from-outside {
+  border-color: var(--outside-line);
+}
+.position-card.from-outside > .position-card-heading {
+  background: color-mix(in srgb, var(--outside) 10%, var(--well));
+}
+
+/* Its row in the table, whatever the tab's own colour. On the row and never
+   on its cells: old figures fade with their cell (data-age.css), and the
+   colour would fade in patches with them. */
+.positions-panel tbody tr.from-outside {
+  background: var(--outside-soft);
+}
+.positions-panel tbody tr.from-outside.position-row-clickable:hover,
+.positions-panel tbody tr.from-outside.is-expanded {
+  background: color-mix(in srgb, var(--outside) 14%, transparent);
+}
+.positions-panel tbody tr.from-outside > td,
+.positions-panel[data-world] tbody tr.from-outside > td,
+.positions-panel tbody tr.from-outside.position-row-clickable:hover > td,
+.positions-panel[data-world]
+  tbody
+  tr.from-outside.position-row-clickable:hover
+  > td,
+.positions-panel[data-world] tbody tr.from-outside.is-expanded > td {
+  background: transparent;
+}
+tr.from-outside .outside-seal {
+  margin-top: 6px;
+}
+
+/* The wallet over its cards: whose, what it holds, when it was read. */
+.outside-band {
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--outside-line);
+  border-radius: var(--r-panel);
+  background: color-mix(in srgb, var(--outside) 5%, var(--deck));
+}
+.outside-band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-width: 0;
+}
+.outside-band-facts {
+  color: var(--muted);
+  font: var(--w-num) var(--fs-13) var(--font-num);
+}
+.outside-band-open {
+  margin-left: auto;
+}
+.outside-band-head > .data-age:not(.is-old, .is-stuck, .is-unread) {
+  color: var(--quiet);
+}
+.outside-band-head > .data-age {
+  font-size: var(--fs-12);
+}
+.outside-band > .world-strip {
+  margin: var(--s-3) 0 0;
+}
+
+/* The tab "De fora". */
+.world-tab[data-kind="outside"] {
+  color: var(--outside);
+}
+.world-tab[data-kind="outside"].active .world-tab-count {
+  background: var(--outside);
+  color: var(--ink);
+}
+
+/* Carteiras: the switch and the mark of the ones switched on. */
+.button.outside-switch.is-on {
+  border-color: var(--outside-line);
+  background: var(--outside-soft);
+  color: var(--outside);
+}
+.button.outside-switch.is-on > svg {
+  color: inherit;
+}
+.outside-mark {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--outside);
+  vertical-align: -2px;
+}

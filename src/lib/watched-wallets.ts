@@ -13,6 +13,8 @@ import {
   SMART_WALLET_LIMIT,
   type SmartPositionDetail,
 } from "./smart-wallet-view";
+import { OUTSIDE_WALLET_LIMIT } from "./outside-wallet";
+import { withRpcBackgroundPriority } from "./rpc-scheduler";
 import type {
   WatchedWallet,
   WalletHistoryPool,
@@ -46,6 +48,9 @@ export const watchWalletSchema = z.discriminatedUnion("command", [
         .max(60),
       /** Smart wallet (smart-wallets.ts); absent keeps what it was. */
       smart: z.boolean().optional(),
+      /** Shown on the Painel and in Telegram (outside-wallet.ts); absent
+       * keeps what it was. */
+      panel: z.boolean().optional(),
     })
     .strict(),
   z.object({ command: z.literal("remove"), address }).strict(),
@@ -100,6 +105,12 @@ export async function publicWalletPortfolio(
 export async function watchedWallets(): Promise<WatchedWallet[]> {
   return list<WatchedWallet>("watched-wallet", owner());
 }
+/** A saved wallet shown in Telegram (outside-wallet.ts), read behind every
+ * read of the owner's own; the Painel reads it by its own route. */
+export const readOutsideWallet = (address: string) =>
+  withRpcBackgroundPriority(() =>
+    publicWalletPortfolio(address, { paid: true }),
+  );
 /** What a wallet leaves behind when it stops being smart: its last read and
  * the ranges read for it. Its events stay, hidden while it is not smart. */
 export async function forgetSmartWallet(wallet: string) {
@@ -132,11 +143,21 @@ export async function changeWatchedWallet(raw: unknown) {
       all.filter((w) => w.smart).length >= SMART_WALLET_LIMIT
     )
       throw new Error(`Limite de ${SMART_WALLET_LIMIT} smart wallets.`);
+    const panel = input.panel ?? previous?.panel ?? false;
+    if (
+      panel &&
+      !previous?.panel &&
+      all.filter((w) => w.panel).length >= OUTSIDE_WALLET_LIMIT
+    )
+      throw new Error(
+        `Limite de ${OUTSIDE_WALLET_LIMIT} carteiras de fora no Painel. Tire uma para mostrar esta.`,
+      );
     const now = new Date().toISOString();
     await put("watched-wallet", id(input.address), owner(), {
       address: input.address,
       label: input.label,
       ...(smart ? { smart: true } : {}),
+      ...(panel ? { panel: true } : {}),
       createdAt: previous?.createdAt || now,
       updatedAt: now,
     } satisfies WatchedWallet);
@@ -357,6 +378,7 @@ export async function walletClosedPositions(
         if (pnl.status !== "unavailable") {
           pnl.status = "partial";
           pnl.usdPercent = undefined;
+          pnl.usdHistoricalPercent = undefined;
           pnl.solPercent = undefined;
           pnl.depositsUsd = undefined;
           pnl.depositsSol = undefined;

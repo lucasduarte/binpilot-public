@@ -11,7 +11,9 @@ import {
 import {
   extractPoolAddress,
   parseSolAmount,
-  parseUsdAmount,
+  typedUsdAmount,
+  USD_AMBIGUOUS,
+  usdAmbiguous,
   parseTpSlArgs,
 } from "./telegram-commands";
 import { escapeHtml, userErrorText } from "./telegram-format";
@@ -53,7 +55,9 @@ import {
   parseTpslFee,
   byAddress,
   choosePool,
+  chooseWidth,
 } from "./telegram-bot-lines";
+import { fittingAbove } from "./telegram-menu-open";
 import type { BotContext } from "./telegram-bot-context";
 
 /** The ➕ Abrir wizard of the Telegram bot (telegram-bot.ts) and the answers
@@ -111,7 +115,13 @@ export function createBotWizard(bot: BotContext) {
    * at this step, not only at the review. */
   function widthError(w: Wizard, widthPercent: number) {
     try {
-      zapInRange(w.pool!, { ...w.selection, widthPercent, followRange: false });
+      // The width alone: the room above follows it (fittingAbove).
+      zapInRange(w.pool!, {
+        ...w.selection,
+        abovePercent: undefined,
+        widthPercent,
+        followRange: false,
+      });
       return null;
     } catch (error) {
       return userErrorText(error, [bot.currentToken]);
@@ -134,7 +144,12 @@ export function createBotWizard(bot: BotContext) {
     w.maxSol = step === "amount" ? maxChipSol(w.balanceSol) : undefined;
     // So is what the screen says of the ⚡ Modo rápido.
     const wallet = d.wallet();
-    w.fast = !!wallet && (await bot.fastOpenOn(wallet));
+    // Never for an opening taken from a closed position ("Abrir de novo"
+    // with less SOL than it took lands on the amount step: a tap on a chip
+    // there would send it, unreviewed).
+    w.fast = !w.reopened && !!wallet && (await bot.fastOpenOn(wallet));
+    const lastWidth = Math.min(last?.widthPercent ?? 99, w.maxWidth ?? 99);
+    const lastAbove = fittingAbove(w.pool, lastWidth, last?.abovePercent);
     return wizardScreen({
       step,
       pool: w.pool,
@@ -148,8 +163,9 @@ export function createBotWizard(bot: BotContext) {
         ? {
             last: {
               strategy: last.strategy,
-              widthPercent: Math.min(last.widthPercent, w.maxWidth ?? 99),
+              widthPercent: lastWidth,
               amountSol: last.amountSol,
+              ...(lastAbove ? { abovePercent: lastAbove } : {}),
             },
           }
         : {}),
@@ -451,7 +467,9 @@ export function createBotWizard(bot: BotContext) {
         return expired();
       // The world of the position decides the unit of the typed amount.
       if (state.dollar) {
-        const amountUsd = parseUsdAmount(value);
+        if (usdAmbiguous(value))
+          return wrong(`${USD_AMBIGUOUS}`, "Valor em USD");
+        const amountUsd = typedUsdAmount(value);
         if (!amountUsd)
           return wrong(`${BAD_VALUE} ${USD_HINT}`, "Valor em USD");
         bot.answered(chatId, prompt, answer);
@@ -536,7 +554,7 @@ export function createBotWizard(bot: BotContext) {
       const problem = wizard.pool ? widthError(wizard, width) : null;
       if (problem) return wrong(`${escapeHtml(problem)} ${range}`, "50");
       bot.answered(chatId, prompt, answer);
-      wizard.selection.widthPercent = width;
+      chooseWidth(wizard, width);
       // In the wizard's own message: its chips never go stale while it lives.
       wizard.messageId = await bot.show(
         chatId,

@@ -20,6 +20,8 @@ export function WalletDialog({
   disconnect,
   error,
   externalSigner,
+  fuelLine,
+  fuelLow = false,
   rememberWalletMode,
   replaceVault,
   setError,
@@ -45,6 +47,10 @@ export function WalletDialog({
   connectExternal: (wallet: TerminalWallet) => Promise<void>;
   disconnect: () => Promise<void>;
   error: string;
+  /** How far the wallet's SOL goes in automatic moves (move-fuel.ts); absent
+   * when it cannot be told, or with the values hidden. */
+  fuelLine?: string;
+  fuelLow?: boolean;
   externalSigner: RefObject<{
     wallet: TerminalWallet;
     account: Account;
@@ -128,6 +134,11 @@ export function WalletDialog({
                     <SignOut size={16} /> {uiText("Desconectar")}
                   </button>
                 )}
+              </p>
+            )}
+            {account && fuelLine && (
+              <p className={fuelLow ? "amber-text" : "muted"}>
+                {uiText(fuelLine)}
               </p>
             )}
             {walletTab === "external" ? (

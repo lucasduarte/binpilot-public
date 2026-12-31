@@ -6,6 +6,9 @@ import type { TelegramUpdate } from "./telegram-auth";
 /** Minimal Telegram Bot API client for the command bot. The token only ever
  * appears in the request URL; every error message is scrubbed of it. */
 
+/** What a toast (answerCallbackQuery) shows: Telegram refuses over 200. */
+const TOAST_MAX = 190;
+
 export class TelegramApiError extends Error {
   constructor(
     message: string,
@@ -37,6 +40,8 @@ export type ReplyMarkup =
 function translatedMarkup(markup: ReplyMarkup) {
   if ("inline_keyboard" in markup)
     return { ...markup, inline_keyboard: buttonLabels(markup.inline_keyboard) };
+  if ("keyboard" in markup)
+    return { ...markup, keyboard: buttonLabels(markup.keyboard) };
   if ("force_reply" in markup && markup.input_field_placeholder)
     return {
       ...markup,
@@ -107,6 +112,8 @@ export function networkCause(error: unknown): string {
   return codes.size ? ` (${[...codes].join(", ")})` : "";
 }
 
+/** `silent`: the message arrives without sound. */
+export type SendOptions = { silent?: boolean };
 export function createTelegramApi(
   token: string,
   fetchImpl: typeof fetch = (...args) => fetch(...args),
@@ -242,12 +249,20 @@ export function createTelegramApi(
         },
         { signal, timeoutMs: (timeoutSeconds + 10) * 1000 },
       ),
-    sendMessage: (chatId: number, text: string, replyMarkup?: ReplyMarkup) =>
+    sendMessage: (
+      chatId: number,
+      text: string,
+      replyMarkup?: ReplyMarkup,
+      /** Only the diagnostic recorder reads it (telegram-log). */
+      _about?: unknown,
+      options: SendOptions = {},
+    ) =>
       call<SentMessage>("sendMessage", {
         chat_id: chatId,
         text: telegramHtml(uiText(text)),
         parse_mode: "HTML",
         link_preview_options: { is_disabled: true },
+        ...(options.silent ? { disable_notification: true } : {}),
         ...(replyMarkup ? { reply_markup: translatedMarkup(replyMarkup) } : {}),
       }),
     editMessageText: (
@@ -270,11 +285,14 @@ export function createTelegramApi(
       photo: Uint8Array,
       caption: string,
       replyMarkup?: { inline_keyboard: InlineButton[][] },
+      _about?: unknown,
+      options: SendOptions = {},
     ) =>
       call<SentMessage>(
         "sendPhoto",
         {
           chat_id: String(chatId),
+          ...(options.silent ? { disable_notification: "true" } : {}),
           caption: telegramHtml(uiText(caption)),
           parse_mode: "HTML",
           ...(replyMarkup
@@ -330,8 +348,12 @@ export function createTelegramApi(
     answerCallbackQuery: (id: string, text?: string) =>
       call<boolean>("answerCallbackQuery", {
         callback_query_id: id,
-        ...(text ? { text: uiText(text) } : {}),
+        // Telegram's limit is 200 characters: cut once translated.
+        ...(text ? { text: uiText(text).slice(0, TOAST_MAX) } : {}),
       }),
+    /** "digitando…" at the top of the chat, for about 5 s. */
+    sendChatAction: (chatId: number, action: "typing") =>
+      call<boolean>("sendChatAction", { chat_id: chatId, action }),
     setMyCommands: (commands: { command: string; description: string }[]) =>
       call<boolean>("setMyCommands", {
         commands: commands.map((item) => ({

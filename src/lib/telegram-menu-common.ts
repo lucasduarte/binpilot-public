@@ -12,10 +12,16 @@ export const button = (text: string, data: string): InlineButton => ({
   text,
   callback_data: data,
 });
-export const menuButton = () => button("🏠 Menu", menuData.home());
-/** A small "✖" at the end of the last row of a screen opened only to look at
- * (the list, a position, the operations): it deletes the message, like the
- * card's "✖ Ocultar". Never on a review or a screen with a decision. */
+export const menuButton = () => button("📊 Início", menuData.home());
+export const moreButton = () => button("⬅ Mais", menuData.more());
+/** Red: what closes the position (or all of them). Never on anything else. */
+export const danger = (item: InlineButton): InlineButton => ({
+  ...item,
+  style: "danger",
+});
+/** A small "✖" at the end of the last row of the operations' list: it
+ * deletes the message, like the PnL card's "✖ Ocultar". Never on a review or
+ * a screen with a decision. */
 export const hideButton = () => button("✖", menuData.cardHide());
 export const refreshButton = (data: string) =>
   button("🔄 Atualizar", menuData.refresh(data));

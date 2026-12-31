@@ -5,6 +5,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/terminal-api";
 import { binPrice } from "@/lib/math";
 import { cardPrice, cardSol } from "@/lib/card-format";
+import { ageKind, ageSpan, ageText, type ReadState } from "@/lib/data-age";
+import { useNow } from "./use-now";
+import { LADDERS_STALE_MS } from "./use-split-ladders";
 import {
   ladderBin,
   ladderEdgePrice,
@@ -31,9 +34,13 @@ const sol = (lamports: bigint | string | number) =>
     maximumFractionDigits: 4,
   });
 
-function statusText(rule: SplitLadderRule) {
-  if (rule.ending) return "Encerrando: as partes estão fechando";
-  if (rule.rebuilding) return "Remontando abaixo do preço";
+function statusText(rule: SplitLadderRule, since?: number, now = 0) {
+  const ago =
+    since !== undefined && now - since >= 60_000
+      ? ` · há ${ageSpan(now - since)}`
+      : "";
+  if (rule.ending) return `Encerrando: as partes estão fechando${ago}`;
+  if (rule.rebuilding) return `Remontando abaixo do preço${ago}`;
   if (rule.state === "paused") return "Pausada";
   return "Ativa";
 }
@@ -45,6 +52,8 @@ export function SplitLadderCard({
   renderPart,
   onChanged,
   focus,
+  since,
+  read,
 }: {
   rule: SplitLadderRule;
   /** The wallet's open positions (the ladder's open parts among them). */
@@ -56,7 +65,13 @@ export function SplitLadderCard({
   /** A position to show ("Ver posição" of an alert): when it is one of the
    * parts, that part's tab opens, once per new value. */
   focus?: string;
+  /** When what it is doing now was sent (ms). */
+  since?: number;
+  /** The read of the ladders: said only when old with nobody answering. */
+  read?: ReadState;
 }) {
+  const now = useNow();
+  const stuck = !!read && ageKind(read, now, LADDERS_STALE_MS) === "stuck";
   const [tab, setTab] = useState(0);
   const focused = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -79,6 +94,12 @@ export function SplitLadderCard({
     .filter((p) => p.state === "open" && p.position)
     .map((p) => byAddress.get(p.position!))
     .filter((p): p is Position => !!p);
+  // Just opened: the ladder knows it before the positions are read again.
+  const unread = rule.parts.filter(
+    (p) => p.state === "open" && !(p.position && byAddress.has(p.position)),
+  );
+  const stateText = (p: SplitLadderPart) =>
+    unread.includes(p) ? "Aberta · lendo a posição…" : STATE_TEXT[p.state];
   const sample = held[0];
   const active = sample?.pool.activeId;
   const price = sample
@@ -174,8 +195,15 @@ export function SplitLadderCard({
             {uiText(mask(`${rule.settings.totalSol} SOL`))}
           </small>
         </div>
-        <span className="split-ladder-status">{uiText(statusText(rule))}</span>
+        <span className="split-ladder-status">
+          {uiText(statusText(rule, since, now))}
+        </span>
       </header>
+      {stuck && (
+        <p className="data-age is-stuck" role="status">
+          {uiText(ageText({ read: read!, now, staleMs: LADDERS_STALE_MS }))}
+        </p>
+      )}
       <div
         className="segmented split-ladder-tabs"
         role="tablist"
@@ -223,7 +251,7 @@ export function SplitLadderCard({
                   </td>
                   <td>{uiText(spanText(p))}</td>
                   <td className="numeric">{uiText(mask(sol(p.lamports)))}</td>
-                  <td>{uiText(STATE_TEXT[p.state])}</td>
+                  <td>{uiText(stateText(p))}</td>
                 </tr>
               ))}
             </tbody>
@@ -231,7 +259,13 @@ export function SplitLadderCard({
           <dl className="split-ladder-figures">
             {held.length > 0 && (
               <>
-                <dt>{uiText("Nas partes abertas")}</dt>
+                <dt>
+                  {uiText("Nas partes abertas")}
+                  {unread.length > 0 &&
+                    uiText(
+                      ` (lendo ${unread.map((p) => `P${p.index + 1}`).join(", ")}…)`,
+                    )}
+                </dt>
                 <dd>
                   {uiText(mask(cardSol(value)))}
                   {pnl !== undefined &&
@@ -293,14 +327,20 @@ export function SplitLadderCard({
                   className="button small"
                   disabled={!!busy}
                   onClick={() =>
-                    void run("pause", {
-                      action: rule.state === "paused" ? "resume" : "pause",
-                    })
+                    void (rule.state === "paused"
+                      ? run("resume", { action: "resume" })
+                      : run("pause", { action: "pause" }))
                   }
                 >
-                  {rule.state === "paused"
-                    ? uiText("Retomar")
-                    : uiText("Pausar")}
+                  {/* The tapped action's own words: the rule may change
+                      state before the answer comes. */}
+                  {busy === "pause"
+                    ? uiText("Pausando…")
+                    : busy === "resume"
+                      ? uiText("Retomando…")
+                      : rule.state === "paused"
+                        ? uiText("Retomar")
+                        : uiText("Pausar")}
                 </button>
                 {confirmEnd ? (
                   <>
@@ -309,7 +349,9 @@ export function SplitLadderCard({
                       disabled={!!busy}
                       onClick={() => void run("end", { action: "end" })}
                     >
-                      {uiText("Sim, encerrar")}
+                      {busy === "end"
+                        ? uiText("Encerrando…")
+                        : uiText("Sim, encerrar")}
                     </button>
                     <button
                       className="button small"
@@ -350,7 +392,7 @@ export function SplitLadderCard({
         <div className="split-ladder-general">
           <p>
             {uiText("Parte")} {uiText(part.index + 1)} {uiText("de")}{" "}
-            {uiText(rule.parts.length)} · {uiText(STATE_TEXT[part.state])}
+            {uiText(rule.parts.length)} · {uiText(stateText(part))}
           </p>
           <p className="muted">
             {uiText("Faixa")} {uiText(spanText(part))} ·{" "}

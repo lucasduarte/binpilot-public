@@ -1,6 +1,11 @@
 import Decimal from "decimal.js";
 import { get, list, put, remove } from "./store";
-import { notify, notifyDelivered, type NotificationEvent } from "./notify";
+import {
+  moveMessageOpen,
+  notify,
+  notifyDelivered,
+  type NotificationEvent,
+} from "./notify";
 import { logSwallowed, telegramTrail } from "./diagnostic-log";
 import { gridName, gridNoticeFlags } from "./auto-grid-policy";
 import { QUOTE_DECIMALS, type Quote } from "./quote";
@@ -131,6 +136,10 @@ export type RebuildDigestDependencies = {
   now: () => number;
   /** Fire and forget, like every follower notice. */
   notify: (event: NotificationEvent) => void;
+  /** The movement has its message open on Telegram (it was told as it began,
+   * or as a try failed): its end rewrites it, and is never held. Absent:
+   * never. */
+  moveOpen?: (event: NotificationEvent) => Promise<boolean>;
   /** True when a channel delivered it (or the owner silenced it). */
   notifyDelivered: (event: NotificationEvent) => Promise<boolean>;
   trail: (event: string, fields: Record<string, unknown>) => void;
@@ -208,6 +217,25 @@ export function createRebuildDigest(d: RebuildDigestDependencies) {
       const id = idOf(who.wallet, who.position);
       return exclusive(id, async (): Promise<"immediate" | "held"> => {
         const now = d.now();
+        // Held, the message of its start would read "refazendo a faixa" for
+        // the rest of the hour. Over it, the end adds no message.
+        if (
+          await d
+            .moveOpen?.(notice)
+            .catch(
+              (error) => (
+                logSwallowed("follow-rebuild-digest:record#0", error),
+                false
+              ),
+            )
+        ) {
+          d.notify(notice);
+          note("rebuild-digest", {
+            ...identity(who),
+            outcome: "over-its-message",
+          });
+          return "immediate";
+        }
         let state: RebuildDigestState | null;
         try {
           state = await d.get<RebuildDigestState>(
@@ -358,6 +386,7 @@ const digest = () =>
     now: Date.now,
     notify,
     notifyDelivered,
+    moveOpen: moveMessageOpen,
     trail: (event, fields) => telegramTrail().record(event, fields),
   }));
 

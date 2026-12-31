@@ -2,6 +2,7 @@
 import { uiText, uiLocale } from "@/lib/i18n";
 import { dollarResultSum } from "@/lib/position-unit";
 import { Skeleton } from "./skeleton";
+import { useAskedRead } from "./use-late-read";
 import { terminalFetch } from "@/lib/browser-key";
 import { numberFormat } from "@/lib/display-format";
 import { performanceSummary } from "@/lib/consolidated-pnl";
@@ -24,6 +25,7 @@ import {
   ArrowClockwise,
   ArrowSquareOut,
   Copy,
+  Eye,
   MagnifyingGlass,
   PencilSimple,
   Star,
@@ -97,19 +99,31 @@ function UpdatedAgo({ at }: { at: string }) {
  * carteira" takes the cursor to the form's name field), or none chosen. */
 export function WatchEmpty({
   none,
+  unread = false,
+  onRead,
   onSave,
 }: {
   none: boolean;
+  /** The list could not be read. */
+  unread?: boolean;
+  onRead?: () => void;
   onSave: () => void;
 }) {
   return (
     <section className="panel empty-state wallet-watch-empty">
       <Wallet size={38} />
       <h2>
-        {none
-          ? uiText("Nenhuma carteira salva")
-          : uiText("Escolha uma carteira na lista")}
+        {unread
+          ? uiText("Não consegui ler as carteiras salvas")
+          : none
+            ? uiText("Nenhuma carteira salva")
+            : uiText("Escolha uma carteira na lista")}
       </h2>
+      {unread && onRead && (
+        <button type="button" className="button" onClick={onRead}>
+          {uiText("Tentar novamente")}
+        </button>
+      )}
       {/* The form beside it holds the one brass "Salvar carteira": this one
           only takes you there. */}
       {none && (
@@ -375,6 +389,8 @@ export function WalletWatch({
   solUsd,
   focus,
   onFocused,
+  onShownOnBoard,
+  onSaved,
 }: {
   hidden: boolean;
   network: string;
@@ -384,6 +400,10 @@ export function WalletWatch({
   focus?: { address: string; at: number };
   /** That wallet was selected (or put in the form). */
   onFocused?: () => void;
+  /** A wallet was just switched on for the Painel and Telegram. */
+  onShownOnBoard?: () => void;
+  /** The list as it is after each change made here. */
+  onSaved?: (wallets: WatchedWallet[]) => void;
   /** The panel's SOL price (US$), for a wallet with no SOL position. */
   solUsd?: number;
   notify: (text: string) => void;
@@ -396,7 +416,12 @@ export function WalletWatch({
     [selected, setSelected] = useState("");
   const [loaded, setLoaded] = useState(false),
     [saving, setSaving] = useState(false),
-    [listError, setListError] = useState("");
+    [listError, setListError] = useState(""),
+    // The switch "Mostrar no Painel e no Telegram": said beside it.
+    [panelError, setPanelError] = useState(""),
+    // The list itself could not be read: not "nenhuma carteira salva".
+    [listUnread, setListUnread] = useState(false),
+    [listTurn, setListTurn] = useState(0);
   const [input, setInput] = useState(seedAddress),
     [label, setLabel] = useState("");
   const [view, setView] = useState<"open" | "history">("open");
@@ -467,6 +492,8 @@ export function WalletWatch({
     )
       .then((data) => {
         if (controller.signal.aborted) return;
+        setListUnread(false);
+        setListError("");
         setWallets(data.wallets);
         if (data.wallets.length) setInput("");
         let previous = "";
@@ -485,13 +512,15 @@ export function WalletWatch({
         );
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setListError(e.message);
+        if (controller.signal.aborted) return;
+        setListUnread(true);
+        setListError(e.message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoaded(true);
       });
     return () => controller.abort();
-  }, [network]);
+  }, [network, listTurn]);
   useEffect(() => {
     if (selected)
       try {
@@ -623,6 +652,13 @@ export function WalletWatch({
       });
     return () => controller.abort();
   }, [selected, closedPool, view, revision]);
+  const reading = portfolioBusy || historyBusy || closedBusy;
+  /** The owner tapped "Atualizar carteira" and its reads run. */
+  const { asked, ask } = useAskedRead(reading);
+  const keepList = (list: WatchedWallet[]) => {
+    setWallets(list);
+    onSaved?.(list);
+  };
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setListError("");
@@ -638,7 +674,7 @@ export function WalletWatch({
         undefined,
         asked.body,
       );
-      setWallets(data.wallets);
+      keepList(data.wallets);
       setSelected(asked.body.address);
       setInput("");
       setLabel("");
@@ -669,7 +705,7 @@ export function WalletWatch({
           smart: !w.smart,
         },
       );
-      setWallets(data.wallets);
+      keepList(data.wallets);
       notify(
         w.smart
           ? `${w.label} não é mais smart.`
@@ -677,6 +713,37 @@ export function WalletWatch({
       );
     } catch (e) {
       setListError(e instanceof Error ? e.message : "Não foi possível salvar.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  /** Shown on the Painel and in Telegram beside the owner's own
+   * (outside-wallet.ts), or taken from there. */
+  async function togglePanel(w: WatchedWallet) {
+    setSaving(true);
+    setPanelError("");
+    try {
+      const data = await request<{ wallets: WatchedWallet[] }>(
+        "watched-wallets",
+        undefined,
+        {
+          command: "save",
+          address: w.address,
+          label: w.label,
+          panel: !w.panel,
+        },
+      );
+      keepList(data.wallets);
+      if (!w.panel) onShownOnBoard?.();
+      notify(
+        w.panel
+          ? `${w.label} saiu do Painel e do Telegram.`
+          : `${w.label} agora aparece no Painel e no Telegram, só leitura.`,
+      );
+    } catch (e) {
+      setPanelError(
+        e instanceof Error ? e.message : "Não foi possível salvar.",
+      );
     } finally {
       setSaving(false);
     }
@@ -690,7 +757,7 @@ export function WalletWatch({
         undefined,
         { command: "remove", address: w.address },
       );
-      setWallets(data.wallets);
+      keepList(data.wallets);
       if (selection.current === w.address)
         setSelected(data.wallets[0]?.address || "");
       setRemoving("");
@@ -733,8 +800,10 @@ export function WalletWatch({
         >
           <div className="section-header">
             <h2>
-              {uiText("Salvas")}{" "}
-              <span className="count">{uiText(wallets.length)}</span>
+              {uiText("Salvas")} {/* A list not read is no "0". */}
+              {!listUnread && (
+                <span className="count">{uiText(wallets.length)}</span>
+              )}
             </h2>
           </div>
           <WalletForm
@@ -772,7 +841,19 @@ export function WalletWatch({
                   <Wallet size={19} />
                   <span>
                     <strong>{w.label}</strong>
-                    <small>{short(w.address)}</small>
+                    <small>
+                      {short(w.address)}
+                      {w.panel && (
+                        <span
+                          className="outside-mark"
+                          role="img"
+                          aria-label={uiText("No Painel e no Telegram")}
+                          title={uiText("No Painel e no Telegram")}
+                        >
+                          <Eye size={14} weight="fill" aria-hidden="true" />
+                        </span>
+                      )}
+                    </small>
                   </span>
                 </button>
                 <button
@@ -828,7 +909,12 @@ export function WalletWatch({
         <div className="wallet-watch-content">
           {!active ? (
             <WatchEmpty
-              none={loaded && !wallets.length}
+              none={loaded && !listUnread && !wallets.length}
+              unread={listUnread}
+              onRead={() => {
+                setLoaded(false);
+                setListTurn((n) => n + 1);
+              }}
               onSave={() => labelField.current?.focus()}
             />
           ) : (
@@ -843,7 +929,9 @@ export function WalletWatch({
                     <small className="watch-balance">
                       {portfolio
                         ? uiText(`${veil(sol(portfolio.sol))} na carteira`)
-                        : uiText("saldo lendo…")}
+                        : portfolioError
+                          ? uiText("saldo não lido")
+                          : uiText("lendo o saldo…")}
                     </small>
                   </h2>
                   <button
@@ -856,6 +944,8 @@ export function WalletWatch({
                   <p className="muted">
                     {portfolio ? (
                       <UpdatedAgo at={portfolio.updatedAt} />
+                    ) : portfolioError ? (
+                      uiText("Tento de novo a cada 30 s.")
                     ) : portfolioBusy ? (
                       uiText("Consultando Solana…")
                     ) : (
@@ -863,14 +953,57 @@ export function WalletWatch({
                     )}
                   </p>
                 </div>
-                <button
-                  className="button small"
-                  onClick={() => setRevision((n) => n + 1)}
-                  disabled={portfolioBusy || historyBusy || closedBusy}
-                >
-                  <ArrowClockwise size={17} />
-                  {uiText("Atualizar carteira")}
-                </button>
+                <div className="wallet-watch-actions">
+                  {/* His own wallet is on the Painel already. */}
+                  {active.address !== seedAddress && (
+                    <button
+                      type="button"
+                      className={`button small outside-switch${active.panel ? " is-on" : ""}`}
+                      aria-pressed={!!active.panel}
+                      title={uiText(
+                        active.panel
+                          ? "Tirar do Painel e do Telegram"
+                          : "As posições dela aparecem junto das suas, em outra cor e só leitura",
+                      )}
+                      onClick={() => void togglePanel(active)}
+                      disabled={saving}
+                    >
+                      <Eye
+                        size={17}
+                        weight={active.panel ? "fill" : "regular"}
+                      />
+                      {uiText(
+                        active.panel
+                          ? "No Painel e no Telegram"
+                          : "Mostrar no Painel e no Telegram",
+                      )}
+                    </button>
+                  )}
+                  <button
+                    className="button small"
+                    onClick={() => {
+                      ask();
+                      setRevision((n) => n + 1);
+                    }}
+                    // Only for the read asked here: the one each 30 s neither
+                    // greys it nor changes its words.
+                    disabled={asked}
+                    aria-busy={asked || undefined}
+                  >
+                    <ArrowClockwise
+                      size={17}
+                      className={asked ? "monitor-spinning" : undefined}
+                    />
+                    {asked
+                      ? uiText("Atualizando…")
+                      : uiText("Atualizar carteira")}
+                  </button>
+                </div>
+                {panelError && (
+                  <p className="error-banner" role="alert">
+                    {uiText(panelError)}
+                  </p>
+                )}
               </section>
               <WatchedSolStrip
                 positions={portfolio?.positions || []}
@@ -948,7 +1081,7 @@ export function WalletWatch({
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </label>
-                  {!portfolio && portfolioBusy && (
+                  {!portfolio && portfolioBusy && !portfolioError && (
                     <Skeleton
                       label="Carregando posições e bins…"
                       shape="card"

@@ -2,6 +2,9 @@
 import { uiText } from "@/lib/i18n";
 import { DisclosureSummary } from "./disclosure-summary";
 import { Skeleton } from "./skeleton";
+import { WarnNote } from "./warn-note";
+import { agedAttr, DataAge, useAgeKind } from "./data-age";
+import type { ReadState } from "@/lib/data-age";
 
 import { terminalFetch } from "@/lib/browser-key";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +25,7 @@ import {
 import type { TokenSentiment } from "@/lib/token-sentiment";
 import { SENTIMENT_SOURCE_ENDED } from "@/lib/sentiment-source";
 import {
+  Columns,
   ArrowClockwise,
   ArrowSquareOut,
   ChartLineUp,
@@ -67,6 +71,10 @@ import {
   toggleGroup,
 } from "@/lib/scanner-groups";
 import { compactUsd } from "@/lib/display-format";
+import { COMPARE_MIN, freshChosen, withCompared } from "@/lib/scanner-compare";
+import { CompareBox } from "./scanner-compare-box";
+import { CompareBar, ScannerCompare } from "./scanner-compare";
+import { FeeTokenSeal } from "./fee-token-seal";
 import type { TokenMarketCap } from "@/lib/token-market";
 import { projectedDailyFeeYield, scannerPoolFlags } from "@/lib/pool-score";
 import {
@@ -139,6 +147,8 @@ export function ScannerPoolCard({
   data,
   group,
   sibling = false,
+  compare,
+  onCompare,
 }: {
   pool: Pool;
   binStepScale: number;
@@ -147,6 +157,9 @@ export function ScannerPoolCard({
   group?: { others: number; open: boolean; onToggle: () => void };
   /** Another pool of the token led by the card before it. */
   sibling?: boolean;
+  /** Pools being put side by side: the card gets its box. */
+  compare?: readonly Pool[];
+  onCompare?: (pool: Pool) => void;
 }) {
   const { network, volumeWindow, marketCaps, risks, riskLoading } = data;
   const feeRatio = feeTvlPercent(pool, volumeWindow);
@@ -169,6 +182,9 @@ export function ScannerPoolCard({
       aria-label={uiText(`Pool ${pool.name}`)}
     >
       <header className="scan-card-header">
+        {compare && onCompare && (
+          <CompareBox pool={pool} chosen={compare} onChange={onCompare} />
+        )}
         <WatchStar
           mint={poolMarketTokens(pool)[0].mint}
           symbol={poolMarketTokens(pool)[0].symbol}
@@ -293,6 +309,7 @@ export function ScannerPoolCard({
             </span>
           )}
           <SurgeBadge pool={pool} />
+          <FeeTokenSeal pool={pool} />
           {momentum && momentum.trend !== "steady" && (
             <span
               className={`scan-momentum ${momentum.trend}`}
@@ -389,10 +406,16 @@ export function searchSortOptions(
   return other ? [...options, other] : options;
 }
 
+/** Older than this, the list is shown faded with its age. */
+const SCANNER_STALE_MS = 2 * 60_000;
+const NOT_READ: ReadState = {};
+
 export function PoolScanner({
   pools,
   loading,
   error,
+  read = NOT_READ,
+  moreError = "",
   query,
   sort,
   network,
@@ -438,6 +461,10 @@ export function PoolScanner({
   pools: Pool[];
   loading: boolean;
   error: string;
+  /** The list as a read (lib/data-age.ts): its time is beside the count. */
+  read?: ReadState;
+  /** "Carregar mais resultados" failed. */
+  moreError?: string;
   query: string;
   sort: string;
   network: string;
@@ -473,6 +500,12 @@ export function PoolScanner({
   const own = useScannerViewState();
   const shared = state ?? own;
   const { marketCaps, setMarketCaps, risks, setRisks, loaded } = shared;
+  /** The market caps' read: a filter on them hides what was not read.
+   * "again": a list after the first, said only when nothing is left on
+   * screen (a line that came and went would move the list each refresh). */
+  const [marketRead, setMarketRead] = useState<
+    "ready" | "reading" | "again" | "failed"
+  >("ready");
   useEffect(() => {
     if (network === "devnet") {
       setMarketCaps((old) => (Object.keys(old).length ? {} : old));
@@ -481,6 +514,9 @@ export function PoolScanner({
     // Same read as before the tab switch: the values are already here.
     if (loaded.current.marketCaps === pools) return;
     const controller = new AbortController();
+    setMarketRead((old) =>
+      old === "failed" ? old : loaded.current.marketCaps ? "again" : "reading",
+    );
     const mints = [
       ...new Set(
         pools.flatMap((pool) =>
@@ -501,8 +537,10 @@ export function PoolScanner({
       },
       (values) => setMarketCaps((old) => mergeByMint(old, values)),
       { signal: controller.signal, continueOnError: true },
-    ).then(({ aborted }) => {
-      if (!aborted) loaded.current.marketCaps = pools;
+    ).then(({ aborted, failed }) => {
+      if (aborted) return;
+      loaded.current.marketCaps = pools;
+      setMarketRead(failed ? "failed" : "ready");
     });
     return () => controller.abort();
   }, [pools, network, setMarketCaps, loaded]);
@@ -525,6 +563,10 @@ export function PoolScanner({
         : saved,
     [listTab, saved],
   );
+  /** A filter that needs the tokens' market data on (matchesMarket). */
+  const marketFilter =
+    network !== "devnet" &&
+    !!(filters.minMcap || filters.maxMcap || filters.minOrganic);
   const watched = useMemo(() => new Set(watchlist), [watchlist]);
   const volumeWindow = filters.volumeWindow;
   const [riskLoading, setRiskLoading] = useState(false),
@@ -796,6 +838,16 @@ export function PoolScanner({
         : pools.map((p) => p.address).filter((a) => !sparklinesRead.has(a)),
     ),
   };
+  // Side by side: the choice is of the pools as the list reads them now.
+  const { setCompare } = shared;
+  const compare = useMemo(
+    () => shared.compare && freshChosen(shared.compare, enriched),
+    [shared.compare, enriched],
+  );
+  const [comparing, setComparing] = useState(false);
+  const onCompare =
+    setCompare &&
+    ((pool: Pool) => setCompare((old) => withCompared(old ?? [], pool)));
   const binStepScale = Math.max(100, ...pools.map((p) => p.binStep));
   function clearFilters() {
     onFiltersChange(
@@ -803,9 +855,11 @@ export function PoolScanner({
     );
   }
   const emptyWatchlist = tab === "watchlist" && !watchlist.length;
+  const aged = agedAttr(useAgeKind(read, SCANNER_STALE_MS));
   return (
     <section
       className="pool-scanner"
+      data-aged={aged}
       aria-label={uiText("Scanner de pools Meteora")}
     >
       <div className="scan-topline">
@@ -972,6 +1026,16 @@ export function PoolScanner({
           />
         </div>
       )}
+      {marketFilter &&
+        (marketRead === "reading" || marketRead === "failed") && (
+          <p className="muted appears-late" role="status">
+            {marketRead === "reading"
+              ? uiText("Lendo o MCap dos tokens para os filtros…")
+              : uiText(
+                  "MCap não lido agora: o filtro pode estar escondendo pools.",
+                )}
+          </p>
+        )}
       {riskLoadingVisible(riskLoading, risks, mints) && (
         <p className="muted" role="status">
           {uiText("Carregando riscos…")}
@@ -983,13 +1047,18 @@ export function PoolScanner({
         </p>
       )}
       <div className="scan-results-bar">
-        <span role="status">
-          {loading
-            ? uiText("Atualizando pools…")
-            : uiText(
-                `${visible.length} pools${filterCount ? ` de ${pools.length} nesta busca` : " nesta busca"}${cardGroups.length < visible.length ? ` · ${cardGroups.length} tokens` : ""}`,
-              )}
-        </span>
+        {/* The count stays while the list is read again: only the sign beside
+            the time turns. */}
+        <DataAge
+          read={read}
+          staleMs={SCANNER_STALE_MS}
+          label="lidas"
+          prefix={
+            read.at === undefined && !pools.length
+              ? undefined
+              : `${visible.length} pools${filterCount ? ` de ${pools.length} nesta busca` : " nesta busca"}${cardGroups.length < visible.length ? ` · ${cardGroups.length} tokens` : ""}`
+          }
+        />
         {view === "table" && sortChip && (
           <button
             type="button"
@@ -1020,6 +1089,16 @@ export function PoolScanner({
           <button className="scan-clear" onClick={clearFilters}>
             <X size={14} /> {uiText("Limpar filtros (")}
             {uiText(filterCount)})
+          </button>
+        )}
+        {setCompare && !compare && visible.length > 1 && (
+          <button
+            type="button"
+            className="scan-clear scan-compare-start"
+            title={uiText("Escolha de 2 a 4 pools e veja lado a lado")}
+            onClick={() => setCompare([])}
+          >
+            <Columns size={14} aria-hidden="true" /> {uiText("Comparar pools")}
           </button>
         )}
         {view === "table" && visible.length > 0 && (
@@ -1060,6 +1139,22 @@ export function PoolScanner({
           </div>
         )}
       </div>
+      {compare && setCompare && onCompare && (
+        <CompareBar
+          chosen={compare}
+          onRemove={onCompare}
+          onOpen={() => setComparing(true)}
+          onCancel={() => setCompare(undefined)}
+        />
+      )}
+      {comparing && compare && onCompare && compare.length >= COMPARE_MIN && (
+        <ScannerCompare
+          pools={compare}
+          data={data}
+          onRemove={onCompare}
+          onClose={() => setComparing(false)}
+        />
+      )}
       {error && (
         <div className="error-banner" role="alert">
           {uiText(error)}
@@ -1085,6 +1180,8 @@ export function PoolScanner({
           searchSort={sort}
           onSearchSort={onSort}
           columns={shared.columns}
+          compare={compare}
+          onCompare={onCompare}
         />
       )}
       <div
@@ -1102,6 +1199,8 @@ export function PoolScanner({
                 pool={g.lead}
                 binStepScale={binStepScale}
                 data={data}
+                compare={compare}
+                onCompare={onCompare}
                 group={{
                   others: g.others.length,
                   open,
@@ -1116,6 +1215,8 @@ export function PoolScanner({
                       pool={pool}
                       binStepScale={binStepScale}
                       data={data}
+                      compare={compare}
+                      onCompare={onCompare}
                       sibling
                     />
                   ))
@@ -1149,13 +1250,16 @@ export function PoolScanner({
               ? uiText("Não foi possível carregar as pools")
               : !hiddenPools.length
                 ? uiText("Nenhuma pool encontrada")
-                : !query
-                  ? uiText("Nenhuma pool passa nos filtros")
-                  : hiddenPools.length === 1 && !hiddenOmitted
-                    ? uiText("Pool oculta pelos filtros")
-                    : uiText(
-                        `${hiddenCountText(hiddenPools.length, hiddenOmitted)} pools ocultas pelos filtros`,
-                      )}
+                : marketFilter &&
+                    (marketRead === "reading" || marketRead === "again")
+                  ? uiText("Lendo o MCap dos tokens…")
+                  : !query
+                    ? uiText("Nenhuma pool passa nos filtros")
+                    : hiddenPools.length === 1 && !hiddenOmitted
+                      ? uiText("Pool oculta pelos filtros")
+                      : uiText(
+                          `${hiddenCountText(hiddenPools.length, hiddenOmitted)} pools ocultas pelos filtros`,
+                        )}
           </h3>
           {!error && query && hiddenPools.length > 0 && (
             <HiddenMatches entries={hiddenPools.slice(0, 3)} />
@@ -1171,6 +1275,9 @@ export function PoolScanner({
         <button className="button full" disabled={loading} onClick={onLoadMore}>
           {loading ? uiText("Buscando…") : uiText("Carregar mais resultados")}
         </button>
+      )}
+      {nextPage && moreError && (
+        <WarnNote role="alert">{uiText(moreError)}</WarnNote>
       )}
       <ScannerHiddenPools
         entries={listTab ? NO_HIDDEN : hiddenPools}

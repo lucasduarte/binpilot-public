@@ -2,6 +2,7 @@ import { PublicKey } from "@solana/web3.js";
 import { readJson, JsonReadCache } from "./read-json";
 import { serverEnv } from "./runtime-config";
 import { parseOhlcv } from "./pool-volatility";
+import { lifeWindow, type LifeFrame } from "./position-story";
 import {
   CANDLE_FRAMES,
   candleFrame,
@@ -22,6 +23,22 @@ export function poolCandlesUrl(
     timeframe: frame,
     start_time: String(end - CANDLE_FRAMES[frame].hours * 3600),
     end_time: String(end),
+  });
+  return `${base}/pools/${address}/ohlcv?${args}`;
+}
+
+/** The candles of one stretch of the past (seconds), within what one request
+ * of `frame` may cover (position-story.ts lifeWindow). */
+export function poolCandlesSpanUrl(
+  base: string,
+  address: string,
+  frame: LifeFrame,
+  part: { start: number; end: number },
+) {
+  const args = new URLSearchParams({
+    timeframe: frame,
+    start_time: String(part.start),
+    end_time: String(part.end),
   });
   return `${base}/pools/${address}/ohlcv?${args}`;
 }
@@ -119,4 +136,56 @@ export async function poolCandles(
   const address = new PublicKey(rawAddress.trim()).toBase58();
   if (serverEnv().SOLANA_NETWORK === "devnet") return [];
   return cache.get<PoolCandle[]>(`${address}:${frame}`, 60_000);
+}
+
+const DAY_MS = 86_400_000;
+const lifeCache = new JsonReadCache(
+  async <T>(url: string) =>
+    poolCandlesOf(await limited(() => readJson(url, { timeoutMs: 8000 }))) as T,
+  Date.now,
+  120,
+);
+
+/** The candles of a position's life, a little before the opening to a little
+ * after the closing (seconds), in the finest frame that shows it whole. A
+ * stretch already past does not change: it is kept a day. A page that fails
+ * fails the read, never a chart with a hole nobody explains. */
+export async function poolLifeCandles(
+  rawAddress: string,
+  opened: number,
+  closed: number,
+  nowMs = Date.now(),
+): Promise<{ frame: LifeFrame; candles: PoolCandle[] }> {
+  const address = new PublicKey(rawAddress.trim()).toBase58();
+  const now = Math.floor(nowMs / 1000);
+  // Solana's first DLMM pools are of 2023; a little clock drift is fine.
+  if (
+    !Number.isSafeInteger(opened) ||
+    !Number.isSafeInteger(closed) ||
+    opened < 1_670_000_000 ||
+    closed < opened ||
+    closed > now + 300
+  )
+    throw new Error("Período inválido.");
+  const { frame, seconds, parts } = lifeWindow(
+    opened,
+    Math.min(closed, now),
+    now,
+  );
+  if (serverEnv().SOLANA_NETWORK === "devnet") return { frame, candles: [] };
+  const base = serverEnv().METEORA_DATA_URL;
+  const pages = await Promise.all(
+    parts.map((part) =>
+      lifeCache.get<PoolCandle[]>(
+        poolCandlesSpanUrl(base, address, frame, part),
+        part.end + seconds < now ? DAY_MS : 60_000,
+      ),
+    ),
+  );
+  // Two pages share the candle at their border.
+  const seen = new Set<number>();
+  return {
+    frame,
+    candles: pages.flat().filter((c) => !seen.has(c.t) && !!seen.add(c.t)),
+  };
 }

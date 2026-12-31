@@ -3,12 +3,6 @@ import {
   DUAL_DAILY_BUDGET_DEFAULT_SOL,
   DUAL_DEFAULTS,
   DUAL_HYSTERESIS_MAX_BINS,
-  DUAL_REBUILD_MINUTES_MAX,
-  DUAL_REBUILD_PERCENT_MAX,
-  DUAL_REBUILD_PERCENT_MIN,
-  DUAL_TRIGGER_MAX_PERCENT_DOWN,
-  DUAL_TRIGGER_MAX_PERCENT_UP,
-  DUAL_TRIGGER_MIN_PERCENT,
   DUAL_MAX_SIDE_BINS,
   dualDailyBudgetProblem,
   dualFollowWidthProblem,
@@ -549,13 +543,6 @@ export function dualBinPriceText(pool: Pool, bin: number): string | undefined {
     return undefined;
   }
 }
-
-export const DUAL_LIMITS_TEXT = {
-  trigger: `Gatilho: de ${DUAL_TRIGGER_MIN_PERCENT}% a ${DUAL_TRIGGER_MAX_PERCENT_UP}% para cima e de ${DUAL_TRIGGER_MIN_PERCENT}% a ${DUAL_TRIGGER_MAX_PERCENT_DOWN}% para baixo.`,
-  rebuildPercent: `Mover ao sair por cima: de ${DUAL_REBUILD_PERCENT_MIN}% a ${DUAL_REBUILD_PERCENT_MAX}%`,
-  rebuildMinutes: `de 0 a ${DUAL_REBUILD_MINUTES_MAX} minutos (0 desliga)`,
-  hysteresis: `de 0 a ${DUAL_HYSTERESIS_MAX_BINS} bins (0 desliga)`,
-} as const;
 
 /** What the amount fields say about leaving a side at zero. */
 export const DUAL_ONE_SIDE_TEXT =

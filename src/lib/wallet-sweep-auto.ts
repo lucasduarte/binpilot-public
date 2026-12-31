@@ -269,6 +269,31 @@ export function valueLocked(
       estimate * BigInt(AUTO_SWEEP_VALUE_FLOOR_PERCENT)
   );
 }
+/** What the tokens are worth when the price source has no estimate of them
+ * (it did not answer, or does not know the token): the quote's own price
+ * impact says how far the route pays from the market price, so the value is
+ * what it pays over (1 - impact). Without it the lock compared nothing, and
+ * a step high on the ladder (no impact limit, a wide slippage) sold at any
+ * price, unreviewed. The impact is taken by its size:
+ * Jupiter's own figure says a loss as a NEGATIVE number, the measured size
+ * impact as a positive one (jupiter.ts effectivePriceImpact), and the
+ * limits read both with Math.abs. Undefined when the impact did not come
+ * either. */
+export function impliedEstimate(
+  expectedLamports: string | undefined,
+  priceImpactPercent: number | undefined,
+) {
+  if (!expectedLamports || !/^\d+$/.test(expectedLamports)) return undefined;
+  if (priceImpactPercent === undefined || !Number.isFinite(priceImpactPercent))
+    return undefined;
+  const bps = BigInt(
+    Math.min(9_999, Math.round(Math.abs(priceImpactPercent) * 100)),
+  );
+  return ((BigInt(expectedLamports) * 10_000n) / (10_000n - bps)).toString();
+}
+/** `why` of a token of unknown value (no estimate, no price impact) that the
+ * market already refused at the owner's own limits. */
+export const AUTO_SWEEP_UNPRICED_WHY = "sem preço de referência";
 /** The value lock on what is signed: a step high on the ladder takes the
  * sale's minimum (sweepFloorSol: the quote less the drift and the step's
  * slippage) far below the quote, and a sandwich can take the sale down to
@@ -439,7 +464,7 @@ export function autoSweepNotice(
   };
 }
 const HOW_TO_STOP =
-  "Para não vender: antes da próxima passada, desligue a varredura automática em ⚙️ Ajustes → 🧹 Varredura automática (ou pause as automações em ⚠️ Ações)";
+  "Para não vender: antes da próxima passada, desligue a varredura automática em ⚙️ Ajustes → 🧹 Varredura automática (ou pause as automações em ☰ Mais)";
 /** Said one pass before the first automatic sale, and before the leftover
  * of a stopped operation is sold: what the next pass will sell. */
 export function autoSweepAnnouncement(
@@ -504,6 +529,9 @@ export function valueHoldNotice(
     slippageBps: number;
     /** Held by the minimum it would sign (signedFloorLocked), lamports. */
     minimumLamports?: string;
+    /** The estimate is the quote's own (impliedEstimate): the price source
+     * had none. */
+    implied?: true;
     at: number;
   },
   symbols: Symbols = {},
@@ -527,6 +555,11 @@ export function valueHoldNotice(
       floor
         ? `A varredura não assina sozinha uma venda que pode receber menos de ${AUTO_SWEEP_VALUE_FLOOR_PERCENT}% do valor estimado.`
         : `Abaixo de ${AUTO_SWEEP_VALUE_FLOOR_PERCENT}% do valor estimado a varredura não vende sozinha (liquidez rasa ou preço de referência errado).`,
+      ...(input.implied
+        ? [
+            "A fonte de preços não tinha preço deste token: o valor estimado veio do impacto de preço da própria cotação.",
+          ]
+        : []),
       "O que fazer: vender mesmo assim pelo botão abaixo (com revisão e confirmação), vender aos poucos por fora, ou deixar: pergunto de novo em 24 h se continuar assim.",
     ],
     subject: `wallet-sweep-value:${input.mint}:${Math.floor(input.at / AUTO_SWEEP_STUCK_NOTICE_MS)}`,
@@ -551,6 +584,10 @@ const STUCK_ADVICE: [RegExp, string][] = [
   [
     /^em uso/,
     "uma operação o segura. Abra Operações e conclua, retome ou cancele essa operação: depois disso a varredura vende.",
+  ],
+  [
+    /^sem preço de referência/,
+    "o mercado recusou a venda nos seus limites e não há preço dele nem impacto de preço na cotação: sem isso a varredura não aceita sozinha um preço pior. Use 🧹 Vender tudo para SOL no bot para revisar e vender, ou venda por fora.",
   ],
   [
     /^falha/,
@@ -753,6 +790,7 @@ function stuckReason(kept: AutoSweepKept): string | undefined {
     return "cota da Jupiter perto do limite: a Jupiter recusou a consulta (429)";
   if (kept.why === "sem rota")
     return kept.detail === "conta congelada" ? "conta congelada" : "sem rota";
+  if (kept.why === AUTO_SWEEP_UNPRICED_WHY) return AUTO_SWEEP_UNPRICED_WHY;
   if (kept.why === "falha repetida")
     return `falha: ${kept.detail ?? "sem detalhe"}`;
   // A paused Zap Out is the automatic resume's to tell (it knows why).
@@ -1324,24 +1362,46 @@ export function createAutoSweep(d: AutoSweepDependencies) {
       // taken by itself, at any step, and the steps stop climbing for it.
       // The same for the minimum this step would sign: the ladder's
       // slippage never takes it under that share unreviewed.
+      // With no estimate from the price source, the quote's own (its
+      // price impact) stands in: the lock always has something to compare.
+      const implied =
+        result.ok && !estimates[holding.mint]
+          ? impliedEstimate(
+              result.expectedOutputAtomic,
+              result.priceImpactPercent,
+            )
+          : undefined;
+      const reference = estimates[holding.mint] ?? implied;
+      // Nothing at all to compare (no estimate, no impact), on a step past
+      // the owner's own limits: not sold by itself.
+      if (result.ok && !reference && step.index > 0) {
+        kept.push({
+          mint: holding.mint,
+          why: AUTO_SWEEP_UNPRICED_WHY,
+          detail: `sem preço nem impacto de preço para comparar; a varredura só vende sozinha nos seus limites (slippage ${settings.slippageBps / 100}%)`,
+        });
+        // The step stands while it is held (it is not forgotten back to the
+        // first one): the same reason pass after pass, so the owner is told.
+        if (step.entry) state.ladder[holding.mint] = { ...step.entry, at: now };
+        continue;
+      }
       const routeHeld =
-        result.ok &&
-        valueLocked(result.expectedOutputAtomic, estimates[holding.mint]);
+        result.ok && valueLocked(result.expectedOutputAtomic, reference);
       const floorHeld =
         result.ok && !routeHeld
           ? signedFloorLocked(
               result.expectedOutputAtomic,
-              estimates[holding.mint],
+              reference,
               step.slippageBps,
             )
           : undefined;
-      if (result.ok && (routeHeld || floorHeld)) {
+      if (result.ok && reference && (routeHeld || floorHeld)) {
         kept.push({
           mint: holding.mint,
           why: "valor baixo",
           detail: floorHeld
-            ? `com slippage ${step.slippageBps / 100}% a venda garantiria só ~${lamportsSol(floorHeld)} de ~${lamportsSol(estimates[holding.mint])} estimados`
-            : `a rota paga ~${lamportsSol(result.expectedOutputAtomic)} de ~${lamportsSol(estimates[holding.mint])} estimados`,
+            ? `com slippage ${step.slippageBps / 100}% a venda garantiria só ~${lamportsSol(floorHeld)} de ~${lamportsSol(reference)} estimados`
+            : `a rota paga ~${lamportsSol(result.expectedOutputAtomic)} de ~${lamportsSol(reference)} estimados`,
         });
         if (
           now - (state.valueHold![holding.mint] ?? -Infinity) >=
@@ -1353,9 +1413,10 @@ export function createAutoSweep(d: AutoSweepDependencies) {
             amountAtomic: holding.amountAtomic,
             decimals: holding.decimals,
             expectedLamports: result.expectedOutputAtomic,
-            estimateLamports: estimates[holding.mint],
+            estimateLamports: reference,
             slippageBps: step.slippageBps,
             ...(floorHeld ? { minimumLamports: floorHeld } : {}),
+            ...(implied ? { implied: true as const } : {}),
             at: now,
           });
         }

@@ -10,12 +10,15 @@ import {
   selectionText,
   selectionTrailingLines,
 } from "./telegram-menu";
+import { ROOM_ABOVE_REVIEW } from "./telegram-menu-open";
 import { tpslExitFee } from "./telegram-prefs";
+import { openingPicture } from "./range-picture";
 import { quoteOfPool } from "./quote";
 import { assertUsdcGridOpeningReview } from "./grid-opening";
 import { RefusalError } from "./refusal";
 import type { OperationInput } from "./types";
 import { UserError } from "./telegram-bot-types";
+import { openingContext } from "./telegram-bot-opening-context";
 import {
   telegramExitConfig,
   openingExitCostLines,
@@ -107,6 +110,7 @@ export async function prepareOpen(
       strategy: command.strategy,
       widthPercent: command.widthPercent,
       followRange: command.follow,
+      ...(command.abovePercent ? { abovePercent: command.abovePercent } : {}),
     },
     command.amountSol,
     { ...limitsOf(prefs), slippageBps: tolerance.bps },
@@ -136,6 +140,8 @@ export async function prepareOpen(
       : {}),
   };
   await release();
+  // Asked now, collected after the plan: lines of the review, nothing else.
+  const contextRead = openingContext(bot, wallet, pool);
   const [{ op, reviewHash }, cap] = await Promise.all([
     bot.planOperation(
       input,
@@ -146,6 +152,7 @@ export async function prepareOpen(
     ),
     bot.capOf(pool),
   ]);
+  const context = await contextRead;
   const pair = pairName(pool);
   return {
     review: {
@@ -157,7 +164,7 @@ export async function prepareOpen(
         `💰 ${command.amountSol} SOL`,
         // The range the engine planned: with Acompanhar on it re-anchors
         // to the active bin it reads, not the one read above.
-        `📏 ${command.widthPercent}% abaixo · ${rangeText(
+        `📏 ${command.widthPercent}% abaixo${input.headroom ? ` e ${command.abovePercent}% acima` : ""} · ${rangeText(
           {
             minBin: op.input.minBin ?? input.minBin!,
             maxBin: op.input.maxBin ?? input.maxBin!,
@@ -167,6 +174,7 @@ export async function prepareOpen(
           cap,
         )}`,
         `🧩 ${MENU_STRATEGY_LABELS[command.strategy]}`,
+        ...(input.headroom ? [ROOM_ABOVE_REVIEW] : []),
         `📈 Acompanhar: ${input.followRange ? "on" : "off"}`,
         ...(input.followRange
           ? followOpeningLines(
@@ -193,6 +201,7 @@ export async function prepareOpen(
             : []),
         ...toleranceLines(tolerance, pool.binStep),
         ...costLines(op),
+        ...context.lines,
         ...warnings,
         ...bot.checkLines(op),
       ],
@@ -203,7 +212,19 @@ export async function prepareOpen(
       reviewHash,
       label: `Abrir ${pair}`,
       emoji: "➕",
+      picture: openingPicture({
+        pool,
+        minBin: op.input.minBin ?? input.minBin!,
+        maxBin: op.input.maxBin ?? input.maxBin!,
+        activeId: Number(op.details.activeId ?? pool.activeId),
+        strategy: command.strategy,
+        amount: `${command.amountSol} SOL`,
+        value: cap,
+        exits: input.exitTrigger,
+      }),
     },
-    ...(bot.attentionOf(op, warnings) ? { attention: true as const } : {}),
+    ...(bot.attentionOf(op, warnings) || context.brake
+      ? { attention: true as const }
+      : {}),
   };
 }

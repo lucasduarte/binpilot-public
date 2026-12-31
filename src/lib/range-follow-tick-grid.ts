@@ -61,6 +61,7 @@ import {
   followNotice,
   gridSidesWords,
   gridWatchingMessage,
+  rebalanceNowEndText,
 } from "./range-follow-notices";
 import {
   type FollowRead,
@@ -394,6 +395,16 @@ export async function gridRebalance(
           manual.settled = true;
           manual.resolve(started.operation);
         }
+        // No block went out: the owner is told why, never left waiting.
+        else
+          endRebalanceNow(
+            job,
+            manual,
+            rebalanceNowEndText(
+              trace,
+              started.rule ?? { ...rule, message: "" },
+            ),
+          );
       }
       return;
     }

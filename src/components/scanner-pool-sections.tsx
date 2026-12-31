@@ -67,10 +67,12 @@ export const decimal = (value: number, digits = 2) =>
   Number.isFinite(value)
     ? numberFormat({ maximumFractionDigits: digits }).format(value)
     : "—";
-export const signedPercent = (value?: number) =>
-  value === undefined
-    ? "—"
-    : `${value > 0 ? "+" : value < 0 ? "−" : ""}${decimal(Math.abs(value), 1)}%`;
+export const signedPercent = (value?: number) => {
+  if (value === undefined) return "—";
+  const text = decimal(Math.abs(value), 1);
+  // What rounds to zero has no side: "0%", never "−0%".
+  return `${text === "0" ? "" : value > 0 ? "+" : value < 0 ? "−" : ""}${text}%`;
+};
 export const tone = (value?: number) =>
   value === undefined || value === 0 ? "" : value > 0 ? "up" : "down";
 export const feeTvlText = (value?: number) =>

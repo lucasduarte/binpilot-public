@@ -342,6 +342,13 @@ export async function pruneEphemeralRecords(now = Date.now()) {
       "DELETE FROM records WHERE kind='position-exit-quote-log' AND updated_at < $1",
       [before(2)],
     ),
+    // What the card's story draws (range-presence.ts, position-series.ts):
+    // 30 days after the last sample, so a position closed since then still
+    // has it.
+    positionStory: await run(
+      "DELETE FROM records WHERE kind IN ('range-presence','position-series') AND updated_at < $1",
+      [before(30)],
+    ),
     // The notices shown on /alertas (notification-history.ts): 30 days,
     // then only the newest 500.
     noticeHistory: [

@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useSyncExternalStore } from "react";
+import { pollRules, type RulesRead } from "@/lib/rules-read";
 
 export type PollState<T> = {
   data?: T;
@@ -102,9 +103,10 @@ export function createPoll<T>(
     controller?.abort();
     controller = undefined;
   };
-  const refresh = () => {
+  /** Settles when this read ended (its result is in `getState`). */
+  const refresh = (): Promise<void> => {
     stopTimer();
-    void tick();
+    return tick();
   };
   return {
     getState: () => state,
@@ -163,6 +165,23 @@ export function usePoll<T>(poll: Poll<T>): PollState<T> {
     poll.subscribe,
     poll.getState,
     poll.getInitialState,
+  );
+}
+
+/** How the reads of a poll go (rules-read.ts): the caller re-renders when
+ * that changes, not on every read. */
+export function usePollRules<T>(poll: Poll<T>): RulesRead {
+  const cache = useRef<RulesRead>({ kind: "reading" });
+  const read = (state: PollState<T>) => {
+    const next = pollRules(state);
+    if (JSON.stringify(next) !== JSON.stringify(cache.current))
+      cache.current = next;
+    return cache.current;
+  };
+  return useSyncExternalStore(
+    poll.subscribe,
+    () => read(poll.getState()),
+    () => read(poll.getInitialState()),
   );
 }
 

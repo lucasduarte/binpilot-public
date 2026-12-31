@@ -21,6 +21,7 @@ import {
   formatSignedPercent,
   formatSignedSol,
   formatSignedUsd,
+  realizedDollars,
 } from "./telegram-format";
 import type { TelegramMemeDeck } from "./telegram-store";
 import type { Operation, Position } from "./types";
@@ -77,6 +78,7 @@ export function closedCardModel(
   // is often missing here (a follow move redeposits both tokens and the
   // history has no SOL price for it), which left the card showing "—".
   const deposits = named.depositsUsd ?? realized.basisUsd;
+  const [realizedUsd, realizedUsdPercent] = realizedDollars(realized);
   return {
     ...named,
     pnlStatus: "ready",
@@ -84,13 +86,9 @@ export function closedCardModel(
     ...(cycleUnproven(close) ? { unverified: true } : {}),
     sol: realized.sol,
     solPercent: realized.solPercent,
-    // The dollar figure of every card: the SOL result at the exit's SOL
-    // price, its percent the SOL one.
-    usd:
-      realized.solUsd !== undefined
-        ? realized.sol * realized.solUsd
-        : undefined,
-    usdPercent: realized.solUsd !== undefined ? realized.solPercent : undefined,
+    // The real dollars, as the exit's own message says them.
+    usd: realizedUsd,
+    usdPercent: realizedUsdPercent,
     tvl: deposits,
     tvlSol: realized.basisSol ?? named.tvlSol,
   };

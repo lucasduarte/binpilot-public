@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { cardPrice } from "./card-format";
-import { formatNumber } from "./display-format";
+import { formatNumber, signedPercentText } from "./display-format";
 import { POOL_PRICE_OPENING_NOTICE_PERCENT } from "./pool-price";
 import { hookRiskLine } from "./transfer-hook-allowlist";
 import type { Operation, PositionExitTriggerKind } from "./types";
@@ -314,8 +314,7 @@ const priceText = (value: number, unit: string) =>
           ? { maximumFractionDigits: unit === "SOL" ? 4 : 2 }
           : { maximumSignificantDigits: 4 },
       );
-const signedPercent = (value: number) =>
-  `${value < 0 ? "−" : "+"}${formatNumber(Math.abs(value), { maximumFractionDigits: 1 })}%`;
+const signedPercent = (value: number) => signedPercentText(value, 1);
 function ago(ms: number) {
   const minutes = Math.max(1, Math.floor(ms / 60_000) || 0);
   if (minutes < 60) return `${minutes} min`;

@@ -13,6 +13,7 @@ import type {
   NextFloorPreview,
   NextFloorResult,
 } from "@/lib/engine-next-floor";
+import { BeforeAfterChart } from "./before-after-chart";
 import { Modal } from "./modal";
 
 export function NextFloorDialog({
@@ -180,6 +181,16 @@ export function NextFloorDialog({
                 "Lendo a posição e calculando o andar. Nada é enviado nesta etapa.",
               )}
             </p>
+          )}
+          {preview?.drawing && widthOk && (
+            <BeforeAfterChart
+              drawing={preview.drawing}
+              quote="SOL"
+              token="SOL"
+              before="Esta posição"
+              after="Andar novo"
+              label="A liquidez de cada bin desta posição e do andar novo logo abaixo, do preço mais baixo ao mais alto."
+            />
           )}
           {preview && widthOk && (
             <ul className="next-floor-lines">

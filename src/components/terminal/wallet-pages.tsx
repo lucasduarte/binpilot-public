@@ -9,7 +9,7 @@ import type { SmartPool, SmartWalletsView } from "@/lib/smart-wallet-view";
 import type { Dispatch, SetStateAction } from "react";
 import type { Poll } from "../shared-poll";
 import type { TerminalTab } from "@/lib/terminal-routes";
-import type { Operation } from "@/lib/types";
+import type { Operation, WatchedWallet } from "@/lib/types";
 
 /** Carteiras (watch a wallet, the watched wallets) and Smart wallets. */
 export function WalletPages({
@@ -34,6 +34,8 @@ export function WalletPages({
   watchedWallet,
   walletFocus,
   onWalletFocused,
+  onShownOnBoard,
+  onSavedWallets,
 }: {
   account: { address: string } | null;
   config: {
@@ -67,6 +69,10 @@ export function WalletPages({
   walletFocus?: { address: string; at: number };
   /** Salvas used it: it is not applied again on the next visit. */
   onWalletFocused: () => void;
+  /** Salvas just put a wallet on the Painel (outside-wallet.ts). */
+  onShownOnBoard: () => void;
+  /** The saved list as it is after a change made in Salvas. */
+  onSavedWallets: (wallets: WatchedWallet[]) => void;
 }) {
   return (
     <>
@@ -132,8 +138,8 @@ export function WalletPages({
           poll={smartPoll}
           hidden={hidden}
           notify={notify}
-          onCopy={(target) => void copySmart(target)}
-          onOpenPool={(pool) => void openSmartPool(pool)}
+          onCopy={copySmart}
+          onOpenPool={openSmartPool}
         />
       )}
       {tab === "wallets" && (
@@ -147,6 +153,8 @@ export function WalletPages({
           solUsd={solUsd}
           focus={walletFocus}
           onFocused={onWalletFocused}
+          onShownOnBoard={onShownOnBoard}
+          onSaved={onSavedWallets}
         />
       )}
     </>

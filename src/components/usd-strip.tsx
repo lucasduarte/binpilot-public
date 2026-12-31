@@ -38,6 +38,8 @@ export function UsdStrip({
   pnlSplit?: { fees: number; liquidity: number };
 }) {
   const veil = (text: string) => (hidden ? "••••••" : text);
+  // One position more is another sum: not a change of it.
+  const liveOf = String(positionCount);
   const { placedNow, fees, pnl, closed, performance, inRange } = strip;
   const empty = loaded && !positionCount ? "Sem posições abertas" : undefined;
   return (
@@ -57,6 +59,7 @@ export function UsdStrip({
         card="placed-now"
         icon={<Stack size={17} weight="duotone" />}
         value={veil(placedNow.value)}
+        liveOf={liveOf}
         sub={
           placedNow.lines.length ? (
             <span
@@ -88,6 +91,7 @@ export function UsdStrip({
         card="pnl"
         tone={hidden ? undefined : pnl.tone}
         value={veil(pnl.value)}
+        liveOf={liveOf}
         sub={
           pnl.visible ? (
             <span
@@ -121,6 +125,7 @@ export function UsdStrip({
         card="fees"
         icon={<Coins size={17} weight="duotone" />}
         value={veil(fees.value)}
+        liveOf={liveOf}
         sub={fees.visible ? undefined : empty}
       />
       <InRangeInstrument

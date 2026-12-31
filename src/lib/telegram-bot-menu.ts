@@ -9,6 +9,7 @@ import {
   type MenuTap,
   type Screen,
 } from "./telegram-menu";
+import { moreButton } from "./telegram-menu-common";
 import type { Wizard, MenuTarget, MenuContext } from "./telegram-bot-types";
 import { SOURCE_QUESTION, NO_WALLET } from "./telegram-bot-texts";
 import { aboutMenu } from "./telegram-bot-lines";
@@ -23,6 +24,7 @@ import { runLadderTap } from "./telegram-bot-menu-ladder";
 import { runFloorTap } from "./telegram-bot-menu-floor";
 import { runLimitTap } from "./telegram-bot-menu-limit";
 import { runEntryTap } from "./telegram-bot-menu-entry";
+import { runReminderTap } from "./telegram-bot-menu-reminder";
 import { runSwitchTap } from "./telegram-bot-menu-switches";
 import { runTpslTap } from "./telegram-bot-menu-tpsl";
 import { runWizardTap } from "./telegram-bot-menu-wizard";
@@ -121,7 +123,7 @@ export function createBotMenu(bot: BotContext) {
     };
     switch (tap.type) {
       case "home":
-        await render(await bot.homeView());
+        await render(await bot.homeView(chatId, 0, !!tap.refresh));
         return;
       case "collapse":
         await render(collapsedScreen());
@@ -130,7 +132,15 @@ export function createBotMenu(bot: BotContext) {
         // A blank cell of the two-column list: nothing to do.
         return;
       case "pools":
-        await render(await bot.listView(chatId, "pools", tap.page));
+        await render(await bot.homeView(chatId, tap.page, !!tap.refresh));
+        return;
+      case "more":
+        bot.noteFreshScreen(chatId, await render(await bot.moreView()));
+        return;
+      case "performance":
+        if (bot.performanceReading(chatId)) return "Ainda lendo o histórico.";
+        // Tens of seconds with many pools: off the update loop.
+        bot.track(bot.sendPerformance(chatId));
         return;
       case "pick":
         await render(await bot.listView(chatId, tap.mode, tap.page));
@@ -149,11 +159,13 @@ export function createBotMenu(bot: BotContext) {
         return runOpsTap(run, tap);
       case "status":
         await render(
-          textScreen(await bot.statusText(chatId, bot.currentOwner!)),
+          textScreen(await bot.statusText(chatId, bot.currentOwner!), [
+            [moreButton()],
+          ]),
         );
         return;
       case "help":
-        await render(textScreen(helpText()));
+        await render(textScreen(helpText(), [[moreButton()]]));
         return;
       case "prefs":
       case "prefsSet":
@@ -207,7 +219,7 @@ export function createBotMenu(bot: BotContext) {
         void bot.audit("Telegram: pausa global", {}, "warning", wallet);
         // "▶️ Retomar automações" is drawn where "🛑 Pausar" was: a double
         // tap must not undo the pause.
-        bot.noteFreshScreen(chatId, await render(await bot.actionsView()));
+        bot.noteFreshScreen(chatId, await render(await bot.moreView()));
         return "🛑 Automações pausadas.";
       }
       case "resume":
@@ -217,9 +229,19 @@ export function createBotMenu(bot: BotContext) {
           ...(fast ? { fast } : {}),
         });
         return;
+      case "reopen": {
+        const refused = await bot.reopen(chatId, ctx.reopening!);
+        if (refused) await render(textScreen(refused, menuOnly()));
+        return;
+      }
       case "resumeRules":
         await bot.reviewResumeRules(chatId, { messageId, back: menuOnly() });
         return;
+      case "outside": {
+        const theirs = await bot.outsideView(chatId, ref, !!tap.refresh);
+        await render(theirs.screen);
+        return theirs.toast;
+      }
       case "position":
       case "positionSection":
       case "reshape":
@@ -235,6 +257,8 @@ export function createBotMenu(bot: BotContext) {
       case "zapOut":
       case "claim":
       case "claimSell":
+      case "removeHalf":
+      case "moveRange":
       case "mute":
         return runPositionTap(run, tap);
       case "followOld":
@@ -277,6 +301,9 @@ export function createBotMenu(bot: BotContext) {
       case "entryClear":
       case "entrySuggest":
         return runEntryTap(run, tap);
+      case "remind":
+      case "remindSet":
+        return runReminderTap(run, tap);
       case "tpsl":
       case "tpChip":
       case "slChip":
@@ -284,6 +311,7 @@ export function createBotMenu(bot: BotContext) {
       case "tpMore":
       case "tpTrail":
       case "trailChip":
+      case "timeChip":
       case "tpTrailType":
       case "tpType":
       case "tpOff":
@@ -300,12 +328,20 @@ export function createBotMenu(bot: BotContext) {
         );
         return;
       }
-      case "cancel":
+      case "cancel": {
+        const open = bot.wizards.get(chatId);
+        // The first step has no choice to lose: its button is the way home.
+        const first = open?.id === tap.wizard && open.step === "source";
         if (bot.pendingOf(chatId)?.wizard === tap.wizard)
           await bot.discard(bot.pendingOf(chatId)!);
         bot.endWizard(chatId, tap.wizard);
-        await render(textScreen("✖ Abertura cancelada.", menuOnly()));
+        await render(
+          first
+            ? await bot.homeView(chatId, 0)
+            : textScreen("✖ Abertura cancelada.", menuOnly()),
+        );
         return;
+      }
     }
     return runWizardTap(run, tap);
   }

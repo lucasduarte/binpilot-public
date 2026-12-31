@@ -6,6 +6,7 @@ import { Warning, ArrowsLeftRight } from "@phosphor-icons/react";
 import { fmtQuoteAmount } from "@/lib/quote";
 import { ZapOutLimitFields } from "../exit-preview";
 import { ExitValueNow } from "../exit-value-now";
+import type { ReadState } from "@/lib/data-age";
 import { ZAP_IMPACT_LIMITS } from "../remaining-exit-review";
 import { DecimalTextInput } from "../decimal-field";
 import { TokenLabel, MintPreview } from "../token-avatar";
@@ -32,6 +33,8 @@ export function WizardActionSteps({
   saleName,
   selected,
   selectedPosition,
+  positionNow,
+  portfolioRead,
   setAmountX,
   setRemovePct,
   setRemovePart,
@@ -70,6 +73,9 @@ export function WizardActionSteps({
   saleName: "USDC" | "SOL";
   selected: Pool | null;
   selectedPosition: Position | null;
+  /** That position as of the last read: "Valor agora" follows it. */
+  positionNow: Position | null;
+  portfolioRead: ReadState;
   setAmountX: Dispatch<SetStateAction<string>>;
   setRemovePct: Dispatch<SetStateAction<number>>;
   setRemovePart: Dispatch<SetStateAction<"all" | "above" | "below">>;
@@ -202,7 +208,11 @@ export function WizardActionSteps({
             </p>
             {(wizard === "remove" || wizard === "close") &&
               selectedPosition && (
-                <ExitValueNow position={selectedPosition} veil={veil} />
+                <ExitValueNow
+                  position={positionNow ?? selectedPosition}
+                  read={portfolioRead}
+                  veil={veil}
+                />
               )}
             {wizard === "close" && afterAction === "reposition" && movePlan && (
               <div className="notice">

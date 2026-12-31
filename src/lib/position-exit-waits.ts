@@ -22,8 +22,11 @@ import type {
   PositionExitRule,
   PositionExitTriggerKind,
 } from "./types";
-import type { Job } from "./position-exit-types";
+import type { BlindNotice, Job } from "./position-exit-types";
 import {
+  BLIND_NOTICE_GROUP_MS,
+  BLIND_BACK_NOTICE_MS,
+  BLIND_NOTICE_MS,
   PAIR_NOTICE_GROUP_MS,
   PAIR_NOTICE_LINES,
   exitKindLabels,
@@ -48,7 +51,7 @@ type PairItem = {
 };
 
 export function createExitWaits(service: ExitService) {
-  const { d, stamp, emit, record } = service;
+  const { d, jobs, stamp, emit, record } = service;
   /** Option on, reference past the take profit and no valid realizable
    * value: the rule records since when and why (the bot and the panel show
    * it), and the owner is told after REALIZABLE_TP_HELD_NOTICE_MS, then at
@@ -354,7 +357,109 @@ export function createExitWaits(service: ExitService) {
       },
     }).catch(() => undefined);
   }
+  /** A rule whose evaluation failed with nothing seen: once that lasts
+   * BLIND_NOTICE_MS the owner is told, in one notice for every rule of the
+   * wallet that went blind with it, that no exit fires meanwhile. */
+  function noteBlind(rule: PositionExitRule, job: Job, reason: string) {
+    const now = d.now();
+    const blind = (job.blind ??= { since: now, wallet: rule.wallet });
+    if (blind.told || now - blind.since < BLIND_NOTICE_MS) return;
+    const told: BlindNotice = { since: blind.since, wallet: rule.wallet };
+    let count = 0;
+    for (const { blind: other } of jobs.values())
+      if (
+        other?.wallet === rule.wallet &&
+        !other.told &&
+        now - other.since >= BLIND_NOTICE_MS - BLIND_NOTICE_GROUP_MS
+      ) {
+        other.told = told;
+        told.since = Math.min(told.since, other.since);
+        count++;
+      }
+    const minutes = Math.floor((now - blind.since) / 60_000);
+    emit({
+      type: "exit-failed",
+      wallet: rule.wallet,
+      ...(count > 1 ? {} : { pool: rule.pool, position: rule.position }),
+      level: "warning",
+      title: `TP/SL sem conseguir ler ${count > 1 ? `${count} posições` : "a posição"} há ${minutes} min`,
+      details: [
+        "Stop loss e take profit não disparam enquanto durar.",
+        `Motivo: ${reason}`,
+        "Tento de novo sozinho e aviso quando a leitura voltar. Se quiser sair agora, feche pela Meteora ou pelo painel.",
+      ],
+      subject: `${rule.position}:blind`,
+    });
+  }
+  /** When each wallet was last told of a short blind spell: its rules come
+   * back within seconds of each other, in one notice. */
+  const shortBlindTold = new Map<string, number>();
+  /** The rule was read again. */
+  function readsBack(job: Job) {
+    const blind = job.blind;
+    const told = blind?.told;
+    job.blind = undefined;
+    if (told) {
+      told.back = true;
+      tellBack(told);
+      return;
+    }
+    // Blind for minutes and never told (shorter than BLIND_NOTICE_MS): the
+    // network or the provider was out and no exit could fire meanwhile.
+    const now = d.now();
+    if (!blind || now - blind.since < BLIND_BACK_NOTICE_MS) return;
+    if (now - (shortBlindTold.get(blind.wallet) ?? -Infinity) < BLIND_NOTICE_MS)
+      return;
+    shortBlindTold.set(blind.wallet, now);
+    let since = blind.since;
+    let count = 1;
+    for (const { blind: other } of jobs.values())
+      if (
+        other &&
+        other !== blind &&
+        other.wallet === blind.wallet &&
+        !other.told
+      ) {
+        count++;
+        since = Math.min(since, other.since);
+      }
+    emit({
+      type: "exit-failed",
+      wallet: blind.wallet,
+      level: "warning",
+      title: `TP/SL ficou ${Math.max(1, Math.round((now - since) / 60_000))} min sem ler ${count > 1 ? `${count} posições` : "a posição"}`,
+      details: [
+        "A rede ou o RPC não respondeu nesse intervalo: stop loss e take profit não dispararam enquanto durou.",
+        "A leitura voltou e eles valem de novo.",
+      ],
+      subject: `${blind.wallet}:blind-short:${since}`,
+    });
+  }
+  /** The rule goes (paused, turned off, its position closed): the others of
+   * its notice may all be read again already. */
+  function leavesBlind(job: Job) {
+    const told = job.blind?.told;
+    job.blind = undefined;
+    if (told?.back) tellBack(told);
+  }
+  /** Once no rule of a told notice is blind any more. */
+  function tellBack(told: BlindNotice) {
+    for (const { blind } of jobs.values()) if (blind?.told === told) return;
+    emit({
+      type: "exit-failed",
+      wallet: told.wallet,
+      level: "info",
+      title: "TP/SL voltou a ler as posições",
+      details: [
+        `A leitura ficou fora por ${Math.max(1, Math.round((d.now() - told.since) / 60_000))} min. Stop loss e take profit valem de novo.`,
+      ],
+      subject: `${told.wallet}:blind-over`,
+    });
+  }
   return {
+    noteBlind,
+    readsBack,
+    leavesBlind,
     takeProfitWait,
     noteProtectionHeld,
     holdPair,

@@ -554,6 +554,7 @@ export function createBotApprove(bot: BotContext) {
     fast?: { sending: string },
   ) {
     const { chatId, nonce: id } = entry;
+    bot.dropPicture(entry);
     const engine = d.vault();
     if (!engine || engine.wallet !== entry.wallet) {
       await ack(LOCKED);
@@ -575,7 +576,7 @@ export function createBotApprove(bot: BotContext) {
           ? bot.sweepStarts()
           : bot.busyFor(entry.position);
     if (busy) {
-      await ack(busy.slice(0, 190));
+      await ack(busy);
       await bot.discard(
         entry,
         textScreen(escapeHtml(busy), entry.menu ? menuOnly() : []),

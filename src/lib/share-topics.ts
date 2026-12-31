@@ -12,7 +12,7 @@
 import type { Operation, Position, WalletClosedPosition } from "./types";
 import type { TokenMarketCap } from "./token-market";
 
-export const SHARE_VERSION = "v2";
+export const SHARE_VERSION = "v3";
 
 const ADDRESS = "[1-9A-HJ-NP-Za-km-z]{32,44}";
 const NETWORK = "[a-z][a-z0-9-]{0,24}";
@@ -161,12 +161,15 @@ export type PerformanceRead = {
   positions: WalletClosedPosition[];
   partial: boolean;
   failed: number;
+  /** When it was read (ms): the tab that reuses it says so too. */
+  readAt: number;
 };
 const isPerformanceRead = (v: unknown): v is PerformanceRead =>
   obj(v) &&
   list(v.positions, isClosedPosition) &&
   typeof v.partial === "boolean" &&
-  num(v.failed);
+  num(v.failed) &&
+  num(v.readAt);
 const isMarketCaps = (v: unknown): v is TokenMarketCap[] =>
   list(v, isMarketCap);
 

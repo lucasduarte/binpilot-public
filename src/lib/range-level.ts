@@ -1,5 +1,5 @@
 import { cardPrice } from "./card-format";
-import { formatNumber } from "./display-format";
+import { formatNumber, signOf } from "./display-format";
 import {
   valueScaleLabel,
   valueScaleText,
@@ -26,7 +26,7 @@ export function signedPercent(value: number): string {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
-  return `${value < 0 ? "−" : "+"}${text}%`;
+  return `${signOf(value, text)}${text}%`;
 }
 
 /** A pool price (Y per X) as the card writes a level. */

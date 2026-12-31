@@ -1,4 +1,5 @@
 import { formatNumber } from "./display-format";
+import { countOf } from "./plural";
 import { defaultFollowLimits, followLimitsSchema } from "./range-follow-budget";
 import {
   FOLLOW_MINUTES_CHOICES,
@@ -126,7 +127,7 @@ export function followScreen(input: {
       ? [`⏸ Desligado: ${rule.message}`]
       : ["⏸ Desligado"]
     : [
-        `✅ Ligado · ${done} de ${input.limits.maxMoves} movimentos feitos`,
+        `✅ Ligado · ${done} de ${countOf(input.limits.maxMoves, "movimento feito", "movimentos feitos")}`,
         ...(rule!.state !== "watching"
           ? [rule!.message]
           : rule!.inRangeSince
@@ -327,6 +328,12 @@ export function pausedRules(input: { exits: number; followers: number }) {
 }
 
 // ---- results -------------------------------------------------------------------
+/** What a closed position still offers: its PnL card and "🔁 Abrir de novo"
+ * (the review of the same opening, never a send). */
+export const closedButtons = (ref: string): InlineButton[] => [
+  button("🖼 Card PnL", menuData.card(ref, true)),
+  button("🔁 Abrir de novo", menuData.fresh(menuData.reopen(ref))),
+];
 /** Buttons after a result, by what happened. */
 export function resultKeyboard(input: {
   outcome: "opened" | "closed" | "changed" | "failed" | "running" | "partial";
@@ -351,12 +358,9 @@ export function resultKeyboard(input: {
           ]
         : menuOnly();
     case "closed":
-      // The closed position's PnL card.
       return [
-        ...(ref && !input.dollar
-          ? [[button("🖼 Card PnL", menuData.card(ref, true))]]
-          : []),
-        [button("📊 Pools", menuData.pools()), menuButton()],
+        ...(ref && !input.dollar ? [closedButtons(ref)] : []),
+        [menuButton()],
       ];
     case "changed":
       return ref

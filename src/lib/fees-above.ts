@@ -130,9 +130,6 @@ import { strategyLabels } from "./strategies";
 
 export const FEES_ABOVE_KIND = "fees-above";
 export const FEES_ABOVE_TICK_MS = 30_000;
-/** A claim planned and never signed (the engine stopped in between) is
- * cancelled after this long. */
-export const FEES_ABOVE_UNSENT_MS = 2 * 60_000;
 /** How long the receipts of a source operation are waited for before its
  * tokens are left in the wallet (told). */
 export const FEES_ABOVE_RECEIPT_WAIT_MS = 30 * 60_000;
@@ -1918,7 +1915,21 @@ export function createFeesAbove(d: FeesAboveDependencies) {
       });
     } catch (error) {
       if (error instanceof FeesAbovePositionBusy) {
-        const message = "Aguardando a operação em andamento nesta posição.";
+        // Its own deposit, planned right before the engine stopped, would
+        // hold the position for ever: discarded, planned again next time.
+        const orphans = orphansOf(
+          rule,
+          (await d.operations(rule.wallet, rule.position)).filter(
+            (op) =>
+              op.network === rule.network &&
+              op.input.position === rule.position &&
+              !operationTerminal(op),
+          ),
+        );
+        await discardOrphans(rule, orphans);
+        const message = orphans.length
+          ? "Descartando um reinvestimento que não chegou a ser enviado."
+          : "Aguardando a operação em andamento nesta posição.";
         if (rule.message !== message) await save(rule, { message });
         return;
       }
@@ -2923,31 +2934,39 @@ export function createFeesAbove(d: FeesAboveDependencies) {
         op.input.position === rule.position &&
         !operationTerminal(op),
     );
-    // A claim of this automation planned and never linked nor signed (the
-    // engine stopped in between): nobody owns it. Discarded, then it goes on.
-    const orphans = open.filter(
-      (op) =>
-        (isFeesAboveClaim(op) || isEdgeFlipReshape(op)) &&
-        operationNeverSigned(op) &&
-        !d.recoveryActive(op.id),
-    );
+    // Discarded, then it goes on.
+    const orphans = orphansOf(rule, open);
     if (orphans.length) {
-      for (const op of orphans)
-        await Promise.resolve(
-          d.cancel(
-            op.id,
-            rule.wallet,
-            (current) =>
-              operationNeverSigned(current) && !d.recoveryActive(current.id),
-          ),
-        ).catch(
-          (error) => (logSwallowed("fees-above:holds", error), undefined),
-        );
+      await discardOrphans(rule, orphans);
       return hold("Descartando uma coleta que não chegou a ser enviada.");
     }
     if (open.length)
       return hold("Aguardando a operação em andamento nesta posição.");
     return false;
+  }
+
+  /** What this automation planned for the position and never linked nor
+   * signed (the engine stopped in between): nobody owns it. */
+  const orphansOf = (rule: FeesAboveRule, open: Operation[]) =>
+    open.filter(
+      (op) =>
+        (isFeesAboveClaim(op) || isEdgeFlipReshape(op)) &&
+        op.id !== rule.pendingOperation &&
+        operationNeverSigned(op) &&
+        !d.recoveryActive(op.id),
+    );
+  async function discardOrphans(rule: FeesAboveRule, orphans: Operation[]) {
+    for (const op of orphans)
+      await Promise.resolve(
+        d.cancel(
+          op.id,
+          rule.wallet,
+          (current) =>
+            operationNeverSigned(current) && !d.recoveryActive(current.id),
+        ),
+      ).catch(
+        (error) => (logSwallowed("fees-above:orphans", error), undefined),
+      );
   }
 
   /** Plan, link and send this rule's claim (an ordinary "Coletar"); `data`
@@ -3628,4 +3647,61 @@ export async function setEdgeFlipRule(
     if (await writeRule(store, before, after)) return after;
   }
   throw new Error("A regra mudou. Atualize e tente novamente.");
+}
+
+/** The rule has something that acts by itself: collect above the range, in
+ * the range, a step of the TP em escada left, the troca de forma. */
+export const feeRuleOn = (
+  rule: Pick<
+    FeesAboveRule,
+    "enabled" | "inRange" | "ladder" | "edgeFlip" | "endedAt"
+  >,
+) =>
+  !rule.endedAt &&
+  (rule.enabled || feesInRangeOn(rule) || tpLadderOn(rule) || edgeFlipOn(rule));
+/** A rule of records restored from a copy, as the owner's command to turn
+ * the general pause off leaves it (fees-above-engine.ts
+ * pauseRestoredFeeRules): every option off AND nothing under way. The
+ * options have no pause of their own, and the claim or the sale the copy
+ * had in flight ended long ago in the real wallet: left linked, the service
+ * settled it again when the pause went (step looks at `pendingOperation`
+ * and `saleOperation` before any switch) and sold the claim's amount from
+ * whatever the wallet holds now. Each option is set again by hand.
+ * Undefined: an ended rule, or one with nothing on nor under way. */
+export function feesRestoredRule(
+  rule: FeesAboveRule,
+  now = Date.now(),
+): FeesAboveRule | undefined {
+  if (rule.endedAt) return undefined;
+  const ladderOn = tpLadderOn(rule);
+  const underWay =
+    !!rule.pendingOperation ||
+    !!rule.saleOperation ||
+    !!rule.collecting ||
+    rule.state !== "watching";
+  if (!feeRuleOn(rule) && !underWay) return undefined;
+  const at = new Date(now).toISOString();
+  const after: FeesAboveRule = {
+    ...rule,
+    enabled: false,
+    state: "watching",
+    updatedAt: at,
+  };
+  if (rule.enabled) after.switched = { at, by: "owner" };
+  delete after.inRange;
+  delete after.inRangeRetryAt;
+  delete after.edgeFlip;
+  // A ladder with every step done is kept: it says what it did.
+  if (ladderOn) delete after.ladder;
+  delete after.pendingOperation;
+  delete after.saleOperation;
+  delete after.collecting;
+  delete after.openingOperation;
+  delete after.waitSince;
+  delete after.waitTold;
+  delete after.balanceUnreadSince;
+  delete after.failures;
+  delete after.retryAt;
+  after.message = restingMessage(after);
+  return after;
 }

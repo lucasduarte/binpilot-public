@@ -136,7 +136,7 @@ export function ScannerFilterFields({
     </div>
   );
   const check = (
-    key: "solOnly" | "hideMajors" | "hideSuspicious",
+    key: "solOnly" | "feeInSolOnly" | "hideMajors" | "hideSuspicious",
     label: string,
     title?: string,
   ) => (
@@ -233,6 +233,11 @@ export function ScannerFilterFields({
           </fieldset>
         ))}
         {check("solOnly", "Pares com SOL")}
+        {check(
+          "feeInSolOnly",
+          "Taxa só em SOL",
+          "Pools que cobram toda a taxa em SOL: o que você ganha não depende do preço do token.",
+        )}
         {check("hideMajors", "Ocultar pares entre majors")}
       </fieldset>
       <fieldset className="scan-filter-group">

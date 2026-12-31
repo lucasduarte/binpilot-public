@@ -9,6 +9,8 @@ import {
   Warning,
 } from "@phosphor-icons/react";
 import { HelpLine } from "./help-line";
+import { ReadFailedLine } from "./read-failed-line";
+import { useLateRead } from "./use-late-read";
 import { withoutEmoji } from "@/lib/panel-text";
 import { z } from "zod";
 import { api } from "@/lib/terminal-api";
@@ -53,27 +55,24 @@ export function OpeningCheckNotes({ lines }: { lines: CheckLine[] }) {
 /** Deposit step (open, add, Zap In): the same checks the plan will carry,
  * over the pool as it is now. */
 export function OpeningChecks({ address }: { address?: string }) {
-  const [loaded, setLoaded] = useState<{
-    address: string;
-    lines: CheckLine[];
-  }>();
-  useEffect(() => {
-    if (!address) return;
-    const controller = new AbortController();
-    api<{ lines: CheckLine[] }>(
-      `pool/${address}/opening-checks`,
-      undefined,
-      controller.signal,
-    )
-      .then(({ lines }) => setLoaded({ address, lines }))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [address]);
-  return (
-    <OpeningCheckNotes
-      lines={loaded && loaded.address === address ? loaded.lines : []}
-    />
+  const read = useLateRead<{ lines: CheckLine[] }>(
+    address && `pool/${address}/opening-checks`,
   );
+  // Silence means "checked, nothing to say": a read that is late or failed
+  // is not that.
+  if (read.failed)
+    return (
+      <ReadFailedLine onRetry={read.retry}>
+        {uiText("Não deu para conferir o preço da pool contra o mercado.")}
+      </ReadFailedLine>
+    );
+  if (read.slow)
+    return (
+      <p className="muted" role="status">
+        {uiText("Conferindo a pool…")}
+      </p>
+    );
+  return <OpeningCheckNotes lines={read.data?.lines ?? []} />;
 }
 
 const errorText = (error: unknown, fallback: string) =>

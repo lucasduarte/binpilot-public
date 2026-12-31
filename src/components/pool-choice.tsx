@@ -6,6 +6,7 @@ import { compactUsd } from "@/lib/display-format";
 import { poolVolume } from "@/lib/pool-volume";
 import type { Pool } from "@/lib/types";
 import { number } from "./terminal/terminal-helpers";
+import { FeeTokenSeal } from "./fee-token-seal";
 import { TokenPair } from "./token-avatar";
 
 /** One pool of a search list, as Nova posição and the Simulador offer it:
@@ -15,11 +16,14 @@ import { TokenPair } from "./token-avatar";
 export function PoolChoice({
   pool,
   selected,
+  reading = false,
   onPick,
   children,
 }: {
   pool: Pool;
   selected: boolean;
+  /** Tapped: its read on the network is running. */
+  reading?: boolean;
   onPick: () => void;
   children?: ReactNode;
 }) {
@@ -35,8 +39,14 @@ export function PoolChoice({
         <small>
           {uiText(
             `bs ${pool.binStep} · taxa ${number(pool.fee)}% · TVL ${compactUsd(pool.tvl)}`,
-          )}
+          )}{" "}
+          <FeeTokenSeal pool={pool} />
         </small>
+        {reading && (
+          <small className="appears-late" role="status">
+            {uiText("Lendo a pool na rede…")}
+          </small>
+        )}
         {children}
       </span>
       <span className="pool-volume">

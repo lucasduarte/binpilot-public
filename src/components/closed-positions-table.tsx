@@ -18,6 +18,7 @@ import {
   type PnlShareModel,
 } from "@/lib/pnl-share-card";
 import { fmtQuoteAmount } from "@/lib/quote";
+import { walletStory } from "@/lib/position-story";
 import type { RecentClosed } from "@/lib/recent-closed";
 import { sortTable } from "@/lib/table-sort";
 import type { Operation, Pool } from "@/lib/types";
@@ -85,6 +86,7 @@ function useTickers(rows: readonly ClosedRow[], wanted: boolean) {
  * under its line (the share card, the partial data's reason, Detalhes). */
 export function ClosedPositionsTable({
   rows: closed,
+  operations,
   hidden,
   onCopy,
   onDetails,
@@ -92,6 +94,8 @@ export function ClosedPositionsTable({
   onShare,
 }: {
   rows: readonly RecentClosed[];
+  /** What the bot did, for each position's story. */
+  operations?: Operation[];
   hidden: boolean;
   onCopy: (address: string) => void;
   onDetails: (op: Operation) => void;
@@ -210,6 +214,7 @@ export function ClosedPositionsTable({
                           {source.kind === "operation" ? (
                             <ClosedPnlCard
                               operation={source.operation}
+                              operations={operations}
                               hidden={hidden}
                               onCopy={onCopy}
                               onDetails={() => onDetails(source.operation)}
@@ -218,11 +223,17 @@ export function ClosedPositionsTable({
                           ) : (
                             <WalletClosedCard
                               position={source.position}
+                              operations={operations}
                               hidden={hidden}
                               external
                               onCopy={onCopy}
                               onShare={() =>
-                                onShare(walletClosedShareModel(source.position))
+                                onShare({
+                                  ...walletClosedShareModel(source.position),
+                                  story:
+                                    operations &&
+                                    walletStory(source.position, operations),
+                                })
                               }
                             />
                           )}

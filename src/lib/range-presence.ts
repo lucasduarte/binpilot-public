@@ -1,6 +1,7 @@
-import { list, put, remove } from "./store";
+import { get, list, put, remove } from "./store";
 import type { Position, RangePresenceSummary } from "./types";
 import { logSwallowed } from "./diagnostic-log";
+import { tokenRangeDirection } from "./range-direction";
 
 /** Time-in-range from samples taken whenever positions are already read
  * (dashboard portfolio and monitor reads). One record per position holds
@@ -14,8 +15,15 @@ export const PRESENCE_MAX_INTERVALS = 1500;
 /** Extending the current run is persisted at most this often. */
 export const PRESENCE_PERSIST_MS = 5 * 60_000;
 
-/** [start ms, end ms, 1 = in range / 0 = out of range] */
-export type PresenceInterval = [number, number, 0 | 1];
+/** Out of the range, on which side the price was, in the token's price: 1
+ * above it, −1 below. */
+export type PresenceSide = 1 | -1;
+/** [start ms, end ms, 1 = in range / 0 = out of range, the side when out].
+ * The side came later: a run without one is out, side unknown.
+ * The third element stays 0 or 1, so an older version still reads these. */
+export type PresenceInterval =
+  | [number, number, 0 | 1]
+  | [number, number, 0, PresenceSide];
 export interface PresenceRecord {
   v: 1;
   wallet: string;
@@ -31,6 +39,16 @@ export function emptyPresence(
   return { v: 1, wallet, position, intervals: [], updatedAt: 0 };
 }
 
+const sameState = (a: PresenceInterval, b: PresenceInterval) =>
+  a[2] === b[2] && a[3] === b[3];
+/** The state of `run` over other times. */
+const stretch = (
+  run: PresenceInterval,
+  start: number,
+  end: number,
+): PresenceInterval =>
+  run[3] === undefined ? [start, end, run[2]] : [start, end, 0, run[3]];
+
 /** Drop data older than the retention window and cap the interval count. */
 export function compactPresence(
   record: PresenceRecord,
@@ -40,14 +58,15 @@ export function compactPresence(
 ): PresenceRecord {
   const cutoff = now - retentionMs;
   const intervals: PresenceInterval[] = [];
-  for (const [start, end, state] of record.intervals) {
+  for (const run of record.intervals) {
+    const [start, end] = run;
     if (end < cutoff) continue;
     const s = Math.max(start, cutoff);
     const last = intervals.at(-1);
     // Merge contiguous runs of the same state (e.g. after clipping).
-    if (last && last[2] === state && s <= last[1])
+    if (last && sameState(last, run) && s <= last[1])
       last[1] = Math.max(last[1], end);
-    else intervals.push([s, end, state]);
+    else intervals.push(stretch(run, s, end));
   }
   return {
     ...record,
@@ -62,18 +81,23 @@ export function recordPresence(
   at: number,
   inRange: boolean,
   maxGapMs = PRESENCE_MAX_GAP_MS,
+  side?: PresenceSide,
 ): PresenceRecord {
-  const state: 0 | 1 = inRange ? 1 : 0;
+  const state: PresenceInterval = inRange
+    ? [at, at, 1]
+    : side
+      ? [at, at, 0, side]
+      : [at, at, 0];
   const intervals = record.intervals.map((i) => [...i] as PresenceInterval);
   const last = intervals.at(-1);
   if (!Number.isFinite(at) || (last && at < last[1]))
     return { ...record, intervals }; // out-of-order sample: ignore
-  if (!last || at - last[1] > maxGapMs) intervals.push([at, at, state]);
-  else if (last[2] === state) last[1] = at;
+  if (!last || at - last[1] > maxGapMs) intervals.push(state);
+  else if (sameState(last, state)) last[1] = at;
   else {
     const middle = Math.round((last[1] + at) / 2);
     last[1] = middle;
-    intervals.push([middle, at, state]);
+    intervals.push(stretch(state, middle, at));
   }
   return compactPresence({ ...record, intervals, updatedAt: at }, at);
 }
@@ -98,17 +122,31 @@ export function summarizePresence(
   }
   const last = record.intervals.at(-1);
   const live = last && now - last[1] <= maxGapMs;
+  // Out is one stretch whatever the side: the first time the side is known,
+  // or a jump over the whole range, does not restart "Fora há".
+  let since = last?.[0] ?? now;
+  for (let i = record.intervals.length - 2; last && i >= 0; i--) {
+    const run = record.intervals[i];
+    if (run[2] !== last[2] || run[1] < since) break;
+    since = run[0];
+  }
   return {
     windowMs,
     observedMs: observed,
     inRangeMs: inside,
     percent: observed > 0 ? (inside / observed) * 100 : undefined,
     streakInRange: live ? last[2] === 1 : undefined,
-    streakMs: live ? Math.max(0, now - last[0]) : undefined,
+    streakMs: live ? Math.max(0, now - since) : undefined,
     firstSampleAt:
       first === undefined ? undefined : new Date(first).toISOString(),
     updatedAt: new Date(now).toISOString(),
   };
+}
+
+/** The side of a position out of its range, in the token's price. */
+function sideOf(p: Position): PresenceSide | undefined {
+  const side = p.inRange ? undefined : tokenRangeDirection(p);
+  return side === "above" ? 1 : side === "below" ? -1 : undefined;
 }
 
 type Cached = { record: PresenceRecord; persistedAt: number; runs: number };
@@ -166,6 +204,21 @@ async function loadWallet(wallet: string, now: number) {
   await pending;
 }
 
+/** What was recorded of one position (the story of the card): from the memory
+ * of this process, else the store. */
+export async function presenceRecord(wallet: string, position: string) {
+  const id = recordId(wallet, position);
+  const row =
+    cache().get(id)?.record ??
+    (await get<PresenceRecord>(PRESENCE_KIND, id, wallet));
+  return row?.v === 1 &&
+    row.wallet === wallet &&
+    row.position === position &&
+    Array.isArray(row.intervals)
+    ? row
+    : undefined;
+}
+
 /** Record the in-range state of positions that were just read and attach the
  * 7-day summary. Failures never affect the read that called it. */
 export async function observeRangePresence(
@@ -188,6 +241,8 @@ export async function observeRangePresence(
       saved?.record || emptyPresence(wallet, p.address),
       now,
       p.inRange,
+      PRESENCE_MAX_GAP_MS,
+      sideOf(p),
     );
     const entry: Cached = {
       record,
